@@ -18,7 +18,8 @@ function fakeFetch(input, init) {
     const range = new URL(url).searchParams.get('date-range');
     return Promise.resolve(Response.json({
       colorRamp: { stepsByZoom: {} },
-      url: `https://gateway.api.globalfishingwatch.org/v3/4wings/tile/heatmap/{z}/{x}/{y}?format=PNG&interval=DAY&datasets[0]=public-global-presence:latest&date-range=${range}&style=eyJhIjoxfQ==`,
+      // The real API answers with an internal host that refuses outside connections.
+      url: `https://gateway.api.prod.globalfishingwatch.org/v3/4wings/tile/heatmap/{z}/{x}/{y}?format=PNG&interval=DAY&datasets[0]=public-global-presence:latest&date-range=${range}&style=eyJhIjoxfQ==`,
     }, { headers: { 'x-ratelimit-daily-remaining-requests': '49990' } }));
   }
   if (url.includes('/tile/heatmap/')) return Promise.resolve(new Response(PNG, { headers: { 'content-type': 'image/png' } }));
@@ -41,7 +42,10 @@ const get = (p) => realFetch(base + p);
 
 describe('Global Fishing Watch', () => {
   test('without a token the layer gets a "needs API key" note and nothing is requested', async () => {
-    const r = await (await get('/api/gfw')).json();
+    const res = await get('/api/gfw');
+    // Never cached: once the token is added the browser must ask again.
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const r = await res.json();
     expect(r.short).toBe('needs API key');
     expect(r.unavailable).toMatch(/GFW_TOKEN/);
     expect(calls).toHaveLength(0);
@@ -61,7 +65,7 @@ describe('Global Fishing Watch', () => {
     const info = await (await get('/api/gfw?date=2025-06-10')).json();
     expect(info).toMatchObject({ from: '2025-06-04', to: '2025-06-10' });
     expect(JSON.stringify(info)).not.toContain(TOKEN);
-    expect(info.tiles).toMatch(/^\/api\/tiles\/gfw\/\{z\}\/\{x\}\/\{y\}\.png\?from=2025-06-04&to=2025-06-10$/);
+    expect(info.tiles).toMatch(/^\/api\/tiles\/gfw\/\{z\}\/\{x\}\/\{y\}\.png\?from=2025-06-04&to=2025-06-10&c=[0-9a-f]{6}$/);
 
     const tile = await get('/api/tiles/gfw/3/4/2.png?from=2025-06-04&to=2025-06-10');
     expect(tile.status).toBe(200);
@@ -76,6 +80,7 @@ describe('Global Fishing Watch', () => {
     expect(tiles).toHaveLength(2);
     for (const c of [...styles, ...tiles]) expect(c.init.headers.Authorization).toBe(`Bearer ${TOKEN}`);
     expect(tiles[0].url).toMatch(/\/heatmap\/3\/4\/2\?/);
+    expect(new URL(tiles[0].url).host).toBe('gateway.api.globalfishingwatch.org'); // not the internal .prod host
     expect(tiles[0].url).toContain('temporal-aggregation=true');
   });
 

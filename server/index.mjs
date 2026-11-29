@@ -634,6 +634,8 @@ async function proxyTile(src, z, x, y) {
 const GFW = 'https://gateway.api.globalfishingwatch.org/v3/4wings';
 export const GFW_DELAY_DAYS = 4;
 export const GFW_WINDOW_DAYS = 7;
+/** Heatmap color. Part of the cache keys and tile URLs, so changing it can't serve stale images. */
+const GFW_COLOR = '5ff3ff';
 const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
 /** The 7-day window ending at `date` (YYYY-MM-DD), clamped to what GFW has published. */
 export function gfwRange(date, now = Date.now()) {
@@ -646,8 +648,8 @@ export function gfwRange(date, now = Date.now()) {
 const gfwAuth = () => ({ Authorization: `Bearer ${process.env.GFW_TOKEN}`, 'User-Agent': UA });
 /** Tile URL template (with GFW's style blob) for a date range; created once and kept in the store. */
 async function gfwStyle(from, to) {
-  return cached(`gfw:style:${from}:${to}`, 30 * DAY, async () => {
-    const q = new URLSearchParams({ interval: 'DAY', 'datasets[0]': 'public-global-presence:latest', 'date-range': `${from},${to}`, color: '#00c2ff' });
+  return cached(`gfw:style:${from}:${to}:${GFW_COLOR}`, 30 * DAY, async () => {
+    const q = new URLSearchParams({ interval: 'DAY', 'datasets[0]': 'public-global-presence:latest', 'date-range': `${from},${to}`, color: `#${GFW_COLOR}` });
     const res = await upstream(`${GFW}/generate-png?${q}`, { method: 'POST', headers: gfwAuth() });
     if (res.status === 401 || res.status === 403) throw new Error(`GFW refused the token (HTTP ${res.status})`);
     if (!res.ok) throw new Error(`GFW generate-png HTTP ${res.status}`);
@@ -662,18 +664,21 @@ async function gfwInfo(date) {
   }
   const { from, to } = gfwRange(date);
   await gfwStyle(from, to); // fail here (with a message) rather than on every tile
-  return { from, to, tiles: `/api/tiles/gfw/{z}/{x}/{y}.png?from=${from}&to=${to}` };
+  return { from, to, tiles: `/api/tiles/gfw/{z}/{x}/{y}.png?from=${from}&to=${to}&c=${GFW_COLOR}` };
 }
 async function gfwTile(z, x, y, from, to) {
   if (!process.env.GFW_TOKEN) throw new BadRequest('GFW_TOKEN not set');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new BadRequest('bad date range');
   if (+z > 12) throw new BadRequest('max zoom 12');
-  const key = `gfw/${from}/${to}/${z}/${x}/${y}`;
+  const key = `gfw/${from}/${to}/${GFW_COLOR}/${z}/${x}/${y}`;
   const hit = tileCache.get(key);
   if (hit) { tileCache.delete(key); tileCache.set(key, hit); return hit; }
   const { url } = await gfwStyle(from, to);
   // GFW returns the template with raw spaces/quotes in places; let URL() encode it.
   const tileUrl = new URL(url.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+  // generate-png answers with an internal host (gateway.api.prod...) that resets outside connections;
+  // the same path works on the documented public gateway.
+  tileUrl.host = new URL(GFW).host;
   tileUrl.searchParams.set('temporal-aggregation', 'true'); // one image for the whole window
   const res = await upstream(tileUrl.href, { headers: gfwAuth() });
   if (res.status === 404 || res.status === 204) return { buf: Buffer.alloc(0), type: 'image/png', empty: true };
@@ -921,7 +926,9 @@ async function handle(req, res) {
   if (!route) return send(res, 404, { error: 'not found' });
   try {
     const [body, maxAge] = await route(url.searchParams);
-    send(res, 200, body, maxAge);
+    // "Not available yet" notes (missing key, nothing recorded) must not be cached by the browser,
+    // or it keeps showing them after the key is added or the archive fills in.
+    send(res, 200, body, body?.unavailable ? 0 : maxAge);
   } catch (err) {
     if (!(err instanceof BadRequest)) console.error(url.pathname, err.message);
     send(res, err instanceof BadRequest ? 400 : 502, { error: err.message });

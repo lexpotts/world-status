@@ -332,9 +332,9 @@ const vesselTraffic: RasterDef = {
   id: 'vessel-traffic', name: 'Vessel traffic worldwide (satellite AIS)', group: 'Movement', kind: 'raster', dated: true,
   desc: 'Where ships were over the 7 days ending at the selected date — all vessel types, including the open ocean, from satellite and coastal AIS. Brighter = busier. Data is about 4 days behind.',
   source: { label: 'Powered by Global Fishing Watch (non-commercial)', url: 'https://globalfishingwatch.org' },
-  legend: legendRamp(['rgba(0,194,255,0.15)', 'rgba(0,194,255,0.55)', 'rgba(0,194,255,1)'], ['few', '', 'many vessels']),
+  legend: legendRamp(['rgba(95,243,255,0.15)', 'rgba(95,243,255,0.55)', 'rgba(95,243,255,1)'], ['few', '', 'many vessels']),
   history: 'Weekly windows back to 2012; live shows the latest published week (~4 days ago).',
-  maxzoom: 10, opacity: 0.9,
+  maxzoom: 10, opacity: 1,
   tiles: async (ctx) => {
     const r = await json(`/api/gfw${ctx.time ? `?date=${ctx.date}` : ''}`);
     return r.unavailable ? r : [r.tiles];

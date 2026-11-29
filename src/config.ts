@@ -5,4 +5,5 @@
 export const GROUP_ORDER = ['Movement', 'Hazards', 'Volcanoes', 'Weather', 'Temperature', 'Air quality', 'Space', 'Ocean & ice', 'Geophysics', 'Imagery', 'Context'];
 
 /** Map (non-deck) layers stack by group, bottom to top; basemap labels stay above all of them. */
-export const MAP_Z = ['Imagery', 'Geophysics', 'Ocean & ice', 'Movement', 'Temperature', 'Air quality', 'Volcanoes', 'Weather', 'Context'];
+// 'Movement' (vessel traffic) sits above 'Context' so night shading darkens the ground, not the data.
+export const MAP_Z = ['Imagery', 'Geophysics', 'Ocean & ice', 'Temperature', 'Air quality', 'Volcanoes', 'Weather', 'Context', 'Movement'];

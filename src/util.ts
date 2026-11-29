@@ -4,7 +4,9 @@ import type { Ctx, RGBA } from './types';
 export const fmt = (n: number) => n.toLocaleString('en-US');
 
 export async function json<T = any>(url: string): Promise<T> {
-  const res = await fetch(url);
+  // The relay (/api) is local and does its own caching; always ask it so a note like
+  // "needs API key" disappears as soon as the key is added. Other hosts use normal HTTP caching.
+  const res = await fetch(url, url.startsWith('/api/') ? { cache: 'no-cache' } : undefined);
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.error) throw new Error(body.error || `HTTP ${res.status}`);
   return body;
