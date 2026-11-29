@@ -2,16 +2,10 @@ import { IconLayer, PathLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck
 import * as sat from 'satellite.js';
 import type { AtlasPoint, Ctx, DeckDef, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { WIND_STOPS } from './wind';
+import { EXTRA_LAYERS } from './earth-extra';
+import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, ramp } from './util';
+export { esc, fmt, json };
 
-const fmt = (n: number) => n.toLocaleString('en-US');
-async function json<T = any>(url: string): Promise<T> {
-  const res = await fetch(url);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || body.error) throw new Error(body.error || `HTTP ${res.status}`);
-  return body;
-}
-const esc = (s: unknown) =>
-  String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 // ============================================================== icons
 function svgAtlas(path: string) {
@@ -24,18 +18,6 @@ const ARROW = svgAtlas('M32 4 54 60 32 47 10 60z');
 const ICON_MAP = { i: { x: 0, y: 0, width: 64, height: 64, mask: true } };
 
 // ============================================================== colors
-function ramp(stops: [number, RGBA][], v: number): RGBA {
-  if (v <= stops[0][0]) return stops[0][1];
-  for (let i = 1; i < stops.length; i++) {
-    const [b, cb] = stops[i];
-    if (v <= b) {
-      const [a, ca] = stops[i - 1];
-      const t = (v - a) / (b - a);
-      return ca.map((x, k) => Math.round(x + (cb[k] - x) * t)) as RGBA;
-    }
-  }
-  return stops[stops.length - 1][1];
-}
 const ALT_RAMP: [number, RGBA][] = [
   [0, [120, 220, 120, 255]],
   [3000, [80, 200, 230, 255]],
@@ -43,9 +25,6 @@ const ALT_RAMP: [number, RGBA][] = [
   [11000, [220, 120, 255, 255]],
   [13000, [255, 120, 200, 255]],
 ];
-const legendRamp = (stops: string[], labels: string[]) =>
-  `<div class="ramp" style="background:linear-gradient(90deg,${stops.join(',')})"></div>` +
-  `<div class="ramp-labels">${labels.map((l) => `<span>${l}</span>`).join('')}</div>`;
 
 // ============================================================== aircraft
 type Plane = [string, string, string, number, number, number | null, boolean, number | null, number | null, number | null, string | null];
@@ -115,7 +94,7 @@ const ships: DeckDef<{ rows: Ship[] }> = {
 };
 
 // ============================================================== satellites
-interface SatSet { group: string; recs: { name: string; rec: sat.SatRec; norad: string }[] }
+interface SatSet { group: string; color: RGBA; recs: { name: string; rec: sat.SatRec; norad: string }[] }
 interface SatPos { i: number; lon: number; lat: number; alt: number }
 const satCache = new WeakMap<SatSet, { t: number; pos: SatPos[] }>();
 function satPositions(set: SatSet, now: Date): SatPos[] {
@@ -134,9 +113,10 @@ function satPositions(set: SatSet, now: Date): SatPos[] {
   satCache.set(set, { t, pos });
   return pos;
 }
-function groundTrack(rec: sat.SatRec, now: Date, minutes: number) {
+/** Positions from `from` to `to` minutes relative to `now` (negative = the past). */
+function groundTrack(rec: sat.SatRec, now: Date, from: number, to: number, step = 0.5) {
   const pts: [number, number, number][] = [];
-  for (let m = 0; m <= minutes; m += 0.5) {
+  for (let m = from; m <= to; m += step) {
     const d = new Date(now.getTime() + m * 60_000);
     const pv = sat.propagate(rec, d);
     if (!pv || typeof pv.position !== 'object') continue;
@@ -150,7 +130,7 @@ function satLayer(group: string, name: string, color: RGBA, desc: string, size: 
   return {
     id, name, group: 'Space', kind: 'deck', defaultOn, desc,
     source: { label: 'CelesTrak (SGP4 via satellite.js)', url: 'https://celestrak.org' },
-    legend: `<div class="chips"><span><i style="background:rgb(${color.slice(0, 3)})"></i>satellite</span><span><i style="background:#fff"></i>click: next orbit</span></div>`,
+    legend: `<div class="chips"><span><i style="background:rgb(${color.slice(0, 3)})"></i>satellite</span><span><i style="background:#5adcff"></i>past 50 min</span><span><i style="background:#fff"></i>next 100 min (click one)</span></div>`,
     refreshMs: 2 * 3600_000,
     tickMs: 1000,
     historyLimitMs: 14 * 86400_000,
@@ -161,7 +141,7 @@ function satLayer(group: string, name: string, color: RGBA, desc: string, size: 
       for (const [n, l1, l2] of d.sats) {
         try { recs.push({ name: n, rec: sat.twoline2satrec(l1, l2), norad: l2.slice(2, 7).trim() }); } catch { /* skip bad TLE */ }
       }
-      return { group, recs };
+      return { group, color, recs };
     },
     count: (d) => `${fmt(d.recs.length)} objects`,
     render: (d, ctx) => {
@@ -178,10 +158,16 @@ function satLayer(group: string, name: string, color: RGBA, desc: string, size: 
       ];
       const sel = ctx.selection?.layer === id ? d.recs.find((r) => r.norad === ctx.selection!.id) : null;
       if (sel) {
+        // Where it has been (last 50 min, cyan) and where it is going (next 100 min, white).
         layers.push(new PathLayer({
-          id: `${id}-track`, data: [{ path: groundTrack(sel.rec, ctx.now, 100) }],
-          getPath: (x: any) => x.path, getColor: [255, 255, 255, 180], getWidth: 1.5,
+          id: `${id}-track`,
+          data: [
+            { path: groundTrack(sel.rec, ctx.now, -50, 0), color: [90, 220, 255, 170] },
+            { path: groundTrack(sel.rec, ctx.now, 0, 100), color: [255, 255, 255, 190] },
+          ],
+          getPath: (x: any) => x.path, getColor: (x: any) => x.color, getWidth: 1.5,
           widthUnits: 'pixels', wrapLongitude: true,
+          updateTriggers: { getPath: Math.floor(ctx.now.getTime() / 5000) },
         }));
         const p = pos.find((q) => d.recs[q.i] === sel);
         if (p) layers.push(new ScatterplotLayer({
@@ -198,6 +184,38 @@ function satLayer(group: string, name: string, color: RGBA, desc: string, size: 
     },
   };
 }
+
+// Short trailing paths behind every satellite in the enabled satellite layers.
+const TRAIL_GROUPS = ['stations', 'visual', 'gps-ops', 'starlink', 'active'];
+const trailCache = new Map<string, { t: number; paths: { path: [number, number, number][]; color: RGBA }[] }>();
+const satTrails: DeckDef<null> = {
+  id: 'sat-trails', name: 'Satellite orbit trails', group: 'Space', kind: 'deck',
+  desc: 'Draws the last 10 minutes of path behind every satellite in the satellite layers you have on (layers up to 3,000 objects).',
+  source: { label: 'CelesTrak (SGP4 via satellite.js)', url: 'https://celestrak.org' },
+  history: 'Follows the satellite layers (last 2 weeks).',
+  historyLimitMs: 14 * 86400_000,
+  tickMs: 5000,
+  load: async () => null,
+  render: (_d, ctx) => {
+    const t = Math.floor(ctx.now.getTime() / 5000);
+    const paths: { path: [number, number, number][]; color: RGBA }[] = [];
+    for (const g of TRAIL_GROUPS) {
+      const set = ctx.layerData(`sat-${g}`) as SatSet | undefined;
+      if (!set || set.recs.length > 3000) continue;
+      let hit = trailCache.get(g);
+      if (!hit || hit.t !== t) {
+        hit = { t, paths: set.recs.map((r) => ({ path: groundTrack(r.rec, ctx.now, -10, 0, 1), color: [set.color[0], set.color[1], set.color[2], 80] as RGBA })) };
+        trailCache.set(g, hit);
+      }
+      paths.push(...hit.paths);
+    }
+    return new PathLayer({
+      id: 'sat-trails', data: paths, getPath: (x) => x.path, getColor: (x) => x.color,
+      getWidth: 1, widthUnits: 'pixels', wrapLongitude: true,
+      updateTriggers: { getPath: t },
+    });
+  },
+};
 
 // ============================================================== fires
 type Fire = [number, number, number, number, string, string, string];
@@ -378,10 +396,6 @@ const daynight: DeckDef<null> = {
 };
 
 // ============================================================== rasters
-const gibs = (layer: string, tms: string, ext: 'jpg' | 'png', date?: string) => (ctx: Ctx) => [
-  `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${date ?? ctx.date}/${tms}/{z}/{y}/{x}.${ext}`,
-];
-const GIBS_SRC = { label: 'NASA GIBS / Worldview', url: 'https://worldview.earthdata.nasa.gov' };
 
 const rasters: RasterDef[] = [
   {
@@ -447,19 +461,19 @@ const rasters: RasterDef[] = [
     tiles: gibs('AIRS_L2_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Day', 'GoogleMapsCompatible_Level6', 'png'),
   },
   {
-    id: 'sst', name: 'Sea surface temperature', group: 'Ocean', kind: 'raster', dated: true,
+    id: 'sst', name: 'Sea surface temperature', group: 'Ocean & ice', kind: 'raster', dated: true,
     desc: 'GHRSST MUR daily analysis. Lags ~1 day.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.8,
     tiles: gibs('GHRSST_L4_MUR_Sea_Surface_Temperature', 'GoogleMapsCompatible_Level7', 'png'),
   },
   {
-    id: 'sst-anom', name: 'SST anomaly', group: 'Ocean', kind: 'raster', dated: true,
+    id: 'sst-anom', name: 'SST anomaly', group: 'Ocean & ice', kind: 'raster', dated: true,
     desc: 'How much warmer/colder than normal the ocean is today — marine heatwaves, El Niño.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.8,
     tiles: gibs('GHRSST_L4_MUR_Sea_Surface_Temperature_Anomalies', 'GoogleMapsCompatible_Level7', 'png'),
   },
   {
-    id: 'snow', name: 'Snow cover', group: 'Ocean', kind: 'raster', dated: true,
+    id: 'snow', name: 'Snow cover', group: 'Ocean & ice', kind: 'raster', dated: true,
     desc: 'MODIS Terra daily snow cover (NDSI).',
     source: GIBS_SRC, maxzoom: 8, opacity: 0.8,
     tiles: gibs('MODIS_Terra_NDSI_Snow_Cover', 'GoogleMapsCompatible_Level8', 'png'),
@@ -497,12 +511,14 @@ export const LAYERS: LayerDef[] = [
   satLayer('starlink', 'Starlink constellation', [140, 200, 255, 220], 'SpaceX Starlink — ~8–10k satellites.', 1.4),
   satLayer('gps-ops', 'GPS constellation', [120, 255, 160, 255], 'Operational GPS satellites (MEO, ~20,000 km).', 3),
   satLayer('active', 'All active satellites', [200, 200, 220, 200], 'Every active payload CelesTrak tracks.', 1.2),
+  satTrails,
   fires,
   quakes,
   events,
   daynight,
   ...winds,
   ...rasters,
+  ...EXTRA_LAYERS,
 ];
 
 // ============================================================== tooltips

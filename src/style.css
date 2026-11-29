@@ -118,7 +118,7 @@ body.historical .time input[type='date'], body.historical .hour { color: var(--h
 /* ---------------------------------------------------------------- legend / selection */
 #legend {
   position: absolute; right: 12px; bottom: 34px; z-index: 2; width: 250px;
-  display: grid; gap: 8px; max-height: 50vh; overflow-y: auto;
+  display: grid; gap: 8px; max-height: calc(42vh - 50px); overflow-y: auto; scrollbar-width: thin;
 }
 #legend:empty { display: none; }
 .legend-item { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font-size: 11px; }
@@ -161,3 +161,40 @@ body.panel-collapsed #selection { left: 12px; }
   #legend { display: none; }
   #selection { left: 8px; right: 8px; bottom: auto; top: 8px; max-width: none; }
 }
+
+/* ---------------------------------------------------------------- dashboard cards */
+#cards {
+  position: absolute; top: 12px; right: 52px; z-index: 2; width: 270px;
+  display: grid; gap: 8px; max-height: calc(58vh - 24px); min-height: 0; overflow-y: auto; scrollbar-width: thin;
+}
+#cards:empty { display: none; }
+.card { background: var(--panel); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; font-size: 12px; }
+.card h4 { margin: 0 0 6px; font-size: 12px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; letter-spacing: 0.02em; }
+.card .kv { display: flex; justify-content: space-between; gap: 8px; margin: 3px 0; }
+.card .kv > span { color: var(--dim); }
+.card .kv b { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.card .small, .card p.small { font-size: 11px; }
+.card p { margin: 6px 0 0; }
+.card .spark { display: block; margin-top: 4px; }
+.kpbars { display: flex; align-items: flex-end; gap: 2px; height: 34px; margin-top: 4px; }
+.kpbars i { flex: 1; border-radius: 1px; min-width: 2px; }
+.scales { display: inline-flex; gap: 3px; }
+.sc { font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(90, 209, 122, 0.18); color: #7be39a; }
+.sc1 { background: rgba(255, 209, 102, 0.2); color: #ffd166; }
+.sc2, .sc3 { background: rgba(255, 159, 67, 0.22); color: #ff9f43; }
+.sc4, .sc5 { background: rgba(255, 77, 109, 0.25); color: #ff4d6d; }
+body[data-view='atlas'] #cards { right: 12px; }
+@media (max-width: 700px) { #cards { display: none; } }
+
+/* ---------------------------------------------------------------- other worlds */
+.world { display: flex; align-items: center; gap: 8px; }
+.world select { flex: 1; }
+#planet-panel { display: none; overflow-y: auto; padding: 6px 14px 14px; }
+body.planet #planet-panel { display: block; }
+body.planet #layers, body.planet .time, body.planet #cards, body.planet .atlas-only, body.planet #time-banner, body.planet .maplibregl-ctrl-scale { display: none !important; }
+body.planet #map { background: #000; }
+#planet-panel .facts { margin: 4px 0 10px; color: var(--text); }
+#planet-panel .ph { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); margin: 12px 0 4px; font-weight: 600; }
+#planet-panel .pl { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+#planet-panel .pl input { accent-color: var(--accent); margin: 0; }
+#planet-panel .hint { margin-top: 10px; }

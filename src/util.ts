@@ -1,0 +1,38 @@
+// Small helpers shared by the layer modules (kept separate to avoid import cycles).
+import type { Ctx, RGBA } from './types';
+
+export const fmt = (n: number) => n.toLocaleString('en-US');
+
+export async function json<T = any>(url: string): Promise<T> {
+  const res = await fetch(url);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.error) throw new Error(body.error || `HTTP ${res.status}`);
+  return body;
+}
+
+export const esc = (s: unknown) =>
+  String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** Linear color interpolation through value stops. */
+export function ramp(stops: [number, RGBA][], v: number): RGBA {
+  if (v <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [b, cb] = stops[i];
+    if (v <= b) {
+      const [a, ca] = stops[i - 1];
+      const t = (v - a) / (b - a);
+      return ca.map((x, k) => Math.round(x + (cb[k] - x) * t)) as RGBA;
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+export const legendRamp = (stops: string[], labels: string[]) =>
+  `<div class="ramp" style="background:linear-gradient(90deg,${stops.join(',')})"></div>` +
+  `<div class="ramp-labels">${labels.map((l) => `<span>${l}</span>`).join('')}</div>`;
+
+/** NASA GIBS daily WMTS tiles in web mercator. */
+export const gibs = (layer: string, tms: string, ext: 'jpg' | 'png', date?: string) => (ctx: Ctx) => [
+  `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${date ?? ctx.date}/${tms}/{z}/{y}/{x}.${ext}`,
+];
+export const GIBS_SRC = { label: 'NASA GIBS / Worldview', url: 'https://worldview.earthdata.nasa.gov' };

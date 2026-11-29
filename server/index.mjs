@@ -3,6 +3,8 @@
 // rate limits, or (AIS) need a long-lived socket. Run with: node server/index.mjs
 import http from 'node:http';
 import { decodeGrib2 } from './grib2.mjs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
 const PORT = Number(process.env.RELAY_PORT || 8787);
 const UA = 'world-status/0.1 (personal dashboard)';
@@ -209,6 +211,7 @@ const WIND_LEVELS = {
   '850': 'lev_850_mb',
   '500': 'lev_500_mb',
   '250': 'lev_250_mb',
+  t2m: 'lev_2_m_above_ground',
 };
 const H = 3600_000;
 async function fetchGfs(cycle, fh, levelKey) {
@@ -217,15 +220,24 @@ async function fetchGfs(cycle, fh, levelKey) {
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const f = String(fh).padStart(3, '0');
   const url = `https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?dir=%2Fgfs.${ymd}%2F${hh}%2Fatmos` +
-    `&file=gfs.t${hh}z.pgrb2.1p00.f${f}&var_UGRD=on&var_VGRD=on&${WIND_LEVELS[levelKey]}=on`;
+    `&file=gfs.t${hh}z.pgrb2.1p00.f${f}&${levelKey === 't2m' ? 'var_TMP=on' : 'var_UGRD=on&var_VGRD=on'}&${WIND_LEVELS[levelKey]}=on`;
   const res = await fetch(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) return null;
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.toString('latin1', 0, 4) !== 'GRIB') return null;
   const msgs = decodeGrib2(buf);
+  const q = (a) => Array.from(a, (x) => Math.round(x * 10));
+  if (levelKey === 't2m') {
+    const t = msgs.find((m) => m.category === 0 && m.parameter === 0);
+    if (!t) return null;
+    return {
+      level: levelKey, refTime: t.refTime, validTime: t.refTime + fh * H, forecastHour: fh,
+      nx: t.ni, ny: t.nj, lo1: t.lo1, la1: t.la1, dx: t.di, dy: t.dj, scale: 0.1,
+      values: q(t.values.map((k) => k - 273.15)),
+    };
+  }
   const u = msgs.find((m) => m.parameter === 2), v = msgs.find((m) => m.parameter === 3);
   if (!u || !v) return null;
-  const q = (a) => Array.from(a, (x) => Math.round(x * 10));
   return {
     level: levelKey, refTime: u.refTime, validTime: u.refTime + fh * H, forecastHour: fh,
     nx: u.ni, ny: u.nj, lo1: u.lo1, la1: u.la1, dx: u.di, dy: u.dj, scale: 0.1,
@@ -245,6 +257,139 @@ async function loadWind(levelKey, target) {
     if (grid) return grid;
   }
   throw new Error('no GFS run found for that time (NOMADS keeps ~10 days)');
+}
+
+
+// ---------------------------------------------------------------- space weather (NOAA SWPC)
+// The raw real-time solar wind files are 1-3 MB of 1-minute data from several
+// spacecraft; we keep the active source and thin it to 10-minute points.
+async function loadSpaceWeather() {
+  const j = async (u) => (await get(`https://services.swpc.noaa.gov/${u}`)).json();
+  const [kp, scales, wind, mag, xr] = await Promise.all([
+    j('products/noaa-planetary-k-index.json'),
+    j('products/noaa-scales.json'),
+    j('json/rtsw/rtsw_wind_1m.json'),
+    j('json/rtsw/rtsw_mag_1m.json'),
+    j('json/goes/primary/xrays-7-day.json'),
+  ]);
+  const t = (s) => Date.parse(s.endsWith('Z') ? s : s + 'Z');
+  const thin = (rows, pick) => {
+    const out = new Map();
+    for (const r of rows) {
+      if (r.active === false) continue;
+      const k = Math.floor(t(r.time_tag) / 600_000) * 600_000;
+      if (!out.has(k)) { const v = pick(r); if (v) out.set(k, [k, ...v]); }
+    }
+    return [...out.values()].sort((a, b) => a[0] - b[0]);
+  };
+  return {
+    // [t, Kp]
+    kp: kp.map((r) => [t(r.time_tag), +r.Kp]),
+    scales: scales['0'] ? { R: +scales['0'].R.Scale, S: +scales['0'].S.Scale, G: +scales['0'].G.Scale } : null,
+    // [t, speed km/s, density /cm3]
+    wind: thin(wind, (r) => (r.proton_speed != null ? [r.proton_speed, r.proton_density] : null)),
+    // [t, Bt nT, Bz nT]
+    mag: thin(mag, (r) => (r.bt != null ? [r.bt, r.bz_gsm] : null)),
+    // [t, long-wave X-ray flux W/m2]
+    xray: thin(xr.filter((r) => r.energy === '0.1-0.8nm'), (r) => (r.flux > 0 ? [r.flux] : null)),
+  };
+}
+
+// ---------------------------------------------------------------- volcanoes (Smithsonian GVP)
+async function loadVolcanoes() {
+  const wfs = (type, extra = '') =>
+    get(`https://webservices.volcano.si.edu/geoserver/GVP-VOTW/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=GVP-VOTW:${type}&outputFormat=application/json${extra}`).then((r) => r.json());
+  const [vol, eru] = await Promise.all([wfs('Smithsonian_VOTW_Holocene_Volcanoes'), wfs('E3WebApp_Eruptions1960')]);
+  // [number, name, lon, lat, type, lastEruptionYear, country]
+  const volcanoes = vol.features.map((f) => {
+    const p = f.properties;
+    return [p.Volcano_Number, p.Volcano_Name, f.geometry.coordinates[0], f.geometry.coordinates[1], p.Primary_Volcano_Type, p.Last_Eruption_Year, p.Country];
+  });
+  // [volcanoNumber, startMs, endMs|null (continuing), VEI]
+  const d = (y, m, dd) => (y ? Date.UTC(y, (m || 1) - 1, dd || 1) : null);
+  const eruptions = eru.features.map((f) => {
+    const p = f.properties;
+    const cont = String(p.ContinuingEruption).toLowerCase() === 'true';
+    return [p.VolcanoNumber, d(p.StartDateYear, p.StartDateMonth, p.StartDateDay), cont ? null : d(p.EndDateYear, p.EndDateMonth, p.EndDateDay), p.ExplosivityIndexMax];
+  }).filter((e) => e[1] != null);
+  return { volcanoes, eruptions };
+}
+
+// ---------------------------------------------------------------- sea ice extent (NSIDC)
+async function loadSeaIceSeries(hemi) {
+  const H = hemi === 'north' ? 'N' : 'S';
+  const text = await (await get(`https://noaadata.apps.nsidc.org/NOAA/G02135/${hemi}/daily/data/${H}_seaice_extent_daily_v4.0.csv`)).text();
+  const rows = [];
+  for (const line of text.split('\n').slice(2)) {
+    const c = line.split(',');
+    if (c.length < 4) continue;
+    const y = +c[0], m = +c[1], dd = +c[2], ext = +c[3];
+    if (!y || !(ext > 0)) continue;
+    rows.push([Date.UTC(y, m - 1, dd), ext]);
+  }
+  return rows;
+}
+const doy = (t) => Math.floor((t - Date.UTC(new Date(t).getUTCFullYear(), 0, 1)) / 86400_000);
+async function seaIceSummary(dateMs) {
+  const out = {};
+  for (const hemi of ['north', 'south']) {
+    const rows = await cached(`seaice:${hemi}`, 12 * H, () => loadSeaIceSeries(hemi));
+    // 1981-2010 median per day of year, and record low per day of year.
+    const byDoy = Array.from({ length: 366 }, () => []);
+    const minByDoy = Array(366).fill(null);
+    for (const [t, e] of rows) {
+      const y = new Date(t).getUTCFullYear(), k = Math.min(365, doy(t));
+      if (y >= 1981 && y <= 2010) byDoy[k].push(e);
+      if (y >= 1979 && (!minByDoy[k] || e < minByDoy[k][1])) minByDoy[k] = [y, e];
+    }
+    const median = byDoy.map((a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return +s[Math.floor(s.length / 2)].toFixed(3); });
+    const target = dateMs ?? rows[rows.length - 1][0];
+    let at = null;
+    for (const r of rows) { if (r[0] <= target + 12 * H) at = r; else break; }
+    const year = new Date(at[0]).getUTCFullYear();
+    out[hemi] = {
+      date: at[0], extent: at[1], median: median[Math.min(365, doy(at[0]))], recordLow: minByDoy[Math.min(365, doy(at[0]))],
+      // This year's curve (up to the date) for the sparkline, plus the median curve.
+      year, series: rows.filter((r) => new Date(r[0]).getUTCFullYear() === year && r[0] <= at[0]).map((r) => [doy(r[0]), r[1]]),
+      medianCurve: median,
+    };
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- tile proxy (sources without CORS)
+const TILE_SOURCES = {
+  itslive: (z, x, y) => `https://glacierflow.nyc3.digitaloceanspaces.com/webmaps/vel_map/${z}/${x}/${y}.png`,
+};
+const tileCache = new Map(); // key -> { buf, type }, simple LRU
+async function proxyTile(src, z, x, y) {
+  const key = `${src}/${z}/${x}/${y}`;
+  const hit = tileCache.get(key);
+  if (hit) { tileCache.delete(key); tileCache.set(key, hit); return hit; }
+  const res = await fetch(TILE_SOURCES[src](z, x, y), { headers: { 'User-Agent': UA } });
+  if (res.status === 404 || res.status === 403) return { buf: Buffer.alloc(0), type: 'image/png', empty: true };
+  if (!res.ok) throw new Error(`tile HTTP ${res.status}`);
+  const v = { buf: Buffer.from(await res.arrayBuffer()), type: res.headers.get('content-type') || 'image/png' };
+  tileCache.set(key, v);
+  if (tileCache.size > 800) tileCache.delete(tileCache.keys().next().value);
+  return v;
+}
+
+// ---------------------------------------------------------------- planetary textures (USGS Astrogeology)
+// One whole-body equirectangular image per map layer, for the Atlas view. Cached on disk.
+const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..', '.cache');
+async function planetTexture(map, layer) {
+  if (!/^[\w/]+$/.test(map) || !/^\w+$/.test(layer)) throw new Error('bad map/layer');
+  const file = path.join(CACHE_DIR, `${map.replace(/\//g, '_')}__${layer}.jpg`);
+  try { return await fs.readFile(file); } catch { /* not cached */ }
+  const url = `https://planetarymaps.usgs.gov/cgi-bin/mapserv?map=/maps/${map}.map&SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
+    `&LAYERS=${layer}&STYLES=&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=2048&HEIGHT=1024&FORMAT=image/jpeg`;
+  const res = await get(url);
+  if (!(res.headers.get('content-type') || '').startsWith('image/')) throw new Error('USGS returned no image');
+  const buf = Buffer.from(await res.arrayBuffer());
+  await fs.mkdir(CACHE_DIR, { recursive: true });
+  await fs.writeFile(file, buf);
+  return buf;
 }
 
 // ---------------------------------------------------------------- http
@@ -287,6 +432,19 @@ const routes = {
     const target = Math.round(t / (3 * H)) * 3 * H;
     return [await cached(`wind:${level}:${target}`, 30 * 60_000, () => loadWind(level, target)), 1800];
   },
+  '/api/gfs-t2m': async (q) => {
+    const t = q.get('time') ? Date.parse(q.get('time')) : Date.now();
+    if (!Number.isFinite(t)) throw new Error('bad time');
+    const target = Math.round(t / (3 * H)) * 3 * H;
+    return [await cached(`t2m:${target}`, 30 * 60_000, () => loadWind('t2m', target)), 1800];
+  },
+  '/api/spaceweather': async () => [await cached('swpc', 5 * 60_000, loadSpaceWeather), 120],
+  '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes), 3600],
+  '/api/seaice': async (q) => {
+    const d = q.get('date') ? Date.parse(q.get('date')) : null;
+    if (d !== null && !Number.isFinite(d)) throw new Error('bad date');
+    return [await cached(`seaice:sum:${d}`, 6 * H, () => seaIceSummary(d)), 3600];
+  },
   '/api/status': async () => [{
     ais: aisState,
     opensky: process.env.OPENSKY_CLIENT_ID ? 'authenticated' : 'anonymous',
@@ -296,6 +454,25 @@ const routes = {
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  // Binary responses: proxied tiles and planetary textures.
+  const tm = url.pathname.match(/^\/api\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.png$/);
+  const pm = url.pathname === '/api/planet-texture';
+  if (tm || pm) {
+    try {
+      if (tm) {
+        if (!TILE_SOURCES[tm[1]]) return send(res, 404, { error: 'unknown tile source' });
+        const t = await proxyTile(tm[1], tm[2], tm[3], tm[4]);
+        res.writeHead(t.empty ? 204 : 200, { 'Content-Type': t.type, 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' });
+        return res.end(t.buf);
+      }
+      const buf = await planetTexture(url.searchParams.get('map') || '', url.searchParams.get('layer') || '');
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800', 'Access-Control-Allow-Origin': '*' });
+      return res.end(buf);
+    } catch (err) {
+      console.error(url.pathname, err.message);
+      return send(res, 502, { error: err.message });
+    }
+  }
   const route = routes[url.pathname];
   if (!route) return send(res, 404, { error: 'not found' });
   try {

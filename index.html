@@ -21,6 +21,7 @@
       </header>
 
       <div class="controls">
+        <label class="world"><span class="dim">World</span><select id="body" aria-label="World"></select></label>
         <div class="seg" role="group" aria-label="View">
           <button data-view="globe">Globe</button>
           <button data-view="mercator">Flat</button>
@@ -49,9 +50,11 @@
       </div>
 
       <div id="layers"></div>
+      <div id="planet-panel"></div>
     </aside>
 
     <div id="time-banner"></div>
+    <div id="cards"></div>
     <div id="legend"></div>
     <div id="selection" hidden></div>
 

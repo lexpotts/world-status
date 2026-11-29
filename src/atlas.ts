@@ -47,6 +47,50 @@ export class Atlas {
   private center: [number, number] = [0, 0];
   private limit = Math.PI;
   private viewSig = '';
+  /** Equirectangular surface image (other planets); replaces Earth's land outlines. */
+  private texture: { w: number; h: number; data: Uint8ClampedArray } | null = null;
+  private texCanvas = document.createElement('canvas');
+  /** Named points drawn with labels (planet landing sites and features). */
+  labels: { lon: number; lat: number; name: string; color: string }[] = [];
+
+  /** Set (or clear) the surface texture from an equirectangular image. */
+  setTexture(img: HTMLImageElement | null) {
+    if (!img) { this.texture = null; this.redraw(); return; }
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    this.texture = { w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+    this.redraw();
+  }
+
+  /** Reproject the texture pixel by pixel (inverse projection), coarser while dragging. */
+  private drawTexture(proj: GeoProjection, path: ReturnType<typeof geoPath>, w: number, h: number, clipped: boolean | undefined, center: [number, number], limit: number) {
+    const tex = this.texture!;
+    const step = this.dragging ? 4 : 2;
+    const tw = Math.ceil(w / step), th = Math.ceil(h / step);
+    const out = new ImageData(tw, th);
+    const inv = proj.invert!;
+    for (let py = 0; py < th; py++) {
+      for (let px = 0; px < tw; px++) {
+        const ll = inv([px * step + step / 2, py * step + step / 2]);
+        if (!ll || !Number.isFinite(ll[0]) || !Number.isFinite(ll[1]) || Math.abs(ll[1]) > 90) continue;
+        if (clipped && geoDistance(ll, center) > limit) continue;
+        const u = Math.min(tex.w - 1, Math.floor(((((ll[0] + 180) % 360) + 360) % 360 / 360) * tex.w));
+        const v = Math.min(tex.h - 1, Math.floor(((90 - ll[1]) / 180) * tex.h));
+        const si = (v * tex.w + u) * 4, di = (py * tw + px) * 4;
+        out.data[di] = tex.data[si]; out.data[di + 1] = tex.data[si + 1]; out.data[di + 2] = tex.data[si + 2]; out.data[di + 3] = 255;
+      }
+    }
+    this.texCanvas.width = tw; this.texCanvas.height = th;
+    this.texCanvas.getContext('2d')!.putImageData(out, 0, 0);
+    const { ctx } = this;
+    ctx.save();
+    ctx.beginPath(); path(SPHERE as any); ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.texCanvas, 0, 0, tw, th, 0, 0, tw * step, th * step);
+    ctx.restore();
+  }
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -118,12 +162,18 @@ export class Atlas {
     ctx.beginPath(); path(SPHERE as any);
     ctx.fillStyle = css.getPropertyValue('--ocean').trim() || '#0b1624'; ctx.fill();
 
-    ctx.beginPath(); path(GRATICULE);
-    ctx.strokeStyle = 'rgba(140,170,210,0.12)'; ctx.lineWidth = 0.6; ctx.stroke();
+    if (this.texture) {
+      this.drawTexture(proj, path, w, h, clipped, center, limit);
+      ctx.beginPath(); path(GRATICULE);
+      ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 0.6; ctx.stroke();
+    } else {
+      ctx.beginPath(); path(GRATICULE);
+      ctx.strokeStyle = 'rgba(140,170,210,0.12)'; ctx.lineWidth = 0.6; ctx.stroke();
 
-    ctx.beginPath(); path((this.dragging ? LAND_LO : LAND_HI) as any);
-    ctx.fillStyle = css.getPropertyValue('--land').trim() || '#1c2633'; ctx.fill();
-    ctx.strokeStyle = 'rgba(170,190,220,0.35)'; ctx.lineWidth = 0.5; ctx.stroke();
+      ctx.beginPath(); path((this.dragging ? LAND_LO : LAND_HI) as any);
+      ctx.fillStyle = css.getPropertyValue('--land').trim() || '#1c2633'; ctx.fill();
+      ctx.strokeStyle = 'rgba(170,190,220,0.35)'; ctx.lineWidth = 0.5; ctx.stroke();
+    }
 
     if (this.night) {
       ctx.beginPath(); path(geoCircle().center(this.night()).radius(90)());
@@ -141,6 +191,18 @@ export class Atlas {
         const s = p.size * Math.sqrt(this.zoom);
         ctx.fillRect(xy[0] - s / 2, xy[1] - s / 2, s, s);
       }
+    }
+
+    ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    for (const l of this.labels) {
+      if (clipped && geoDistance([l.lon, l.lat], center) > limit) continue;
+      const xy = proj([l.lon, l.lat]);
+      if (!xy) continue;
+      ctx.fillStyle = l.color;
+      ctx.beginPath(); ctx.arc(xy[0], xy[1], 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.strokeText(l.name, xy[0] + 6, xy[1]);
+      ctx.fillStyle = '#fff'; ctx.fillText(l.name, xy[0] + 6, xy[1]);
     }
 
     ctx.beginPath(); path(SPHERE as any);

@@ -45,14 +45,40 @@ moment where its source has history:
 | --- | --- | --- |
 | Aircraft | OpenSky Network | live only |
 | Ships | aisstream.io | live only |
-| Satellites | CelesTrak TLEs, propagated with satellite.js | last ~2 weeks (computed) |
+| Satellites, orbit trails, past/next path of a selected satellite | CelesTrak TLEs, propagated with satellite.js | last ~2 weeks (computed) |
+| Aurora forecast | NOAA SWPC OVATION | live only |
+| Space weather card (Kp, solar wind, X-ray flares, storm scales) | NOAA SWPC | 7 days (solar wind 1 day) |
 | Active fires | NASA FIRMS (VIIRS) | that UTC day; 7 days free, older with `FIRMS_MAP_KEY` |
 | Earthquakes | USGS FDSN | 7 days before the selected time, any year |
 | Natural events | NASA EONET | events active in the 30 days before, any year |
-| Wind particles (surface, 850 hPa, 250 hPa) | NOAA GFS 1° via NOMADS, GRIB2 decoded in the relay | ~10 days |
+| Volcanoes (erupting / past year / Holocene) | Smithsonian GVP | eruption status since 1960 |
+| Lava & volcanic heat | FIRMS hotspots within 20 km of a volcano | as fires |
+| Volcanic SO₂ | NASA GIBS (OMI) | daily since 2005 |
+| Wind particles, wind speed field, 2 m air temperature | NOAA GFS 1° via NOMADS (GRIB2 decoded in the relay) | ~10 days |
+| Land surface temperature, AIRS air temperature, MERRA-2 monthly temperature | NASA GIBS | daily since 2000/2002; monthly since 1980 |
+| Global temperature anomaly card | NOAA NCEI Climate at a Glance | monthly since 1850 |
+| Sea surface temperature + anomaly, sea ice concentration, snow | NASA GIBS | daily |
+| Sea ice extent card (vs 1981–2010 median, record lows) | NSIDC Sea Ice Index | daily since 1978 |
+| Glacier & ice sheet flow speed | NASA MEaSUREs ITS_LIVE (proxied) | fixed mosaic |
 | Radar | RainViewer | last 2 hours |
-| Precip, cloud tops, aerosols, CO, SST, snow, true color | NASA GIBS | daily, back to 2000 for most |
+| Geostationary IR / GOES GeoColor | NASA GIBS (GOES-East/West, Himawari) | 10-minute frames, ~3 months |
+| True color (Terra, Aqua, VIIRS), Blue Marble, night lights | NASA GIBS | daily since 2000 / fixed |
+| Sentinel-2 cloudless | EOX (CC BY-NC-SA 4.0) | fixed 2023 mosaic |
+| Elevation & bathymetry (shaded), 3D terrain | AWS Terrain Tiles | fixed |
+| Magnetic anomaly | NOAA NCEI EMAG2v3 | fixed |
+| Gravity anomaly (free-air) | Sandwell & Smith, Scripps | fixed |
+| Air quality (aerosols, smoke index, CO) | NASA GIBS | daily |
 | Day / night | computed | any time |
+
+### Other worlds
+
+Pick a **World** at the top of the panel: Mercury, Venus, the Moon, Mars, Phobos,
+Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
+Dione, Rhea, Iapetus, Pluto and Charon. Each has the mission mosaics USGS
+Astrogeology publishes (e.g. Mars: Viking color, MOLA elevation, THEMIS day/night
+infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USGS
+lon/lat maps into web mercator in the browser; Atlas view reprojects a whole-body
+image (cached by the relay in `.cache/`) into any projection.
 
 ## Adding a layer
 

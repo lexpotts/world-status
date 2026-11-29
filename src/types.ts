@@ -13,6 +13,8 @@ export interface Ctx {
   /** Currently selected object, if any, for highlight/track rendering. */
   selection: { layer: string; id: string | number } | null;
   select: (layer: string, id: string | number | null) => void;
+  /** Loaded data of another layer (if enabled and loaded). */
+  layerData: (id: string) => unknown;
 }
 
 /** A single dot, for the d3 "atlas" renderer. */
@@ -50,6 +52,9 @@ export interface RasterDef extends BaseDef {
   dated?: boolean;
   /** Re-resolve tiles on this interval (e.g. radar frames). */
   refreshMs?: number;
+  /** Treat each URL as its own stacked layer (e.g. GOES-East + GOES-West + Himawari). */
+  composite?: boolean;
+  tileSize?: number;
 }
 
 export interface DeckDef<T = any> extends BaseDef {
@@ -64,6 +69,32 @@ export interface DeckDef<T = any> extends BaseDef {
   atlas?: (data: T, ctx: Ctx) => Iterable<AtlasPoint>;
   /** Short status text, e.g. "8,412 aircraft". */
   count?: (data: T) => string;
+  /** Hover text for picked objects (HTML). */
+  tooltip?: (object: any, data: T, now: number) => string | null;
+  /** A small dashboard card (HTML) shown while the layer is on. */
+  card?: (data: T, ctx: Ctx) => string;
+}
+
+/** A regular lat/lon grid drawn as a colored image (GFS temperature, wind speed). */
+export interface FieldGrid {
+  nx: number; ny: number; lo1: number; la1: number; dx: number; dy: number;
+  values: Float32Array;
+  validTime?: number; refTime?: number; forecastHour?: number;
+}
+export interface FieldDef extends BaseDef {
+  kind: 'field';
+  load: (ctx: Ctx) => Promise<FieldGrid>;
+  /** Value → color stops. */
+  stops: [number, RGBA][];
+  opacity?: number;
+  refreshMs?: number;
+  count?: (g: FieldGrid) => string;
+}
+
+/** Terrain from elevation tiles: shaded color relief, or real 3D terrain. */
+export interface DemDef extends BaseDef {
+  kind: 'dem';
+  mode: 'relief' | 'terrain3d';
 }
 
 /** Animated wind particles from the relay's GFS endpoint. Only one at a time. */
@@ -73,4 +104,4 @@ export interface WindDef extends BaseDef {
   refreshMs?: number;
 }
 
-export type LayerDef = RasterDef | DeckDef | WindDef;
+export type LayerDef = RasterDef | DeckDef | WindDef | FieldDef | DemDef;

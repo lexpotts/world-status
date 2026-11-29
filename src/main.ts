@@ -4,7 +4,10 @@ import * as maplibregl from 'maplibre-gl';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { Atlas, PROJECTIONS } from './atlas';
 import { antisolar, LAYERS, tooltip } from './layers';
-import type { Ctx, DeckDef, LayerDef, RasterDef, WindDef } from './types';
+import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
+import { esc, ramp } from './util';
+import { BODIES, bodyById, usgsTile, type Body } from './planets';
+import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 
 // ------------------------------------------------------------------ state
@@ -29,6 +32,11 @@ const state = {
   /** Bumped whenever the time changes so late responses for an old time are dropped. */
   gen: 0,
   selection: null as Ctx['selection'],
+  /** Which world is shown: 'earth' or a body id from planets.ts. */
+  body: (saved.body && (saved.body === 'earth' || bodyById(saved.body)) ? saved.body : 'earth') as string,
+  /** Chosen base map per body. */
+  planetLayer: (saved.planetLayer ?? {}) as Record<string, string>,
+  planetFeatures: (saved.planetFeatures ?? true) as boolean,
 };
 function persist() {
   try {
@@ -36,6 +44,7 @@ function persist() {
       enabled: [...state.enabled], view: state.view, atlasProj: state.atlasProj,
       opacity: Object.fromEntries(state.opacity),
       openGroups: state.openGroups,
+      body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -51,6 +60,7 @@ const ctx = (): Ctx => ({
     renderSelection();
     rebuild();
   },
+  layerData: (id) => state.data.get(id),
 });
 const byId = new Map(LAYERS.map((l) => [l.id, l]));
 
@@ -63,6 +73,8 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true },
   maxPitch: 70,
 });
+// Planet base maps come from USGS in lon/lat; this protocol re-tiles them into web mercator.
+maplibregl.addProtocol('usgs', async (params, abort) => ({ data: await usgsTile(params.url, abort.signal) }));
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 
@@ -71,7 +83,14 @@ const overlay = new MapboxOverlay({
   layers: [],
   getTooltip: ({ object, layer }) => {
     if (!object || !layer) return null;
-    const html = tooltip(layer.id, object, state.data.get(layer.id), (state.time ?? new Date()).getTime());
+    if (layer.id === 'planet-features') {
+      return { html: `<b>${esc(object.name)}</b> <span class="dim">${object.kind === 'landing' ? 'landing site' : 'feature'}</span><br>${esc(object.note)}`, className: 'tip' };
+    }
+    const def = byId.get(layer.id);
+    const now = (state.time ?? new Date()).getTime();
+    const html = def?.kind === 'deck' && def.tooltip
+      ? def.tooltip(object, state.data.get(layer.id), now)
+      : tooltip(layer.id, object, state.data.get(layer.id), now);
     return html ? { html, className: 'tip' } : null;
   },
 });
@@ -79,6 +98,7 @@ map.addControl(overlay as unknown as maplibregl.IControl);
 
 const atlas = new Atlas(document.getElementById('atlas') as HTMLCanvasElement);
 atlas.points = () => {
+  if (state.body !== 'earth') return [];
   const c = ctx();
   return deckDefs().flatMap((d) => (d.atlas && state.data.has(d.id) ? [d.atlas(state.data.get(d.id), c)] : []));
 };
@@ -109,7 +129,7 @@ const atlasHost: WindHost = {
   degPerPx: () => atlas.degPerPx(),
 };
 const wind = new WindParticles(document.getElementById('wind') as HTMLCanvasElement, mapHost);
-map.on('move', () => wind.viewChanged());
+map.on('move', () => { wind.viewChanged(); if (state.body !== 'earth') rebuild(); });
 map.on('resize', () => wind.viewChanged());
 atlas.onChange = () => wind.viewChanged();
 // Handy for poking at things from the devtools console during development.
@@ -136,7 +156,8 @@ let styleReady = false;
 map.on('style.load', () => {
   styleReady = true;
   applyView();
-  for (const id of state.enabled) enable(id);
+  if (state.body === 'earth') for (const id of state.enabled) enable(id);
+  else applyBody();
   rebuild();
 });
 map.on('click', (e) => {
@@ -149,9 +170,15 @@ map.on('click', (e) => {
 // Layers flagged unavailable for the selected time are skipped even if they hold data.
 const deckDefs = () => LAYERS.filter((l): l is DeckDef =>
   l.kind === 'deck' && state.enabled.has(l.id) && !state.status.get(l.id)?.note);
-const RASTER_Z = ['Imagery', 'Ocean', 'Air quality', 'Weather'];
-const rasterOrder = LAYERS.filter((l): l is RasterDef => l.kind === 'raster')
-  .sort((a, b) => RASTER_Z.indexOf(a.group) - RASTER_Z.indexOf(b.group));
+// Map (non-deck) layers stack by group, bottom to top; labels stay above all of them.
+const MAP_Z = ['Imagery', 'Geophysics', 'Ocean & ice', 'Temperature', 'Air quality', 'Volcanoes', 'Weather'];
+type MapDef = RasterDef | FieldDef | DemDef;
+const mapOrder = LAYERS.filter((l): l is MapDef => l.kind === 'raster' || l.kind === 'field' || (l.kind === 'dem' && l.mode === 'relief'))
+  .map((l, i) => ({ l, i }))
+  .sort((a, b) => MAP_Z.indexOf(a.l.group) - MAP_Z.indexOf(b.l.group) || a.i - b.i)
+  .map((x) => x.l);
+/** Style layer ids each def has added (bottom → top). */
+const mapLayerIds = new Map<string, string[]>();
 
 function setStatus(id: string, s: Partial<Status>) {
   const prev = state.status.get(id) ?? { loading: false, error: null, at: null };
@@ -188,33 +215,148 @@ async function loadDeck(def: DeckDef) {
 function firstLabelLayer(): string | undefined {
   return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
 }
-function rasterBeforeId(def: RasterDef): string | undefined {
-  const i = rasterOrder.indexOf(def);
-  for (const above of rasterOrder.slice(i + 1)) if (map.getLayer(above.id)) return above.id;
+function beforeIdFor(def: MapDef): string | undefined {
+  const i = mapOrder.indexOf(def);
+  for (const above of mapOrder.slice(i + 1)) {
+    const ids = mapLayerIds.get(above.id);
+    if (ids?.length && map.getLayer(ids[0])) return ids[0];
+  }
   return firstLabelLayer();
 }
+function removeMapLayers(id: string) {
+  for (const lid of mapLayerIds.get(id) ?? []) {
+    if (map.getLayer(lid)) map.removeLayer(lid);
+    if (map.getSource(lid)) map.removeSource(lid);
+  }
+  mapLayerIds.delete(id);
+  if (id === 'terrain3d') map.setTerrain(null);
+}
+function setMapOpacity(id: string, v: number) {
+  for (const lid of mapLayerIds.get(id) ?? []) {
+    const t = map.getLayer(lid)?.type;
+    if (t === 'raster') map.setPaintProperty(lid, 'raster-opacity', v);
+    else if (t === 'color-relief') map.setPaintProperty(lid, 'color-relief-opacity', v);
+    else if (t === 'hillshade') map.setPaintProperty(lid, 'hillshade-exaggeration', 0.6 * v);
+  }
+}
+const attribution = (def: LayerDef) => `<a href="${def.source.url}" target="_blank" rel="noopener">${def.source.label}</a>`;
+const opacityOf = (def: MapDef) => state.opacity.get(def.id) ?? (def.kind === 'dem' ? 0.85 : def.opacity ?? 1);
+
 async function loadRaster(def: RasterDef) {
   setStatus(def.id, { loading: true, error: null });
   const gen = state.gen;
   try {
     const tiles = await def.tiles(ctx());
     if (!state.enabled.has(def.id) || !styleReady || gen !== state.gen) return;
-    const src = map.getSource(def.id) as maplibregl.RasterTileSource | undefined;
-    if (src) src.setTiles(tiles);
-    else {
-      map.addSource(def.id, {
-        type: 'raster', tiles, tileSize: 256, maxzoom: def.maxzoom,
-        attribution: `<a href="${def.source.url}" target="_blank" rel="noopener">${def.source.label}</a>`,
+    // Composite layers get one source per URL, stacked (e.g. GOES-East + GOES-West + Himawari).
+    const urls = def.composite ? tiles.map((t) => [t]) : [tiles];
+    const ids = urls.map((_, i) => (i ? `${def.id}#${i}` : def.id));
+    const existing = mapLayerIds.get(def.id);
+    if (existing && existing.length === ids.length && ids.every((lid) => map.getSource(lid))) {
+      ids.forEach((lid, i) => (map.getSource(lid) as maplibregl.RasterTileSource).setTiles(urls[i]));
+    } else {
+      removeMapLayers(def.id);
+      const before = beforeIdFor(def);
+      ids.forEach((lid, i) => {
+        map.addSource(lid, { type: 'raster', tiles: urls[i], tileSize: def.tileSize ?? 256, maxzoom: def.maxzoom, attribution: attribution(def) });
+        map.addLayer({ id: lid, type: 'raster', source: lid, paint: { 'raster-opacity': opacityOf(def), 'raster-fade-duration': 200 } }, before);
       });
-      map.addLayer({
-        id: def.id, type: 'raster', source: def.id,
-        paint: { 'raster-opacity': state.opacity.get(def.id) ?? def.opacity ?? 1, 'raster-fade-duration': 200 },
-      }, rasterBeforeId(def));
+      mapLayerIds.set(def.id, ids);
     }
     setStatus(def.id, { loading: false, at: Date.now() });
   } catch (err: any) {
     if (gen === state.gen) setStatus(def.id, { loading: false, error: err.message || String(err) });
   }
+}
+
+// ---- gridded fields (GFS temperature, wind speed): painted into a web-mercator image
+const MERC_LAT = 85.0511287798;
+function renderField(g: FieldGrid, stops: [number, RGBA][]): string {
+  const W = 720, H = 720;
+  const lo = stops[0][0], hi = stops[stops.length - 1][0];
+  const lut = Array.from({ length: 256 }, (_, i) => ramp(stops, lo + ((hi - lo) * i) / 255));
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const c2 = canvas.getContext('2d')!;
+  const img = c2.createImageData(W, H);
+  const { nx, ny, lo1, la1, dx, dy, values } = g;
+  for (let y = 0; y < H; y++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / H))) * 180) / Math.PI;
+    const fy = Math.min(ny - 1.001, Math.max(0, (la1 - lat) / dy));
+    const y0 = Math.floor(fy), ty = fy - y0;
+    for (let x = 0; x < W; x++) {
+      const lon = -180 + ((x + 0.5) / W) * 360;
+      let fx = (lon - lo1) / dx;
+      fx = ((fx % nx) + nx) % nx;
+      const x0 = Math.floor(fx), x1 = (x0 + 1) % nx, tx = fx - x0;
+      const a = values[y0 * nx + x0], b = values[y0 * nx + x1], c = values[(y0 + 1) * nx + x0], d = values[(y0 + 1) * nx + x1];
+      const v = (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+      const col = lut[Math.max(0, Math.min(255, Math.round(((v - lo) / (hi - lo)) * 255)))];
+      const k = (y * W + x) * 4;
+      img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = col[3];
+    }
+  }
+  c2.putImageData(img, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+async function loadField(def: FieldDef) {
+  setStatus(def.id, { loading: true, error: null });
+  const gen = state.gen;
+  try {
+    const g = await def.load(ctx());
+    if (!state.enabled.has(def.id) || !styleReady || gen !== state.gen) return;
+    state.data.set(def.id, g);
+    const url = renderField(g, def.stops);
+    const coordinates: [[number, number], [number, number], [number, number], [number, number]] =
+      [[-180, MERC_LAT], [180, MERC_LAT], [180, -MERC_LAT], [-180, -MERC_LAT]];
+    const src = map.getSource(def.id) as maplibregl.ImageSource | undefined;
+    if (src) src.updateImage({ url, coordinates });
+    else {
+      map.addSource(def.id, { type: 'image', url, coordinates });
+      map.addLayer({ id: def.id, type: 'raster', source: def.id, paint: { 'raster-opacity': opacityOf(def), 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, beforeIdFor(def));
+      mapLayerIds.set(def.id, [def.id]);
+    }
+    setStatus(def.id, { loading: false, at: Date.now() });
+  } catch (err: any) {
+    if (gen === state.gen) setStatus(def.id, { loading: false, error: err.message || String(err) });
+  }
+}
+
+// ---- terrain: shaded color relief, or real 3D terrain
+const TERRARIUM = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'];
+function demSource(id: string) {
+  if (!map.getSource(id)) {
+    map.addSource(id, {
+      type: 'raster-dem', tiles: TERRARIUM, tileSize: 256, maxzoom: 14, encoding: 'terrarium',
+      attribution: '<a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">Terrain Tiles (Mapzen/AWS)</a>',
+    });
+  }
+}
+function loadDem(def: DemDef) {
+  if (!styleReady || state.body !== 'earth') return;
+  if (def.mode === 'relief') {
+    if (!mapLayerIds.has(def.id)) {
+      demSource('dem-relief');
+      const before = beforeIdFor(def);
+      map.addLayer({
+        id: 'elevation-relief', type: 'color-relief', source: 'dem-relief',
+        paint: {
+          'color-relief-opacity': opacityOf(def),
+          'color-relief-color': ['interpolate', ['linear'], ['elevation'],
+            -8000, '#08306b', -4000, '#2171b5', -1000, '#4a98d0', -50, '#9ecae1', 0, '#2a7f3b', 300, '#5e9c4e',
+            1000, '#c9b26a', 2500, '#8c5a2b', 4000, '#d9d0c7', 6000, '#ffffff'],
+        },
+      }, before);
+      map.addLayer({ id: 'elevation-hillshade', type: 'hillshade', source: 'dem-relief', paint: { 'hillshade-exaggeration': 0.6 * opacityOf(def), 'hillshade-shadow-color': '#000000' } }, before);
+      mapLayerIds.set(def.id, ['elevation-relief', 'elevation-hillshade']);
+    }
+  } else {
+    demSource('dem-terrain');
+    map.setTerrain({ source: 'dem-terrain', exaggeration: 1.5 });
+    mapLayerIds.set(def.id, []);
+    if (map.getPitch() < 20 && state.view !== 'atlas') map.easeTo({ pitch: 55, duration: 800 });
+  }
+  setStatus(def.id, { loading: false, error: null, at: Date.now() });
 }
 
 /** Why a layer can't show the selected time, or null if it can. */
@@ -230,16 +372,14 @@ function clearShown(id: string) {
   clearInterval(state.timers.get(id));
   state.timers.delete(id);
   state.data.delete(id);
-  if (def.kind === 'raster') {
-    if (map.getLayer(id)) map.removeLayer(id);
-    if (map.getSource(id)) map.removeSource(id);
-  } else if (def.kind === 'wind') wind.setGrid(null);
+  if (def.kind === 'raster' || def.kind === 'field' || def.kind === 'dem') removeMapLayers(id);
+  else if (def.kind === 'wind') wind.setGrid(null);
   if (state.selection?.layer === id) { state.selection = null; renderSelection(); }
 }
 
 function enable(id: string) {
   const def = byId.get(id);
-  if (!def || !styleReady) return;
+  if (!def || !styleReady || state.body !== 'earth') return;
   const na = unavailable(def);
   if (na) {
     clearShown(id);
@@ -248,19 +388,25 @@ function enable(id: string) {
     return;
   }
   setStatus(id, { note: null });
-  const load = () => (def.kind === 'deck' ? loadDeck(def) : def.kind === 'wind' ? loadWind(def) : loadRaster(def));
+  const load = () =>
+    def.kind === 'deck' ? loadDeck(def)
+      : def.kind === 'wind' ? loadWind(def)
+        : def.kind === 'field' ? loadField(def)
+          : def.kind === 'dem' ? loadDem(def)
+            : loadRaster(def);
   load();
   clearInterval(state.timers.get(id));
   // A past moment doesn't change, so only live data refreshes on a timer.
-  if (def.refreshMs && !state.time) state.timers.set(id, window.setInterval(load, def.refreshMs));
+  const refresh = 'refreshMs' in def ? def.refreshMs : undefined;
+  if (refresh && !state.time) state.timers.set(id, window.setInterval(load, refresh));
 }
 function disable(id: string) {
   const def = byId.get(id)!;
   clearInterval(state.timers.get(id));
   state.timers.delete(id);
-  if (def.kind === 'raster') {
-    if (map.getLayer(id)) map.removeLayer(id);
-    if (map.getSource(id)) map.removeSource(id);
+  if (def.kind === 'raster' || def.kind === 'field' || def.kind === 'dem') {
+    removeMapLayers(id);
+    state.data.delete(id);
   } else if (def.kind === 'wind') {
     state.data.delete(id);
     wind.setGrid(null);
@@ -296,12 +442,19 @@ function rebuild() {
   requestAnimationFrame(() => {
     rebuildQueued = false;
     const c = ctx();
+    if (state.body !== 'earth') {
+      overlay.setProps({ layers: planetDeckLayers() });
+      atlas.night = null;
+      atlas.redraw();
+      return;
+    }
     const layers = deckDefs().flatMap((d) => {
       if (!state.data.has(d.id)) return [];
       const out = d.render(state.data.get(d.id), c);
       return out == null ? [] : Array.isArray(out) ? out : [out];
     });
     overlay.setProps({ layers });
+    renderCards(c);
     atlas.night = state.enabled.has('daynight') ? () => antisolar(new Date()) : null;
     atlas.redraw();
   });
@@ -338,7 +491,7 @@ function applyView() {
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const panel = $('#layers');
 const groups = [...new Set(LAYERS.map((l) => l.group))];
-const GROUP_ORDER = ['Movement', 'Hazards', 'Weather', 'Air quality', 'Space', 'Ocean', 'Imagery', 'Context'];
+const GROUP_ORDER = ['Movement', 'Hazards', 'Volcanoes', 'Weather', 'Temperature', 'Air quality', 'Space', 'Ocean & ice', 'Geophysics', 'Imagery', 'Context'];
 groups.sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
 
 const groupOf = new Map(LAYERS.map((l) => [l.id, l.group]));
@@ -381,13 +534,13 @@ for (const g of groups) {
       <div class="more">
         <p>${def.desc} <a href="${def.source.url}" target="_blank" rel="noopener">${def.source.label}</a></p>
         <p class="hist">⏱ ${def.history ?? ((def as RasterDef).dated ? 'Daily, any past date.' : 'Fixed dataset.')}</p>
-        ${def.kind === 'raster' ? `<input class="opacity" type="range" min="0" max="1" step="0.05" value="${state.opacity.get(def.id) ?? def.opacity ?? 1}" aria-label="${def.name} opacity">` : ''}
+        ${def.kind === 'raster' || def.kind === 'field' || (def.kind === 'dem' && def.mode === 'relief') ? `<input class="opacity" type="range" min="0" max="1" step="0.05" value="${opacityOf(def as MapDef)}" aria-label="${def.name} opacity">` : ''}
       </div>`;
     row.querySelector<HTMLInputElement>('input[type=checkbox]')!.addEventListener('change', (e) => toggle(def.id, (e.target as HTMLInputElement).checked));
     row.querySelector<HTMLInputElement>('.opacity')?.addEventListener('input', (e) => {
       const v = +(e.target as HTMLInputElement).value;
       state.opacity.set(def.id, v);
-      if (map.getLayer(def.id)) map.setPaintProperty(def.id, 'raster-opacity', v);
+      setMapOpacity(def.id, v);
       persist();
     });
     sec.appendChild(row);
@@ -422,7 +575,7 @@ function renderStatus(id: string) {
   if (s.loading) { el.textContent = 'loading…'; el.title = ''; return; }
   if (s.error) { el.textContent = 'error'; el.title = s.error; return; }
   const data = state.data.get(id);
-  let count = def.kind === 'deck' && def.count && data != null ? def.count(data) : '';
+  let count = (def.kind === 'deck' || def.kind === 'field') && def.count && data != null ? def.count(data as any) : '';
   if (def.kind === 'wind' && data) {
     const g = data as WindGrid;
     const hh = (t: number) => new Date(t).toISOString().slice(11, 13);
@@ -434,7 +587,20 @@ function renderStatus(id: string) {
   el.textContent = count || (s.at ? 'on' : '');
   el.title = s.at ? `updated ${ago(s.at)} ago` : '';
 }
+function renderCards(c: Ctx) {
+  const html = state.body !== 'earth' ? '' : LAYERS.filter((l): l is DeckDef => l.kind === 'deck' && !!l.card && state.enabled.has(l.id) && state.data.has(l.id) && !state.status.get(l.id)?.note)
+    .map((d) => { try { return `<section class="card" data-id="${d.id}">${d.card!(state.data.get(d.id), c)}</section>`; } catch (e) { console.warn(d.id, e); return ''; } })
+    .join('');
+  const box = $('#cards');
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
 function renderLegend() {
+  if (state.body !== 'earth') {
+    $('#legend').innerHTML = state.planetFeatures && currentBody()?.features.length
+      ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips"><span><i style="background:#ffc846"></i>landing site</span><span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span></div></div>`
+      : '';
+    return;
+  }
   const items = LAYERS.filter((l) => state.enabled.has(l.id) && l.legend && !state.status.get(l.id)?.note);
   $('#legend').innerHTML = items.map((l) => `<div class="legend-item"><b>${l.name}</b>${l.legend}</div>`).join('');
 }
@@ -485,6 +651,133 @@ projSel.innerHTML = Object.entries(PROJECTIONS).map(([k, p]) => `<option value="
 projSel.value = state.atlasProj;
 projSel.addEventListener('change', () => { state.atlasProj = projSel.value; atlas.setProjection(projSel.value); persist(); });
 
+
+// ------------------------------------------------------------------ other worlds
+/** Earth style layers hidden while another world is shown, with their previous visibility. */
+const hiddenEarth = new Map<string, string>();
+let textureToken = 0;
+const currentBody = (): Body | null => (state.body === 'earth' ? null : bodyById(state.body) ?? null);
+const planetLayerId = (b: Body) => (b.layers.some((l) => l.id === state.planetLayer[b.id]) ? state.planetLayer[b.id] : b.layers[0].id);
+
+function planetDeckLayers() {
+  const b = currentBody();
+  if (!b || !state.planetFeatures || !b.features.length) return [];
+  // On the globe, deck draws far-side points too; keep only what faces the camera.
+  const tr = (map as any).transform;
+  const data = map.getProjection()?.type === 'globe' && tr?.isLocationOccluded
+    ? b.features.filter((f) => !tr.isLocationOccluded(new maplibregl.LngLat(f.lon, f.lat)))
+    : b.features;
+  return [
+    new ScatterplotLayer({
+      id: 'planet-features', data, pickable: true, stroked: true,
+      getPosition: (f: any) => [f.lon, f.lat], radiusUnits: 'pixels',
+      getRadius: (f: any) => (f.kind === 'landing' ? 5 : 4),
+      getFillColor: (f: any) => (f.kind === 'landing' ? [255, 200, 70, 255] : [10, 14, 22, 180]),
+      getLineColor: (f: any) => (f.kind === 'landing' ? [40, 20, 0, 255] : [200, 230, 255, 255]), lineWidthMinPixels: 1.5,
+    }),
+    new TextLayer({
+      id: 'planet-labels', data,
+      getPosition: (f: any) => [f.lon, f.lat], getText: (f: any) => f.name,
+      getSize: 12, getColor: [255, 255, 255, 235], getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+      outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto',
+      fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    }),
+  ];
+}
+
+function loadPlanetTexture(b: Body, layer: string) {
+  const token = ++textureToken;
+  atlas.setTexture(null);
+  const img = new Image();
+  img.onload = () => { if (token === textureToken && state.body === b.id) atlas.setTexture(img); };
+  img.onerror = () => { if (token === textureToken) $('#planet-status').textContent = 'Could not load the whole-body image for Atlas view.'; };
+  img.src = `/api/planet-texture?map=${encodeURIComponent(b.map)}&layer=${encodeURIComponent(layer)}`;
+}
+
+function setPlanetBase(b: Body) {
+  const layer = planetLayerId(b);
+  if (map.getLayer('planet')) map.removeLayer('planet');
+  if (map.getSource('planet')) map.removeSource('planet');
+  map.addSource('planet', {
+    type: 'raster', tiles: [`usgs://${b.map}|${layer}/{z}/{x}/{y}`], tileSize: 256, maxzoom: b.maxzoom,
+    attribution: '<a href="https://astrogeology.usgs.gov/search?pmi-target=" target="_blank" rel="noopener">USGS Astrogeology</a>',
+  });
+  map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 150 } }, map.getStyle().layers[0]?.id);
+  loadPlanetTexture(b, layer);
+}
+
+/** Switch the whole app between Earth and another world. */
+function applyBody() {
+  const b = currentBody();
+  document.body.classList.toggle('planet', !!b);
+  ($('#body') as HTMLSelectElement).value = state.body;
+  if (!styleReady) return;
+  state.gen++; // drop any Earth responses still in flight
+  if (b) {
+    for (const id of state.timers.keys()) clearInterval(state.timers.get(id));
+    state.timers.clear();
+    wind.setGrid(null);
+    map.setTerrain(null);
+    state.selection = null;
+    renderSelection();
+    for (const l of map.getStyle().layers) {
+      if ((l.type as string) === 'custom' || l.id === 'planet') continue;
+      if (!hiddenEarth.has(l.id)) hiddenEarth.set(l.id, (map.getLayoutProperty(l.id, 'visibility') as string) ?? 'visible');
+      map.setLayoutProperty(l.id, 'visibility', 'none');
+    }
+    setPlanetBase(b);
+  } else {
+    if (map.getLayer('planet')) map.removeLayer('planet');
+    if (map.getSource('planet')) map.removeSource('planet');
+    for (const [id, vis] of hiddenEarth) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis as 'visible' | 'none');
+    hiddenEarth.clear();
+    atlas.setTexture(null);
+    for (const id of state.enabled) enable(id);
+  }
+  atlas.labels = b && state.planetFeatures
+    ? b.features.map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: f.kind === 'landing' ? '#ffc846' : '#c8e6ff' }))
+    : [];
+  renderPlanetPanel();
+  renderLegend();
+  rebuild();
+}
+
+function renderPlanetPanel() {
+  const b = currentBody();
+  const el = $('#planet-panel');
+  if (!b) { el.innerHTML = ''; return; }
+  const cur = planetLayerId(b);
+  el.innerHTML = `
+    <p class="facts">${esc(b.facts)}</p>
+    <h3 class="ph">Base map</h3>
+    ${b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
+    <h3 class="ph">Overlays</h3>
+    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landing sites &amp; landmarks <span class="dim">(${b.features.length})</span></label>
+    <p class="hint">Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control and Earth layers apply to Earth only.</p>
+    <p class="hint" id="planet-status"></p>`;
+  el.querySelectorAll<HTMLInputElement>('input[name=pl]').forEach((r) => r.addEventListener('change', () => {
+    state.planetLayer[b.id] = r.value;
+    persist();
+    setPlanetBase(b);
+  }));
+  el.querySelector<HTMLInputElement>('#pf')?.addEventListener('change', (e) => {
+    state.planetFeatures = (e.target as HTMLInputElement).checked;
+    persist();
+    applyBody();
+  });
+}
+
+const bodySel = $<HTMLSelectElement>('#body');
+{
+  const families = ['Earth', 'Planets', 'Moons of Mars', 'Asteroid belt', 'Moons of Jupiter', 'Moons of Saturn', 'Kuiper belt'];
+  bodySel.innerHTML = families.map((f) => {
+    const items = (f === 'Earth' ? [{ id: 'earth', name: 'Earth' }] : []).concat(BODIES.filter((b) => b.family === f));
+    return `<optgroup label="${f}">${items.map((b) => `<option value="${b.id}">${b.name}</option>`).join('')}</optgroup>`;
+  }).join('');
+  bodySel.value = state.body;
+  bodySel.addEventListener('change', () => { state.body = bodySel.value; persist(); applyBody(); });
+}
+
 // ------------------------------------------------------------------ time control
 const tDate = $<HTMLInputElement>('#t-date');
 const tHour = $<HTMLInputElement>('#t-hour');
@@ -524,7 +817,7 @@ function setTime(t: Date | null) {
     for (const id of state.enabled) {
       const def = byId.get(id)!;
       // Satellites and the terminator are recomputed per frame; undated rasters never change.
-      const timeless = (def.kind === 'deck' && def.tickMs) || (def.kind === 'raster' && !def.dated && !def.historyLimitMs);
+      const timeless = (def.kind === 'deck' && def.tickMs) || (def.kind === 'raster' && !def.dated && !def.historyLimitMs) || def.kind === 'dem';
       if (!timeless) enable(id);
       else setStatus(id, { note: unavailable(def) });
     }
@@ -544,6 +837,8 @@ $('#live-btn').addEventListener('click', () => setTime(null));
 $('#panel-toggle').addEventListener('click', () => { document.body.classList.toggle('panel-collapsed'); atlas.redraw(); });
 
 applyView();
+document.body.classList.toggle('planet', state.body !== 'earth');
+renderPlanetPanel();
 renderLegend();
 LAYERS.forEach((l) => renderStatus(l.id));
 renderTimeLabel();
