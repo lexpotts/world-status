@@ -4,6 +4,7 @@ import type { AtlasPoint, Ctx, DeckDef, FieldDef, FieldGrid, LayerDef, RasterDef
 import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
 import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, ramp } from './util';
+import { aisTypeLabel, flagFromMmsi } from '../shared/ais.mjs';
 export { esc, fmt, json };
 
 
@@ -545,7 +546,9 @@ export function tooltip(layerId: string, o: any, data: unknown, now = Date.now()
   }
   if (layerId === 'ships') {
     const s = o as Ship;
-    return `<b>${esc(s[6] || 'MMSI ' + s[0])}</b><br>${s[3]?.toFixed(1)} kn · ${Math.round(s[4] ?? 0)}°<br><span class="dim">MMSI ${s[0]} · ${Math.round((now - s[7]) / 60000)} min ago</span>`;
+    const kind = aisTypeLabel(s[8]) ?? 'Type not reported';
+    const flag = flagFromMmsi(s[0])?.country;
+    return `<b>${esc(s[6] || 'MMSI ' + s[0])}</b><br>${esc(kind)}${flag ? ` · ${esc(flag)} flag` : ''}<br>${s[3]?.toFixed(1)} kn · ${Math.round(s[4] ?? 0)}°<br><span class="dim">MMSI ${s[0]} · ${Math.round((now - s[7]) / 60000)} min ago · click for details</span>`;
   }
   if (layerId === 'fires') {
     const f = o as Fire;

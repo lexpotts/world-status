@@ -7,6 +7,8 @@ Services, keys and rate limits are in [SERVICES.md](SERVICES.md).
 
 ```
 server/index.mjs     Relay (Node, no deps): proxies + caches upstreams, AIS socket, GFS decoding
+server/vessels.mjs   AIS vessel identity table (name, type, size, IMO, destination), persisted
+shared/ais.mjs       MMSI → flag (ITU MID table in shared/mid.json), station kind, AIS type labels (used by relay and app)
 server/usage.mjs     Per-service upstream request counting vs provider limits (management page)
 server/store.mjs     SQLite archive + persistent cache (tiers, retention, size cap)
 server/grib2.mjs     Minimal GRIB2 decoder (lat/lon grid, simple + complex/spatial-diff packing)
@@ -122,6 +124,7 @@ New group? Add it to `GROUP_ORDER` (and `MAP_Z` if map-drawn) in `src/config.ts`
 | CelesTrak re-downloads on every save | Memory-only cache + `node --watch` restarts | Disk copy in `.cache/` | `relay.test.mjs` |
 | Stray `Desktop/World%20Status/` folder | Cache path built from an undecoded file URL | `fileURLToPath` | `relay.test.mjs` |
 | Bad input answered 502 | All errors mapped to 502 | `BadRequest` → 400 | `relay.test.mjs` |
+| Almost every ship "unknown" | Identity messages that arrived before a ship's first position were dropped; class B static reports (type 24) weren't subscribed; identities lived only in memory, lost on every relay restart | `server/vessels.mjs`: identity table per MMSI from types 5, 19 and 24, saved in the store every 5 min; flag from the MMSI (`shared/mid.json`); click a ship → `/api/vessel` adds Global Fishing Watch identity (IMO, flag, class, years active) | `vessels.test.mjs`, `ais.test.mjs` |
 | Ships only near some coasts (none around India/Hormuz) | aisstream is terrestrial (shore receivers, ~40-60 nm), and has few receivers there | Added a worldwide weekly vessel-traffic layer from Global Fishing Watch (satellite AIS, ~4 days delayed); live open-ocean positions need a paid satellite-AIS feed | `gfw.test.mjs` |
 | Ships never appeared even with a valid key | aisstream accepted TLS but never finished the WebSocket handshake; with no timeout the socket hung and never retried | 30 s handshake timeout, backoff, silence watchdog; layer shows "connecting"/"feed down" | `ais.test.mjs` |
 | Re-downloading the same data after restarts; history limited to what upstreams keep | No persistence | SQLite archive + persistent kv cache | `store.test.mjs`, `archive.test.mjs` |

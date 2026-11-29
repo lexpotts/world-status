@@ -58,6 +58,17 @@ describe('AIS connection', () => {
     expect(mod.aisState.error).toBeNull();
   });
 
+  test('identity that arrives before the first position is kept and applied (the "all unknown" bug)', () => {
+    const s = last();
+    s.message({ MessageType: 'ShipStaticData', MetaData: { MMSI: 538005960, ShipName: 'BIG SHIP' }, Message: { ShipStaticData: { Name: 'BIG SHIP', Type: 84, Dimension: { A: 200, B: 50, C: 20, D: 22 } } } });
+    s.message({ MessageType: 'PositionReport', MetaData: { MMSI: 538005960, ShipName: 'BIG SHIP', latitude: 25, longitude: 56 }, Message: { PositionReport: { Sog: 11, Cog: 300, TrueHeading: 301 } } });
+    expect(mod.vessels().get(538005960)).toMatchObject({ type: 84, length: 250 });
+    // The row the map draws ([mmsi, lon, lat, sog, cog, heading, name, t, type]) carries the type.
+    const row = mod.shipsSnapshot().find((r) => r[0] === 538005960);
+    expect(row[8]).toBe(84);
+    expect(row[6]).toBe('BIG SHIP');
+  });
+
   test('a connected stream that goes silent is reconnected', async () => {
     const s = last();
     await vi.advanceTimersByTimeAsync(mod.AIS_TIMING.silentMs + 20_000);

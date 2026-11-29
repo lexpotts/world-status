@@ -201,3 +201,6 @@ body.planet #map { background: #000; }
 
 .head-actions { display: flex; gap: 6px; }
 a.icon { display: inline-flex; align-items: center; justify-content: center; color: var(--text); text-decoration: none; }
+
+.vessel-details { margin-top: 6px; display: grid; gap: 1px; font-size: 12px; }
+.vessel-details .dim { display: inline-block; min-width: 78px; }

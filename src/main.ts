@@ -5,7 +5,7 @@ import { MapboxOverlay } from '@deck.gl/mapbox';
 import { Atlas, PROJECTIONS } from './atlas';
 import { antisolar, LAYERS, tooltip } from './layers';
 import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
-import { esc, ramp } from './util';
+import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
 import { stackFlat } from './depth';
 import { unavailableAt } from './time';
@@ -635,6 +635,30 @@ function renderClock() {
   }
   if (!state.time) renderTimeLabel();
 }
+/** Fill the ship card with identity details from the relay (its AIS static data + Global Fishing Watch). */
+async function loadVesselDetails(mmsi: string) {
+  try {
+    const d = await json<any>(`/api/vessel?mmsi=${mmsi}`);
+    const el = document.getElementById('vessel-details');
+    if (!el || state.selection?.id?.toString() !== mmsi) return;
+    const a = d.ais ?? {}, g = d.gfw?.found ? d.gfw : null;
+    const rows: [string, string | null | undefined][] = [
+      ['Type', a.typeLabel ?? (g?.vesselClass ? `${g.vesselClass.replace(/_/g, ' ')} (GFW estimate)` : null)],
+      ['Flag', g?.flag ? `${d.flag?.country ?? ''} (${g.flag})`.trim() : d.flag?.country],
+      ['IMO', a.imo ?? g?.imo], ['Call sign', a.callsign ?? g?.callsign],
+      ['Size', a.length ? `${a.length} × ${a.beam ?? '?'} m` : g?.registry?.lengthM ? `${g.registry.lengthM} m long` : null],
+      ['Draught', a.draught ? `${a.draught} m` : null], ['Destination', a.destination],
+      ['Owner', g?.owner], ['Built', g?.registry?.builtYear],
+      ['Seen by GFW', g?.firstSeen ? `${g.firstSeen.slice(0, 10)} → ${g.lastSeen?.slice(0, 10) ?? 'now'}` : null],
+    ];
+    el.className = 'vessel-details';
+    el.innerHTML = rows.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<div><span class="dim">${k}</span> ${esc(String(v))}</div>`).join('') +
+      (!d.gfwEnabled ? '<div class="dim small">Add GFW_TOKEN for registry and history details.</div>' : d.gfw && !d.gfw.found ? '<div class="dim small">Not in Global Fishing Watch’s registry.</div>' : '');
+  } catch (err: any) {
+    const el = document.getElementById('vessel-details');
+    if (el) el.textContent = `Details unavailable (${err.message})`;
+  }
+}
 function renderSelection() {
   const box = $('#selection');
   const sel = state.selection;
@@ -651,7 +675,11 @@ function renderSelection() {
     }
   } else if (sel.layer === 'ships') {
     const s = data?.rows.find((r: any) => r[0] === sel.id);
-    if (s) { html = tooltip('ships', s, data)!; links = [['MarineTraffic', `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${s[0]}`]]; }
+    if (s) {
+      html = tooltip('ships', s, data)!.replace(' · click for details', '') + '<div id="vessel-details" class="dim small">Looking up vessel…</div>';
+      links = [['MarineTraffic', `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${s[0]}`]];
+      loadVesselDetails(String(s[0]));
+    }
   } else if (sel.layer.startsWith('sat-')) {
     const r = data?.recs.find((x: any) => x.norad === sel.id);
     if (r) { html = `<b>${r.name}</b><br><span class="dim">NORAD ${r.norad} · white line = next 100 min</span>`; links = [['N2YO', `https://www.n2yo.com/satellite/?s=${r.norad}`]]; }

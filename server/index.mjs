@@ -5,6 +5,7 @@ import http from 'node:http';
 import { decodeGrib2 } from './grib2.mjs';
 import { Store } from './store.mjs';
 import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
+import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from './vessels.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -31,7 +32,19 @@ export function store() {
   }
   return storeInstance;
 }
-export function closeStore() { usageInstance?.flush(); usageInstance = null; storeInstance?.close(); storeInstance = null; }
+export function closeStore() {
+  usageInstance?.flush(); usageInstance = null;
+  vesselsInstance?.flush(); vesselsInstance = null;
+  storeInstance?.close(); storeInstance = null;
+}
+/** Ship identities from AIS static messages (persisted: a few MB, survives restarts). */
+let vesselsInstance = null;
+export function vessels() {
+  if (!vesselsInstance) {
+    vesselsInstance = new VesselRegistry({ load: () => store().kvGet('ais:vessels')?.value, save: (v) => store().kvSet('ais:vessels', v) });
+  }
+  return vesselsInstance;
+}
 
 /** Upstream usage counters (hourly bins persisted in the store). */
 let usageInstance = null;
@@ -306,8 +319,11 @@ export const aisState = { enabled: !!process.env.AISSTREAM_KEY, connected: false
 // stream can go quiet without closing. Without timeouts the socket hangs forever and never retries.
 export const AIS_TIMING = { handshakeMs: 30_000, silentMs: 120_000, retryMinMs: 10_000, retryMaxMs: 5 * 60_000 };
 let aisRetryMs = AIS_TIMING.retryMinMs;
+let vesselSaver = null;
 export function startAis() {
   if (!process.env.AISSTREAM_KEY) return;
+  vesselSaver ??= setInterval(() => vessels().flush(), 5 * 60_000);
+  vesselSaver.unref?.();
   let lastMsg = 0, closed = false;
   aisState.connecting = true;
   aisState.attempts = (aisState.attempts ?? 0) + 1;
@@ -342,7 +358,8 @@ export function startAis() {
     ws.send(JSON.stringify({
       APIKey: process.env.AISSTREAM_KEY,
       BoundingBoxes: [[[-90, -180], [90, 180]]],
-      FilterMessageTypes: ['PositionReport', 'StandardClassBPositionReport', 'ShipStaticData'],
+      // Positions from all classes, plus identity: class A static (5), class B static (24), extended class B (19).
+      FilterMessageTypes: ['PositionReport', 'StandardClassBPositionReport', 'ExtendedClassBPositionReport', 'ShipStaticData', 'StaticDataReport'],
     }));
   };
   ws.onmessage = (ev) => {
@@ -355,18 +372,23 @@ export function startAis() {
       aisState.messages++;
       aisState.lastMessageAt = lastMsg;
       aisRetryMs = AIS_TIMING.retryMinMs; // healthy again
-      const prev = ships.get(md.MMSI);
-      if (m.MessageType === 'ShipStaticData') {
-        const s = m.Message.ShipStaticData;
-        if (prev) { prev[5] = (s.Name || prev[5]).trim(); prev[7] = s.Type; }
+      // Identity is kept per vessel, independent of positions: it often arrives before the first
+      // position (and used to be thrown away), and it outlives relay restarts.
+      const info = vessels();
+      info.ingest(m);
+      const p = m.Message.PositionReport || m.Message.StandardClassBPositionReport || m.Message.ExtendedClassBPositionReport;
+      if (!p || Math.abs(md.latitude) > 90) {
+        // A static message for a ship we're already drawing: update its row right away.
+        const row = ships.get(md.MMSI);
+        const id = info.get(md.MMSI);
+        if (row && id) { row[5] = id.name ?? row[5]; row[7] = id.type ?? row[7]; }
         return;
       }
-      const p = m.Message.PositionReport || m.Message.StandardClassBPositionReport;
-      if (!p || Math.abs(md.latitude) > 90) return;
+      const id = info.get(md.MMSI);
       ships.set(md.MMSI, [
         +md.longitude.toFixed(5), +md.latitude.toFixed(5), p.Sog, p.Cog,
-        p.TrueHeading === 511 ? p.Cog : p.TrueHeading,
-        (md.ShipName || prev?.[5] || '').trim(), Date.now(), prev?.[7] ?? null,
+        p.TrueHeading === 511 || p.TrueHeading == null || p.TrueHeading > 360 ? p.Cog : p.TrueHeading,
+        id?.name ?? (md.ShipName || '').trim(), Date.now(), id?.type ?? null,
       ]);
     } catch { /* ignore malformed frames */ }
   };
@@ -533,7 +555,7 @@ function auroraAt(t) {
 }
 
 // ---------------------------------------------------------------- ships: archived every 30 min while AIS runs
-function shipsSnapshot() {
+export function shipsSnapshot() {
   return [...ships.entries()].map(([k, v]) => [k, ...v]);
 }
 function archiveShips(now = Date.now()) {
@@ -690,6 +712,44 @@ async function gfwTile(z, x, y, from, to) {
   return v;
 }
 
+/**
+ * Everything we know about one vessel: its own AIS broadcasts, the flag implied by its MMSI, and
+ * Global Fishing Watch's identity record (flag, IMO, history, its own vessel classification).
+ * GFW is asked once per vessel per 30 days (cached in the store) — one request per click.
+ */
+async function vesselDetails(mmsi) {
+  if (!/^\d{9}$/.test(mmsi ?? '')) throw new BadRequest('mmsi must be 9 digits');
+  const own = vessels().get(mmsi);
+  let gfw = null;
+  if (process.env.GFW_TOKEN) {
+    gfw = await cached(`gfw:vessel:${mmsi}`, 30 * DAY, async () => {
+      const q = new URLSearchParams({ query: mmsi, 'datasets[0]': 'public-global-vessel-identity:latest' });
+      const res = await upstream(`https://gateway.api.globalfishingwatch.org/v3/vessels/search?${q}`, { headers: gfwAuth() });
+      if (!res.ok) throw new Error(`GFW vessel search HTTP ${res.status}`);
+      const j = await res.json();
+      const e = (j.entries ?? []).find((x) => (x.selfReportedInfo ?? []).some((r) => r.ssvid === mmsi)) ?? j.entries?.[0];
+      if (!e) return { found: false };
+      const self = [...(e.selfReportedInfo ?? [])].filter((r) => r.ssvid === mmsi).sort((a, b) => (b.transmissionDateTo ?? '').localeCompare(a.transmissionDateTo ?? ''))[0] ?? e.selfReportedInfo?.[0] ?? {};
+      const combined = e.combinedSourcesInfo?.[0] ?? {};
+      const latest = (arr) => [...(arr ?? [])].sort((a, b) => (b.yearTo ?? 0) - (a.yearTo ?? 0))[0];
+      const reg = e.registryInfo?.[0];
+      return {
+        found: true, vesselId: self.id ?? combined.vesselId ?? null,
+        shipname: self.shipname ?? null, flag: self.flag ?? null, callsign: self.callsign ?? null, imo: self.imo ?? reg?.imo ?? null,
+        vesselClass: latest(combined.vesselClassSc)?.value ?? null, shiptype: latest(combined.shiptypes)?.name ?? null,
+        firstSeen: self.transmissionDateFrom ?? null, lastSeen: self.transmissionDateTo ?? null,
+        registry: reg ? { flag: reg.flag ?? null, lengthM: reg.lengthM ?? null, tonnageGt: reg.tonnageGt ?? null, builtYear: reg.builtYear ?? null } : null,
+        owner: e.registryOwners?.[0]?.name ?? null,
+      };
+    }, { persist: true }).catch((err) => ({ found: false, error: err.message }));
+  }
+  return {
+    mmsi, kind: mmsiKind(mmsi), flag: flagFromMmsi(mmsi),
+    ais: own ? { ...own, typeLabel: aisTypeLabel(own.type) } : null,
+    gfw, gfwEnabled: !!process.env.GFW_TOKEN,
+  };
+}
+
 // ---------------------------------------------------------------- planetary textures (USGS Astrogeology)
 // One whole-body equirectangular image per map layer, for the Atlas view. Cached on disk.
 async function planetTexture(map, layer) {
@@ -755,7 +815,7 @@ async function adminStatus() {
     // Only whether each key is set — values never leave the relay.
     keys: KEY_INFO.map((k) => ({ ...k, configured: k.env.every((e) => !!process.env[e]) })),
     services: usage().snapshot(),
-    ais: { ...aisState, vessels: ships.size },
+    ais: { ...aisState, vessels: ships.size, identities: vessels().size },
     storage: {
       db: { ...db, tiers },
       disk: await diskCache(),
@@ -816,6 +876,7 @@ export const routes = {
   },
   '/api/store': async () => [store().stats(), 0],
   '/api/gfw': async (q) => [await gfwInfo(q.get('date')), 3600],
+  '/api/vessel': async (q) => [await vesselDetails(q.get('mmsi')), 600],
   '/api/admin': async () => [await adminStatus(), 0],
   '/api/fires': async (q) => {
     const date = q.get('date');
