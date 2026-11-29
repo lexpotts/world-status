@@ -3,6 +3,7 @@
 // rate limits, or (AIS) need a long-lived socket. Run with: node server/index.mjs
 import http from 'node:http';
 import { decodeGrib2 } from './grib2.mjs';
+import { Store } from './store.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,16 +13,40 @@ const UA = 'world-status/0.1 (personal dashboard)';
 /** Disk cache for things worth keeping across restarts (planet textures, CelesTrak TLEs). */
 export const CACHE_DIR = process.env.WS_CACHE_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.cache');
 
-/** Tiny TTL cache keyed by string; dedupes concurrent fetches. */
+const H = 3600_000;
+const DAY = 24 * H;
+
+/** Persistent store (SQLite in the cache dir). Opened lazily so tests can point it elsewhere. */
+let storeInstance = null;
+export function store() {
+  if (!storeInstance) {
+    storeInstance = new Store(process.env.WS_DB || path.join(CACHE_DIR, 'world-status.db'), {
+      maxBytes: (Number(process.env.WS_DB_MAX_MB) || 1024) * 1024 * 1024,
+    });
+  }
+  return storeInstance;
+}
+export function closeStore() { storeInstance?.close(); storeInstance = null; }
+
+/**
+ * TTL cache keyed by string; dedupes concurrent fetches and serves the last good value if the
+ * upstream fails. With `persist`, values also live in the store, so a relay restart doesn't
+ * re-request them and an outage right after a restart still has something to serve.
+ */
 export const cache = new Map();
-export async function cached(key, ttlMs, loader) {
-  const hit = cache.get(key);
+export async function cached(key, ttlMs, loader, { persist = false } = {}) {
+  let hit = cache.get(key);
   const now = Date.now();
+  if (persist && !hit) {
+    const saved = store().kvGet(key);
+    if (saved) cache.set(key, (hit = { value: saved.value, at: saved.at }));
+  }
   if (hit && hit.value !== undefined && now - hit.at < ttlMs) return hit.value;
   if (hit?.pending) return hit.pending;
   const pending = loader()
     .then((value) => {
       cache.set(key, { value, at: Date.now() });
+      if (persist) store().kvSet(key, value);
       return value;
     })
     .catch((err) => {
@@ -36,6 +61,15 @@ export async function cached(key, ttlMs, loader) {
   cache.set(key, { ...hit, pending });
   return pending;
 }
+/** Response for history the archive doesn't have: shown as a grey note, not an error. */
+const notRecorded = (what, source) => {
+  const since = store().stats().snapshots.find((r) => r.source === source)?.oldest;
+  return {
+    unavailable: `No ${what} recorded near this time. The relay archives ${what} while it runs` +
+      (since ? ` (since ${new Date(since).toISOString().slice(0, 16).replace('T', ' ')} UTC).` : ' (nothing recorded yet).'),
+    short: 'not recorded', rows: [],
+  };
+};
 
 /** Thrown for invalid client input; answered with HTTP 400 instead of 502. */
 export class BadRequest extends Error {}
@@ -96,7 +130,21 @@ async function loadAircraft() {
     if (s[5] == null || s[6] == null) continue;
     rows.push([s[0], (s[1] || '').trim(), s[2], s[5], s[6], s[13] ?? s[7], s[8], s[9], s[10], s[11], s[14]]);
   }
-  return { time: j.time, count: rows.length, rows };
+  const snap = { time: j.time, count: rows.length, rows };
+  archiveAircraft(snap);
+  return snap;
+}
+/** Keep one aircraft snapshot per hour (~250 KB compressed), with positions rounded to ~100 m. */
+function archiveAircraft(snap) {
+  const t = snap.time * 1000;
+  const last = store().latestTime('aircraft');
+  if (last && t - last < 55 * 60_000) return;
+  const r1 = (x, k) => (x == null ? null : Math.round(x * k) / k);
+  store().put('aircraft', t, snap.rows.map((p) => [p[0], p[1], p[2], r1(p[3], 1e3), r1(p[4], 1e3), r1(p[5], 1), p[6], r1(p[7], 10), r1(p[8], 1), r1(p[9], 10), p[10]]));
+}
+function aircraftAt(t) {
+  const s = store().nearest('aircraft', t, 40 * 60_000);
+  return s ? { time: s.t / 1000, count: s.value.length, rows: s.value, recorded: true } : notRecorded('aircraft', 'aircraft');
 }
 
 // ---------------------------------------------------------------- fires
@@ -115,8 +163,11 @@ async function loadFires(src) {
 export async function loadFiresForDate(date) {
   const ageDays = (Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(date)) / 86400_000;
   if (ageDays < 0) throw new BadRequest('date is in the future');
+  // Archived days need no download at all (and outlive FIRMS's 7-day public window).
+  const archived = store().atOrBefore('fires:viirs', Date.parse(date), 0);
+  if (archived) return { source: 'archive', date, count: archived.value.length, rows: archived.value };
   if (ageDays <= 6) {
-    const all = await cached('fires:7d', 60 * 60_000, async () => parseFiresCsv(await (await get(FIRE_7D)).text()));
+    const all = await load7dFires();
     const rows = all.filter((r) => r[5].startsWith(date));
     return { source: 'viirs-7d', date, count: rows.length, rows };
   }
@@ -135,6 +186,28 @@ export async function loadFiresForDate(date) {
     if (rows.length) return { source: product, date, count: rows.length, rows };
   }
   return { source: 'none', date, count: 0, rows: [] };
+}
+async function load7dFires() {
+  const all = await cached('fires:7d', 60 * 60_000, async () => parseFiresCsv(await (await get(FIRE_7D)).text()));
+  archiveFireDays(all);
+  return all;
+}
+/** Store each complete UTC day from the 7-day file once (~0.5 MB/day compressed). */
+export function archiveFireDays(rows, today = new Date().toISOString().slice(0, 10)) {
+  const byDay = new Map();
+  for (const r of rows) {
+    const d = r[5].slice(0, 10);
+    if (d < today) (byDay.get(d) ?? byDay.set(d, []).get(d)).push(r);
+  }
+  let added = 0;
+  for (const [d, dayRows] of byDay) {
+    const t = Date.parse(d);
+    // The oldest day in the 7-day file can be partial; skip it.
+    if (t < Date.parse(today) - 6 * DAY || store().has('fires:viirs', t)) continue;
+    store().put('fires:viirs', t, dayRows);
+    added++;
+  }
+  return added;
 }
 export function parseFiresCsv(text) {
   const lines = text.split('\n');
@@ -155,8 +228,29 @@ export function parseFiresCsv(text) {
 
 // ---------------------------------------------------------------- satellites
 // CelesTrak asks clients not to re-download a group more than once per ~2h.
+/** Orbital elements for a past date: archived set if we have one, else current ones (fine within ~2 weeks). */
+async function satsAt(group, t) {
+  const age = Date.now() - t;
+  if (age < 3 * DAY) return null; // current elements are best
+  const saved = TLE_ARCHIVED.has(group) ? store().atOrBefore(`tle:${group}`, t + DAY, 3 * DAY) : null;
+  if (saved) return { ...parseTle(saved.value), group, archived: new Date(saved.t).toISOString().slice(0, 10) };
+  if (age < 14 * DAY) return null;
+  return {
+    unavailable: TLE_ARCHIVED.has(group)
+      ? 'No orbital elements archived near this date. The relay saves stations, visual and GPS sets daily while it runs.'
+      : 'Only the stations, brightest and GPS groups are archived; current elements are only accurate for ~2 weeks.',
+    short: 'not recorded', sats: [],
+  };
+}
+function parseTle(text) {
+  const l = text.split(/\r?\n/).filter(Boolean);
+  const sats = [];
+  for (let i = 0; i + 2 < l.length + 1; i += 3) { if (!l[i + 2]) break; sats.push([l[i].trim(), l[i + 1], l[i + 2]]); }
+  return { count: sats.length, sats };
+}
 const SAT_GROUPS = new Set(['stations', 'visual', 'active', 'starlink', 'gps-ops', 'weather', 'geo', 'science', 'last-30-days']);
 const CELESTRAK_MIN_AGE = 2 * 3600_000;
+const TLE_ARCHIVED = new Set(['stations', 'visual', 'gps-ops']);
 async function loadSats(group) {
   // CelesTrak updates every ~2 h and blocks IPs that re-download a group more often. The relay
   // restarts on every save in dev (node --watch), so keep the last copy on disk as well.
@@ -174,6 +268,9 @@ async function loadSats(group) {
     await fs.mkdir(CACHE_DIR, { recursive: true });
     await fs.writeFile(file, text);
   }
+  // One TLE set per day for the small groups (~10-30 KB compressed) = accurate positions in the past.
+  const day = Math.floor(Date.now() / DAY) * DAY;
+  if (TLE_ARCHIVED.has(group) && !store().has(`tle:${group}`, day)) store().put(`tle:${group}`, day, text);
   const l = text.split(/\r?\n/).filter(Boolean);
   const sats = [];
   for (let i = 0; i + 2 < l.length + 1; i += 3) {
@@ -249,7 +346,21 @@ const WIND_LEVELS = {
   '250': 'lev_250_mb',
   t2m: 'lev_2_m_above_ground',
 };
-const H = 3600_000;
+/** Decode a GFS GRIB2 buffer into the JSON grid the client uses. */
+export function gribToGrid(buf, levelKey) {
+  const msgs = decodeGrib2(buf);
+  const q = (a) => Array.from(a, (x) => Math.round(x * 10));
+  const base = (m) => ({
+    level: levelKey, refTime: m.refTime, validTime: m.refTime + m.forecastHours * H, forecastHour: m.forecastHours,
+    nx: m.ni, ny: m.nj, lo1: m.lo1, la1: m.la1, dx: m.di, dy: m.dj, scale: 0.1,
+  });
+  if (levelKey === 't2m') {
+    const t = msgs.find((m) => m.category === 0 && m.parameter === 0);
+    return t ? { ...base(t), values: q(t.values.map((k) => k - 273.15)) } : null;
+  }
+  const u = msgs.find((m) => m.parameter === 2), v = msgs.find((m) => m.parameter === 3);
+  return u && v ? { ...base(u), u: q(u.values), v: q(v.values) } : null;
+}
 async function fetchGfs(cycle, fh, levelKey) {
   const d = new Date(cycle);
   const ymd = d.toISOString().slice(0, 10).replace(/-/g, '');
@@ -261,29 +372,26 @@ async function fetchGfs(cycle, fh, levelKey) {
   if (!res.ok) return null;
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.toString('latin1', 0, 4) !== 'GRIB') return null;
-  const msgs = decodeGrib2(buf);
-  const q = (a) => Array.from(a, (x) => Math.round(x * 10));
-  if (levelKey === 't2m') {
-    const t = msgs.find((m) => m.category === 0 && m.parameter === 0);
-    if (!t) return null;
-    return {
-      level: levelKey, refTime: t.refTime, validTime: t.refTime + fh * H, forecastHour: fh,
-      nx: t.ni, ny: t.nj, lo1: t.lo1, la1: t.la1, dx: t.di, dy: t.dj, scale: 0.1,
-      values: q(t.values.map((k) => k - 273.15)),
-    };
-  }
-  const u = msgs.find((m) => m.parameter === 2), v = msgs.find((m) => m.parameter === 3);
-  if (!u || !v) return null;
-  return {
-    level: levelKey, refTime: u.refTime, validTime: u.refTime + fh * H, forecastHour: fh,
-    nx: u.ni, ny: u.nj, lo1: u.lo1, la1: u.la1, dx: u.di, dy: u.dj, scale: 0.1,
-    u: q(u.values), v: q(v.values),
-  };
+  const grid = gribToGrid(buf, levelKey);
+  if (!grid) return null;
+  // Archive the packed GRIB (~80-150 KB). Prefer analyses (f000) over forecasts for the same valid time.
+  const src = `gfs:${levelKey}`;
+  if (fh === 0 || !store().has(src, grid.validTime)) store().put(src, grid.validTime, buf);
+  return grid;
+}
+/** Grid valid within 90 min of `target` from the archive, if any. */
+function gfsFromArchive(levelKey, target) {
+  const s = store().nearest(`gfs:${levelKey}`, target, 90 * 60_000);
+  return s ? { ...gribToGrid(s.value, levelKey), archived: true } : null;
 }
 async function loadWind(levelKey, target) {
+  const saved = gfsFromArchive(levelKey, target);
+  if (saved) return saved;
   let cycle = Math.floor(target / (6 * H)) * (6 * H);
   for (let tries = 0; tries < 8; tries++, cycle -= 6 * H) {
     if (cycle > Date.now()) continue;
+    // NOMADS keeps ~10 days; don't spend requests (they rate-limit per IP) on runs it no longer has.
+    if (Date.now() - cycle > 10.5 * DAY) break;
     const fh = Math.max(0, Math.min(384, Math.round((target - cycle) / (3 * H)) * 3));
     const grid = await cached(`gfs:${levelKey}:${cycle}:${fh}`, 24 * H, async () => {
       const g = await fetchGfs(cycle, fh, levelKey);
@@ -292,9 +400,25 @@ async function loadWind(levelKey, target) {
     }).catch(() => null);
     if (grid) return grid;
   }
-  throw new Error('no GFS run found for that time (NOMADS keeps ~10 days)');
+  return {
+    unavailable: 'No GFS data for this time: NOAA keeps ~10 days and the relay archive (surface, jet stream, 2 m temperature every 6 h, kept 60 days) has nothing this close.',
+    short: 'not recorded',
+  };
 }
 
+/** Archive the newest published GFS analysis (f000) for the levels worth keeping. */
+export async function recordGfs(levels = ['surface', '250', 't2m'], now = Date.now()) {
+  let saved = 0;
+  for (const level of levels) {
+    // Runs publish ~3.5-5 h late; try the last few.
+    for (let cycle = Math.floor(now / (6 * H)) * 6 * H, k = 0; k < 3; k++, cycle -= 6 * H) {
+      if (store().has(`gfs:${level}`, cycle)) break; // already have this analysis
+      const g = await fetchGfs(cycle, 0, level).catch(() => null);
+      if (g) { saved++; break; }
+    }
+  }
+  return saved;
+}
 
 // ---------------------------------------------------------------- space weather (NOAA SWPC)
 // The raw real-time solar wind files are 1-3 MB of 1-minute data from several
@@ -318,7 +442,7 @@ async function loadSpaceWeather() {
     }
     return [...out.values()].sort((a, b) => a[0] - b[0]);
   };
-  return {
+  const out = {
     // [t, Kp]
     kp: kp.map((r) => [t(r.time_tag), +r.Kp]),
     scales: scales['0'] ? { R: +scales['0'].R.Scale, S: +scales['0'].S.Scale, G: +scales['0'].G.Scale } : null,
@@ -329,6 +453,53 @@ async function loadSpaceWeather() {
     // [t, long-wave X-ray flux W/m2]
     xray: thin(xr.filter((r) => r.energy === '0.1-0.8nm'), (r) => (r.flux > 0 ? [r.flux] : null)),
   };
+  // NOAA only keeps 1-7 days of these; the archive keeps them forever (a few KB per day).
+  store().putSeries('swpc:kp', out.kp);
+  store().putSeries('swpc:wind', out.wind);
+  store().putSeries('swpc:mag', out.mag);
+  store().putSeries('swpc:xray', out.xray);
+  return out;
+}
+/** Space weather around a past time from the archive (3 days before → 1 hour after). */
+function spaceWeatherAt(t) {
+  const from = t - 3 * DAY, to = t + H;
+  const s = (k) => store().series(`swpc:${k}`, from, to);
+  const out = { scales: null, kp: s('kp'), wind: s('wind'), mag: s('mag'), xray: s('xray'), archived: true };
+  if (!out.kp.length && !out.wind.length) {
+    return { ...out, unavailable: 'No space weather archived for this time (NOAA keeps 7 days; the relay archives from when it first ran).', short: 'not recorded' };
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- aurora (NOAA OVATION), archived every 30 min
+async function loadAurora() {
+  const d = await (await get('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json')).json();
+  const cells = [];
+  for (const [lon, lat, v] of d.coordinates) if (v >= 5) cells.push([lon > 180 ? lon - 360 : lon, lat, v]);
+  const snap = { observed: d['Observation Time'], forecast: d['Forecast Time'], cells };
+  const t = Date.parse(snap.forecast);
+  const last = store().latestTime('aurora');
+  if (!last || t - last >= 25 * 60_000) store().put('aurora', t, snap);
+  return snap;
+}
+function auroraAt(t) {
+  const s = store().nearest('aurora', t, 45 * 60_000);
+  return s ? { ...s.value, archived: true } : { ...notRecorded('aurora forecasts', 'aurora'), cells: [] };
+}
+
+// ---------------------------------------------------------------- ships: archived every 30 min while AIS runs
+function shipsSnapshot() {
+  return [...ships.entries()].map(([k, v]) => [k, ...v]);
+}
+function archiveShips(now = Date.now()) {
+  if (!aisState.enabled || !ships.size) return false;
+  const r = (x) => (x == null ? null : Math.round(x * 1e3) / 1e3);
+  store().put('ships', now, shipsSnapshot().map((s) => [s[0], r(s[1]), r(s[2]), s[3], s[4], s[5], s[6], s[7], s[8]]));
+  return true;
+}
+function shipsAt(t) {
+  const s = store().nearest('ships', t, 25 * 60_000);
+  return s ? { count: s.value.length, rows: s.value, recorded: true } : notRecorded('ships', 'ships');
 }
 
 // ---------------------------------------------------------------- volcanoes (Smithsonian GVP)
@@ -369,7 +540,7 @@ const doy = (t) => Math.floor((t - Date.UTC(new Date(t).getUTCFullYear(), 0, 1))
 async function seaIceSummary(dateMs) {
   const out = {};
   for (const hemi of ['north', 'south']) {
-    const rows = await cached(`seaice:${hemi}`, 12 * H, () => loadSeaIceSeries(hemi));
+    const rows = await cached(`seaice:${hemi}`, 12 * H, () => loadSeaIceSeries(hemi), { persist: true });
     // 1981-2010 median per day of year, and record low per day of year.
     const byDoy = Array.from({ length: 366 }, () => []);
     const minByDoy = Array(366).fill(null);
@@ -438,8 +609,26 @@ function send(res, status, body, maxAge = 0) {
   res.end(data);
 }
 
+/** Optional ?time=ISO → ms (null when absent). */
+function parseTime(q) {
+  if (!q.get('time')) return null;
+  const t = Date.parse(q.get('time'));
+  if (!Number.isFinite(t)) throw new BadRequest('bad time');
+  return t;
+}
+
 export const routes = {
-  '/api/aircraft': async () => [await cached('aircraft', AIRCRAFT_TTL, loadAircraft), 15],
+  '/api/aircraft': async (q) => {
+    const t = parseTime(q);
+    if (t !== null) return [aircraftAt(t), 300];
+    return [await cached('aircraft', AIRCRAFT_TTL, loadAircraft), 15];
+  },
+  '/api/aurora': async (q) => {
+    const t = parseTime(q);
+    if (t !== null && Date.now() - t > 45 * 60_000) return [auroraAt(t), 300];
+    return [await cached('aurora', 10 * 60_000, loadAurora), 120];
+  },
+  '/api/store': async () => [store().stats(), 0],
   '/api/fires': async (q) => {
     const date = q.get('date');
     if (date) {
@@ -451,13 +640,17 @@ export const routes = {
   },
   '/api/satellites': async (q) => {
     const g = SAT_GROUPS.has(q.get('group')) ? q.get('group') : 'visual';
+    const t = parseTime(q);
+    if (t !== null) { const past = await satsAt(g, t); if (past) return [past, 3600]; }
     return [await cached(`sats:${g}`, 2 * 3600_000, () => loadSats(g)), 3600];
   },
-  '/api/ships': async () => {
-    if (!aisState.enabled) {
+  '/api/ships': async (q) => {
+    if (!aisState.enabled && parseTime(q) === null) {
       return [{ error: 'AIS disabled: add AISSTREAM_KEY to .env (free key at aisstream.io)', rows: [] }, 0];
     }
-    return [{ ...aisState, count: ships.size, rows: [...ships.entries()].map(([k, v]) => [k, ...v]) }, 0];
+    const t = parseTime(q);
+    if (t !== null) return [shipsAt(t), 300];
+    return [{ ...aisState, count: ships.size, rows: shipsSnapshot() }, 0];
   },
   '/api/wind': async (q) => {
     const level = WIND_LEVELS[q.get('level')] ? q.get('level') : 'surface';
@@ -473,8 +666,13 @@ export const routes = {
     const target = Math.round(t / (3 * H)) * 3 * H;
     return [await cached(`t2m:${target}`, 30 * 60_000, () => loadWind('t2m', target)), 1800];
   },
-  '/api/spaceweather': async () => [await cached('swpc', 5 * 60_000, loadSpaceWeather), 120],
-  '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes), 3600],
+  '/api/spaceweather': async (q) => {
+    const t = parseTime(q);
+    // NOAA's own files cover the last week; older times come from the archive.
+    if (t !== null && Date.now() - t > 6 * DAY) return [spaceWeatherAt(t), 3600];
+    return [await cached('swpc', 5 * 60_000, loadSpaceWeather), 120];
+  },
+  '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes, { persist: true }), 3600],
   '/api/seaice': async (q) => {
     const d = q.get('date') ? Date.parse(q.get('date')) : null;
     if (d !== null && !Number.isFinite(d)) throw new BadRequest('bad date');
@@ -522,6 +720,28 @@ async function handle(req, res) {
   }
 }
 
+// ---------------------------------------------------------------- recorder
+// Background archiving while the relay runs. Everything goes through the same loaders and
+// caches the app uses, so it never adds upstream traffic beyond each service's budget:
+// aircraft hourly (24 of the 100 daily anonymous OpenSky calls), GFS once per 6-h run, etc.
+export const RECORDER_JOBS = [
+  { name: 'space weather', everyMs: 30 * 60_000, run: () => cached('swpc', 5 * 60_000, loadSpaceWeather) },
+  { name: 'aurora', everyMs: 30 * 60_000, run: () => cached('aurora', 10 * 60_000, loadAurora) },
+  { name: 'ships', everyMs: 30 * 60_000, run: async () => archiveShips() },
+  { name: 'aircraft', everyMs: 60 * 60_000, run: () => cached('aircraft', AIRCRAFT_TTL, loadAircraft) },
+  { name: 'gfs', everyMs: 3 * H, run: () => recordGfs() },
+  { name: 'fires', everyMs: 6 * H, run: () => load7dFires() },
+  { name: 'tle', everyMs: 6 * H, run: async () => { for (const g of TLE_ARCHIVED) await cached(`sats:${g}`, 2 * H, () => loadSats(g)); } },
+  { name: 'prune', everyMs: H, run: async () => store().prune() },
+];
+export function startRecorder() {
+  for (const job of RECORDER_JOBS) {
+    const tick = () => job.run().catch((e) => console.error(`recorder ${job.name}:`, e.message));
+    setTimeout(tick, 20_000 + Math.random() * 40_000).unref(); // stagger the first pass
+    setInterval(tick, job.everyMs).unref();
+  }
+}
+
 // Start only when run directly (tests import this module).
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   createRelay().listen(PORT, () => {
@@ -529,5 +749,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`  OpenSky: ${process.env.OPENSKY_CLIENT_ID ? 'authenticated (refresh every 90 s)' : 'anonymous (refresh every 15 min to stay inside 100 calls/day)'}`);
     console.log(`  AIS:     ${process.env.AISSTREAM_KEY ? 'enabled' : 'disabled (set AISSTREAM_KEY)'}`);
     startAis();
+    if (process.env.WS_RECORD !== '0') {
+      startRecorder();
+      console.log(`  Archive: ${store().file} (WS_RECORD=0 to disable)`);
+    }
   });
 }

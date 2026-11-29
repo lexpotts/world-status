@@ -80,6 +80,15 @@ infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USG
 lon/lat maps into web mercator in the browser; Atlas view reprojects a whole-body
 image (cached by the relay in `.cache/`) into any projection.
 
+## History archive
+
+While the relay runs it records history into `.cache/world-status.db` (SQLite, built into
+Node, no setup). Small data is kept forever; bulky data ages out. When you pick a past time,
+layers read from this archive first, so things with no public history (aircraft, ships,
+aurora forecasts) and things whose free history is short (space weather, GFS, fires) work
+further back the longer the relay has been running. See `http://localhost:8787/api/store`
+for what's stored, and [docs/NOTES.md](docs/NOTES.md#storage) for the design.
+
 ## Tests
 
 ```

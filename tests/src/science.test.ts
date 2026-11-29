@@ -121,13 +121,18 @@ describe('history availability', () => {
     for (const l of LAYERS) expect(unavailableAt(l, null, now)).toBeNull();
   });
   test('live-only layers say so in the past', () => {
-    expect(unavailableAt(byId('aircraft'), new Date(now - 3600_000), now)).toBe('live only');
+    const liveOnly = { ...byId('radar'), liveOnly: true, historyLimitMs: undefined };
+    expect(unavailableAt(liveOnly, new Date(now - 3600_000), now)).toBe('live only');
   });
-  test('limited history: radar 2 h, wind ~10 days', () => {
+  test('client-side limits only where no archive can help (radar: 2 h)', () => {
     expect(unavailableAt(byId('radar'), new Date(now - 3600_000), now)).toBeNull();
     expect(unavailableAt(byId('radar'), new Date(now - 3 * 3600_000), now)).toMatch(/far back/);
-    expect(unavailableAt(byId('wind-surface'), new Date(now - 5 * DAY), now)).toBeNull();
-    expect(unavailableAt(byId('wind-surface'), new Date(now - 12 * DAY), now)).toMatch(/far back/);
+  });
+  test('archived layers ask the relay instead of giving up client-side', () => {
+    // The relay answers from its archive or with a "not recorded" note.
+    for (const id of ['aircraft', 'ships', 'aurora', 'spacewx', 'wind-surface', 't2m', 'wind-speed', 'sat-visual']) {
+      expect(unavailableAt(byId(id), new Date(now - 40 * DAY), now), id).toBeNull();
+    }
   });
   test('full-history layers work decades back', () => {
     expect(unavailableAt(byId('quakes'), new Date('1995-01-17T00:00:00Z'), now)).toBeNull();

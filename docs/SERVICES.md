@@ -43,8 +43,23 @@ No key needed: everything else below.
 | **Sandwell & Smith gravity** on ArcGIS Online | Gravity anomaly | browser | none | Hosted by a third-party ArcGIS Online account, not by Scripps — **could disappear without notice**. Tiles come back as `application/octet-stream`. | Live test checks it still serves images. Fallback: Scripps' own grids at topex.ucsd.edu. |
 | **NASA ITS_LIVE** tile bucket | Glacier flow speed | relay (no CORS) | none | Undocumented tile path on DigitalOcean Spaces — **could change without notice**. | Relay proxy with an 800-tile memory cache; missing tiles → 204. Live test. |
 
+## How the archive reduces requests
+
+The relay keeps a SQLite archive (see [NOTES.md](NOTES.md#storage)). Effects on the services above:
+
+- **FIRMS**: each complete day is stored once, so past dates never re-download the 30 MB 7-day file,
+  and dates older than 7 days work without a MAP_KEY as long as they were archived.
+- **NOMADS**: GFS fields are archived per run; past times inside the archive need no NOMADS call,
+  and times older than NOAA's ~10 days are refused locally instead of probing 8 runs.
+- **OpenSky**: past times are answered from hourly snapshots — no extra credits. The recorder's
+  hourly fetch uses 24 of the 100 anonymous calls per day.
+- **CelesTrak**: daily TLE sets for small groups are kept forever (accurate past satellite positions).
+- **SWPC**: Kp, solar wind, IMF and X-rays kept forever (NOAA itself keeps 1–7 days).
+- **GVP, NSIDC**: kept across restarts, so a restart doesn't re-request them.
+
 ## If something breaks
 
 1. Run `npm run test:live` — it names the service and the missing layer/field.
-2. Check `http://localhost:8787/api/status` for cache ages and AIS/OpenSky state.
+2. Check `http://localhost:8787/api/status` for cache ages and AIS/OpenSky state, and
+   `http://localhost:8787/api/store` for what the archive holds.
 3. The relay logs every upstream failure with the URL.

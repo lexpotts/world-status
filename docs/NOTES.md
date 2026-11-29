@@ -7,6 +7,7 @@ Services, keys and rate limits are in [SERVICES.md](SERVICES.md).
 
 ```
 server/index.mjs     Relay (Node, no deps): proxies + caches upstreams, AIS socket, GFS decoding
+server/store.mjs     SQLite archive + persistent cache (tiers, retention, size cap)
 server/grib2.mjs     Minimal GRIB2 decoder (lat/lon grid, simple + complex/spatial-diff packing)
 src/main.ts          App shell: map, deck overlay, panel, time control, planets mode (DOM-heavy)
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
@@ -23,6 +24,39 @@ tests/               vitest: server/ (relay + decoder), src/ (logic), live/ (rea
 
 `npm run dev` starts the relay (port 8787, `RELAY_PORT` to change) and Vite (5173, proxies `/api`).
 `npm test` runs offline tests; `npm run test:live` checks the real services; `npm run check` = types + tests + build.
+
+## Storage
+
+`server/store.mjs` is one SQLite file (`.cache/world-status.db`, Node's built-in `node:sqlite`):
+
+| Table | Holds | Notes |
+| --- | --- | --- |
+| `kv` | small cached responses that should survive restarts (volcano catalog, sea ice series) | `cached(key, ttl, loader, { persist: true })` reads it on a memory miss and falls back to it if the upstream is down |
+| `snapshots` | time-indexed archives | JSON compressed with brotli; GRIB stored as-is (already packed) |
+| `series` | one numeric row per timestamp (Kp, solar wind, IMF, X-ray flux) | primary key `(source, t)`, so re-inserting overlapping downloads never duplicates |
+
+Tiers (`RETENTION` in `store.mjs`) — prioritise small, irreplaceable data over bulk:
+
+| Tier | Sources | Size | Kept | Size cap |
+| --- | --- | --- | --- | --- |
+| small | space-weather series, TLEs for stations / brightest / GPS | KB per day | forever | never trimmed |
+| medium | daily fires, GFS surface / 250 hPa / 2 m temperature analyses, aurora forecasts | 0.3–0.6 MB per day each | 30–90 days | trimmed second |
+| large | aircraft (hourly, positions rounded to ~100 m), ships (30 min) | ~7 MB per day | 7 days | trimmed first |
+| images | not archived (planet textures stay in the plain disk cache) | — | — | — |
+
+Measured on first run: aircraft snapshot 303 KB, a day of fires ~600 KB, one GFS run (3 fields)
+330 KB, aurora forecast 9 KB, a day of TLEs 10 KB. Steady state ≈ 200 MB; cap 1 GB (`WS_DB_MAX_MB`).
+
+**Recorder** (`RECORDER_JOBS` in `server/index.mjs`, off with `WS_RECORD=0`) runs every job through
+the same cached loaders the app uses, so it adds no traffic beyond each service's budget: space
+weather, aurora and ships every 30 min; aircraft hourly (24 of OpenSky's 100 anonymous calls/day);
+GFS analyses every 3 h; fires and TLEs every 6 h; pruning hourly. Fires and GFS fetched for the app
+are archived too.
+
+**Reading history**: `/api/aircraft|ships|aurora|spaceweather|satellites?time=…`, `/api/fires?date=`
+and `/api/wind|gfs-t2m?time=` check the archive before going upstream. A gap returns
+`{ unavailable, short: 'not recorded' }` with HTTP 200 — the panel shows a grey note, not an error.
+Wind/temperature older than NOAA's ~10 days no longer waste NOMADS requests.
 
 ## Layer model
 
@@ -71,6 +105,7 @@ New group? Add it to `GROUP_ORDER` (and `MAP_Z` if map-drawn) in `src/config.ts`
 | CelesTrak re-downloads on every save | Memory-only cache + `node --watch` restarts | Disk copy in `.cache/` | `relay.test.mjs` |
 | Stray `Desktop/World%20Status/` folder | Cache path built from an undecoded file URL | `fileURLToPath` | `relay.test.mjs` |
 | Bad input answered 502 | All errors mapped to 502 | `BadRequest` → 400 | `relay.test.mjs` |
+| Re-downloading the same data after restarts; history limited to what upstreams keep | No persistence | SQLite archive + persistent kv cache | `store.test.mjs`, `archive.test.mjs` |
 | Legends for blank layers | Legend ignored "unavailable" notes | Filter by note | — |
 
 ### Z-fighting, in detail
@@ -93,7 +128,8 @@ Satellites keep normal depth (they're at altitude). Don't remove any of this wit
 
 ## Known gaps / ideas
 
-- Aircraft and ships have no history (free sources are live only). The relay could record snapshots.
+- Aircraft/ships/aurora history only exists from when the relay started recording, and only while it runs.
+  A machine that's always on (or a small server) would give continuous history.
 - No air-temperature *anomaly map* (no free source found); global anomaly is a card.
 - Satellite history only ~2 weeks (current TLEs). Space-Track has historical elements (account needed).
 - Wind trails smear while rotating the globe (from the original notes; would need trails baked to a

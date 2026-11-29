@@ -35,6 +35,7 @@ beforeAll(async () => {
 });
 afterAll(() => {
   relay?.close();
+  mod?.closeStore(); // SQLite keeps the file open; Windows can't delete it otherwise
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   fs.rmSync(cacheDir, { recursive: true, force: true });
@@ -91,9 +92,10 @@ describe('GFS wind', () => {
     const { status, body } = await api('/api/wind?level=surface');
     expect(status).toBe(200);
     expect(new Date(body.refTime).toISOString()).toBe('2026-11-29T12:00:00.000Z');
-    // 19:50 rounds to 21:00 → 12Z + 9 h.
-    expect(body.forecastHour).toBe(9);
+    // 19:50 rounds to 21:00 → asks NOMADS for 12Z + 9 h ...
     expect(calls.some((u) => u.includes('f009') && u.includes('var_UGRD=on'))).toBe(true);
+    // ... and reports what the file itself says (the fixture is an analysis, f000).
+    expect(body.forecastHour).toBe(0);
     expect(body.u).toHaveLength(65160);
   });
 

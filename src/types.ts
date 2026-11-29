@@ -64,6 +64,8 @@ export interface DeckDef<T = any> extends BaseDef {
   refreshMs?: number;
   /** Re-render interval without re-fetching (e.g. satellite propagation). */
   tickMs?: number;
+  /** Reload when the selected time changes even though it also re-renders on a tick (satellites). */
+  timeAware?: boolean;
   render: (data: T, ctx: Ctx) => Layer | Layer[] | null;
   /** Point summary used by the atlas (alternate projection) view. */
   atlas?: (data: T, ctx: Ctx) => Iterable<AtlasPoint>;

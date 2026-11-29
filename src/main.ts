@@ -147,9 +147,15 @@ async function loadWind(def: WindDef) {
     const grid = await res.json();
     if (!res.ok || grid.error) throw new Error(grid.error || `HTTP ${res.status}`);
     if (!state.enabled.has(def.id) || gen !== state.gen) return;
+    if (grid.unavailable) {
+      state.data.delete(def.id);
+      wind.setGrid(null);
+      setStatus(def.id, { loading: false, at: null, note: grid.short ?? 'not recorded' });
+      return;
+    }
     state.data.set(def.id, grid);
     wind.setGrid(grid as WindGrid);
-    setStatus(def.id, { loading: false, at: Date.now() });
+    setStatus(def.id, { loading: false, at: Date.now(), note: null });
   } catch (err: any) {
     if (gen === state.gen) setStatus(def.id, { loading: false, error: err.message || String(err) });
   }
@@ -198,7 +204,7 @@ async function loadDeck(def: DeckDef) {
     // The relay answers { unavailable } for expected gaps (e.g. missing API key): a note, not an error.
     if ((data as any)?.unavailable) {
       state.data.delete(def.id);
-      setStatus(def.id, { loading: false, at: null, note: 'needs API key' });
+      setStatus(def.id, { loading: false, at: null, note: (data as any).short ?? 'needs API key' });
       const row = document.querySelector(`.layer[data-id="${def.id}"] .hist`);
       if (row) row.textContent = `⏱ ${(data as any).unavailable}`;
       rebuild();
@@ -307,6 +313,12 @@ async function loadField(def: FieldDef) {
   try {
     const g = await def.load(ctx());
     if (!state.enabled.has(def.id) || !styleReady || gen !== state.gen) return;
+    if ((g as any).unavailable) {
+      removeMapLayers(def.id);
+      state.data.delete(def.id);
+      setStatus(def.id, { loading: false, at: null, note: (g as any).short ?? 'not recorded' });
+      return;
+    }
     state.data.set(def.id, g);
     const url = renderField(g, def.stops);
     const coordinates: [[number, number], [number, number], [number, number], [number, number]] =
@@ -318,7 +330,7 @@ async function loadField(def: FieldDef) {
       map.addLayer({ id: def.id, type: 'raster', source: def.id, paint: { 'raster-opacity': opacityOf(def), 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, beforeIdFor(def));
       mapLayerIds.set(def.id, [def.id]);
     }
-    setStatus(def.id, { loading: false, at: Date.now() });
+    setStatus(def.id, { loading: false, at: Date.now(), note: null });
   } catch (err: any) {
     if (gen === state.gen) setStatus(def.id, { loading: false, error: err.message || String(err) });
   }
@@ -797,7 +809,7 @@ function renderTimeLabel() {
   $('#live-btn').setAttribute('aria-pressed', String(live));
   $('#time-hint').textContent = live
     ? 'Live. Daily imagery shows the latest complete day (yesterday). Pick a date or hour to look back.'
-    : 'Aircraft & ships are live only · radar: last 2 h · wind: ~10 days · fires: 7 days (more with a FIRMS key).';
+    : 'Radar: last 2 h · wind/temperature: ~10 days from NOAA · aircraft, ships, aurora, space weather, older wind and fires: from the relay archive (grows while it runs).';
   $('#time-banner').textContent = live ? '' : `Viewing ${t.toISOString().slice(0, 10)} ${pad(t.getUTCHours())}:00 UTC`;
 }
 
@@ -814,7 +826,7 @@ function setTime(t: Date | null) {
     for (const id of state.enabled) {
       const def = byId.get(id)!;
       // Satellites and the terminator are recomputed per frame; undated rasters never change.
-      const timeless = (def.kind === 'deck' && def.tickMs) || (def.kind === 'raster' && !def.dated && !def.historyLimitMs) || def.kind === 'dem';
+      const timeless = (def.kind === 'deck' && def.tickMs && !def.timeAware) || (def.kind === 'raster' && !def.dated && !def.historyLimitMs) || def.kind === 'dem';
       if (!timeless) enable(id);
       else setStatus(id, { note: unavailable(def) });
     }

@@ -38,14 +38,10 @@ const aurora: DeckDef<{ observed: string; forecast: string; cells: AuroraCell[] 
   desc: 'Probability of visible aurora overhead in the next ~30–90 minutes, from the OVATION model driven by live solar wind.',
   source: { label: 'NOAA SWPC OVATION', url: 'https://www.swpc.noaa.gov/products/aurora-30-minute-forecast' },
   legend: legendRamp(AURORA_RAMP.map(([, c]) => rgb(c)), ['5%', '20%', '50%', '80%+']),
-  liveOnly: true, history: 'Live forecast only (NOAA does not publish an archive).',
+  history: 'NOAA keeps no archive; the relay saves a forecast every 30 min while it runs (kept 30 days).',
   refreshMs: 10 * 60_000,
-  load: async () => {
-    const d = await json('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json');
-    const cells: AuroraCell[] = [];
-    for (const [lon, lat, v] of d.coordinates as AuroraCell[]) if (v >= 5) cells.push([lon > 180 ? lon - 360 : lon, lat, v]);
-    return { observed: d['Observation Time'], forecast: d['Forecast Time'], cells };
-  },
+  // Via the relay, which records each forecast as it fetches it.
+  load: (ctx) => json(`/api/aurora${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
   count: (d) => `for ${d.forecast.slice(11, 16)} UTC`,
   render: (d) =>
     new ScatterplotLayer<AuroraCell>({
@@ -65,14 +61,14 @@ export const flareClass = (f: number) => {
   return `${c}${(f / (base as number)).toFixed(1)}`;
 };
 const kpColor = (k: number) => (k >= 7 ? '#ff4d6d' : k >= 5 ? '#ff9f43' : k >= 4 ? '#ffd166' : '#5ad17a');
-const spaceWeather: DeckDef<SpaceWx> = {
+const spaceWeather: DeckDef<SpaceWx & { archived?: boolean }> = {
   id: 'spacewx', name: 'Space weather dashboard', group: 'Space', kind: 'deck', defaultOn: false,
   desc: 'Geomagnetic Kp index, solar wind from the L1 monitors, solar X-ray flares and the NOAA storm scales.',
   source: { label: 'NOAA SWPC', url: 'https://www.swpc.noaa.gov' },
-  historyLimitMs: 7 * DAY, history: 'Kp and X-rays: last 7 days; solar wind: last 24 hours.',
+  history: 'NOAA keeps 1-7 days; the relay archives Kp, solar wind, IMF and X-rays from when it first ran (kept forever).',
   refreshMs: 5 * 60_000,
-  load: () => json('/api/spaceweather'),
-  count: (d) => `Kp ${d.kp[d.kp.length - 1]?.[1].toFixed(1)}`,
+  load: (ctx) => json(`/api/spaceweather${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
+  count: (d) => (d.kp.length ? `Kp ${d.kp[d.kp.length - 1][1].toFixed(1)}` : 'no Kp'),
   render: () => null,
   card: (d, ctx) => {
     const T = ctx.now.getTime();
@@ -213,9 +209,10 @@ const gfsT2m: FieldDef = {
   desc: 'Near-surface air temperature from the latest GFS model run, nearest 3-hour step. Follows the time control.',
   source: { label: 'NOAA GFS via NOMADS', url: 'https://nomads.ncep.noaa.gov' },
   legend: tLegend, stops: T_STOPS, opacity: 0.7, refreshMs: 30 * 60_000,
-  historyLimitMs: 9.5 * DAY, history: 'Past ~10 days (NOAA keeps that many GFS runs online). For older dates use the AIRS or MERRA-2 layers.',
+  history: 'Live and the past ~10 days from NOAA; older times from the relay archive (every 6 h, kept 60 days) since the relay first ran. For older dates use the AIRS or MERRA-2 layers.',
   load: async (ctx) => {
     const g = await json(`/api/gfs-t2m${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`);
+    if (g.unavailable) return g;
     return { ...g, values: Float32Array.from(g.values, (v: number) => v * g.scale) };
   },
   count: (g) => `GFS ${new Date(g.refTime!).toISOString().slice(11, 13)}Z +${g.forecastHour}h`,
@@ -417,9 +414,10 @@ const windSpeed: FieldDef = {
   source: { label: 'NOAA GFS via NOMADS', url: 'https://nomads.ncep.noaa.gov' },
   legend: legendRamp(W_STOPS.map(([, c]) => rgb(c)), ['calm', '10', '20', '30', '45 m/s']),
   stops: W_STOPS, opacity: 0.6, refreshMs: 30 * 60_000,
-  historyLimitMs: 9.5 * DAY, history: 'Past ~10 days.',
+  history: 'Live and the past ~10 days from NOAA; older times from the relay archive (every 6 h, kept 60 days) since the relay first ran.',
   load: async (ctx) => {
     const g = await json(`/api/wind?level=surface${ctx.time ? `&time=${ctx.time.toISOString()}` : ''}`);
+    if (g.unavailable) return g;
     const values = new Float32Array(g.u.length);
     for (let i = 0; i < values.length; i++) values[i] = Math.hypot(g.u[i], g.v[i]) * g.scale;
     return { ...g, values } as FieldGrid;

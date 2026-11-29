@@ -34,8 +34,8 @@ const aircraft: DeckDef<{ time: number; rows: Plane[] }> = {
   source: { label: 'OpenSky Network', url: 'https://opensky-network.org' },
   legend: legendRamp(ALT_RAMP.map(([, c]) => `rgb(${c.slice(0, 3)})`), ['ground', '10k ft', '23k', '36k', '43k ft']),
   refreshMs: 30_000,
-  liveOnly: true, history: 'Live only (OpenSky history needs a research account).',
-  load: () => json('/api/aircraft'),
+  history: 'Past times come from the relay archive: one snapshot per hour while it runs, kept 7 days.',
+  load: (ctx) => json(`/api/aircraft${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
   count: (d) => `${fmt(d.rows.length)} aircraft`,
   render: (d, ctx) =>
     new IconLayer<Plane>({
@@ -73,8 +73,8 @@ const ships: DeckDef<{ rows: Ship[] }> = {
   source: { label: 'aisstream.io', url: 'https://aisstream.io' },
   legend: `<div class="chips">${SHIP_TYPES.map(([n, t]) => `<span><i style="background:rgb(${shipColor(t).slice(0, 3)})"></i>${n}</span>`).join('')}</div>`,
   refreshMs: 15_000,
-  liveOnly: true, history: 'Live only.',
-  load: () => json('/api/ships'),
+  history: 'Past times come from the relay archive: every 30 min while AIS is connected, kept 7 days.',
+  load: (ctx) => json(`/api/ships${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
   count: (d) => `${fmt(d.rows.length)} vessels`,
   render: (d, ctx) =>
     new IconLayer<Ship>({
@@ -133,10 +133,13 @@ function satLayer(group: string, name: string, color: RGBA, desc: string, size: 
     legend: `<div class="chips"><span><i style="background:rgb(${color.slice(0, 3)})"></i>satellite</span><span><i style="background:#5adcff"></i>past 50 min</span><span><i style="background:#fff"></i>next 100 min (click one)</span></div>`,
     refreshMs: 2 * 3600_000,
     tickMs: 1000,
-    historyLimitMs: 14 * 86400_000,
-    history: 'Last 2 weeks, computed from current orbits (accuracy drops after a few days).',
-    load: async () => {
-      const d = await json<{ sats: [string, string, string][] }>(`/api/satellites?group=${group}`);
+    timeAware: true,
+    history: ['stations', 'visual', 'gps-ops'].includes(group)
+      ? 'Last 2 weeks from current orbits; older dates use orbital elements the relay archives daily (kept forever).'
+      : 'Last 2 weeks, computed from current orbits (this group is too large to archive).',
+    load: async (ctx) => {
+      const d = await json<{ sats: [string, string, string][]; unavailable?: string }>(`/api/satellites?group=${group}${ctx.time ? `&time=${ctx.time.toISOString()}` : ''}`);
+      if (d.unavailable) return d as any;
       const recs = [];
       for (const [n, l1, l2] of d.sats) {
         try { recs.push({ name: n, rec: sat.twoline2satrec(l1, l2), norad: l2.slice(2, 7).trim() }); } catch { /* skip bad TLE */ }
@@ -192,8 +195,7 @@ const satTrails: DeckDef<null> = {
   id: 'sat-trails', name: 'Satellite orbit trails', group: 'Space', kind: 'deck',
   desc: 'Draws the last 10 minutes of path behind every satellite in the satellite layers you have on (layers up to 3,000 objects).',
   source: { label: 'CelesTrak (SGP4 via satellite.js)', url: 'https://celestrak.org' },
-  history: 'Follows the satellite layers (last 2 weeks).',
-  historyLimitMs: 14 * 86400_000,
+  history: 'Follows the satellite layers.',
   tickMs: 5000,
   load: async () => null,
   render: (_d, ctx) => {
@@ -497,17 +499,17 @@ const winds: WindDef[] = [
   {
     id: 'wind-surface', name: 'Wind (surface, animated)', group: 'Weather', kind: 'wind', level: 'surface', defaultOn: true,
     desc: 'Wind 10 m above ground from the latest GFS model run, 1° grid, nearest 3-hour forecast step.',
-    source: GFS_SRC, refreshMs: 30 * 60_000, historyLimitMs: 9.5 * 86400_000, history: 'Past ~10 days (NOAA keeps that many GFS runs online).', legend: windLegend('m/s'),
+    source: GFS_SRC, refreshMs: 30 * 60_000, history: 'Live and the past ~10 days from NOAA; older times from the relay archive (every 6 h, kept 60 days) since the relay first ran.', legend: windLegend('m/s'),
   },
   {
     id: 'wind-850', name: 'Wind 850 hPa (~1.5 km)', group: 'Weather', kind: 'wind', level: '850',
     desc: 'Low-level flow above surface friction — shows fronts and moisture transport.',
-    source: GFS_SRC, refreshMs: 30 * 60_000, historyLimitMs: 9.5 * 86400_000, history: 'Past ~10 days (NOAA keeps that many GFS runs online).', legend: windLegend('m/s'),
+    source: GFS_SRC, refreshMs: 30 * 60_000, history: 'Live and the past ~10 days from NOAA; older times from the relay archive (every 6 h, kept 60 days) since the relay first ran.', legend: windLegend('m/s'),
   },
   {
     id: 'wind-250', name: 'Jet stream 250 hPa (~10 km)', group: 'Weather', kind: 'wind', level: '250',
     desc: 'Upper-level winds at airliner cruise altitude — the jet streams.',
-    source: GFS_SRC, refreshMs: 30 * 60_000, historyLimitMs: 9.5 * 86400_000, history: 'Past ~10 days (NOAA keeps that many GFS runs online).', legend: windLegend('m/s'),
+    source: GFS_SRC, refreshMs: 30 * 60_000, history: 'Live and the past ~10 days from NOAA; older times from the relay archive (every 6 h, kept 60 days) since the relay first ran.', legend: windLegend('m/s'),
   },
 ];
 
