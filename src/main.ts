@@ -134,6 +134,8 @@ const atlasHost: WindHost = {
 const wind = new WindParticles(document.getElementById('wind') as HTMLCanvasElement, mapHost);
 map.on('move', () => { wind.viewChanged(); if (state.body !== 'earth') rebuild(); });
 map.on('resize', () => wind.viewChanged());
+map.on('movestart', () => wind.setPaused(true));
+map.on('moveend', () => wind.setPaused(false));
 atlas.onChange = () => wind.viewChanged();
 // Handy for poking at things from the devtools console during development.
 if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state, overlay, rebuild: () => rebuild() } });

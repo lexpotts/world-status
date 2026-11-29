@@ -91,6 +91,14 @@ export class WindParticles {
 
   /** Call when the view moves: trails are in screen space and must be dropped. */
   viewChanged() { this.clearNext = true; }
+  /** Skip advecting/drawing while the camera moves (re-projecting thousands of particles per frame
+   *  halved the frame rate while zooming); particles are re-seeded when it settles. */
+  paused = false;
+  setPaused(p: boolean) {
+    this.paused = p;
+    this.clearNext = true;
+    if (!p) this.reset();
+  }
 
   reset() {
     this.parts = [];
@@ -138,6 +146,10 @@ export class WindParticles {
   private step() {
     const { canvas, ctx, field } = this;
     if (!field || canvas.clientWidth === 0) return;
+    if (this.paused) {
+      if (this.clearNext) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); this.clearNext = false; }
+      return;
+    }
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {

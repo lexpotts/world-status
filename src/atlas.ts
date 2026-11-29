@@ -47,6 +47,7 @@ export class Atlas {
   private center: [number, number] = [0, 0];
   private limit = Math.PI;
   private viewSig = '';
+  private wheelTimer = 0;
   /** Equirectangular surface image (other planets); replaces Earth's land outlines. */
   private texture: { w: number; h: number; data: Uint8ClampedArray } | null = null;
   private texCanvas = document.createElement('canvas');
@@ -116,6 +117,10 @@ export class Atlas {
     canvas.addEventListener('pointercancel', end);
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
+      // Treat wheel zooming like dragging: cheap preview frames, full detail once it settles.
+      this.dragging = true;
+      clearTimeout(this.wheelTimer);
+      this.wheelTimer = window.setTimeout(() => { this.dragging = false; this.redraw(); }, 180);
       this.zoom = Math.max(0.5, Math.min(12, this.zoom * Math.exp(-e.deltaY * 0.0015)));
       this.redraw();
     }, { passive: false });
@@ -180,17 +185,30 @@ export class Atlas {
       ctx.fillStyle = 'rgba(0,0,20,0.35)'; ctx.fill();
     }
 
-    for (const set of this.points()) {
-      let lastColor = '';
-      for (const p of set) {
+    // Points: grouped by color so the canvas parses each color once (was one parse per point:
+    // ~83k switches, ~480 ms with fires on). While zooming/dragging only every k-th point is drawn.
+    const all: AtlasPoint[] = [];
+    for (const set of this.points()) for (const p of set) all.push(p);
+    const step = this.dragging ? Math.max(1, Math.ceil(all.length / 15000)) : 1;
+    const groups = new Map<number, AtlasPoint[]>();
+    for (let i = 0; i < all.length; i += step) {
+      const c = all[i].color;
+      const k = ((c[0] << 24) | (c[1] << 16) | (c[2] << 8) | (c[3] & 0xf0)) >>> 0;
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(all[i]);
+    }
+    const zs = Math.sqrt(this.zoom);
+    for (const [, pts] of groups) {
+      const c = pts[0].color;
+      ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})`;
+      ctx.beginPath();
+      for (const p of pts) {
         if (clipped && geoDistance([p.lon, p.lat], center) > limit) continue;
         const xy = proj([p.lon, p.lat]);
         if (!xy) continue;
-        const c = `rgba(${p.color[0]},${p.color[1]},${p.color[2]},${(p.color[3] / 255).toFixed(2)})`;
-        if (c !== lastColor) { ctx.fillStyle = c; lastColor = c; }
-        const s = p.size * Math.sqrt(this.zoom);
-        ctx.fillRect(xy[0] - s / 2, xy[1] - s / 2, s, s);
+        const s = p.size * zs;
+        ctx.rect(xy[0] - s / 2, xy[1] - s / 2, s, s);
       }
+      ctx.fill();
     }
 
     ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
