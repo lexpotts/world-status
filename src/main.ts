@@ -133,7 +133,7 @@ map.on('move', () => { wind.viewChanged(); if (state.body !== 'earth') rebuild()
 map.on('resize', () => wind.viewChanged());
 atlas.onChange = () => wind.viewChanged();
 // Handy for poking at things from the devtools console during development.
-if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state } });
+if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state, overlay } });
 
 async function loadWind(def: WindDef) {
   setStatus(def.id, { loading: true, error: null });
@@ -435,6 +435,21 @@ function toggle(id: string, on: boolean) {
   renderLegend();
 }
 
+/**
+ * Stop z-fighting between overlays. In interleaved mode every deck layer writes depth and
+ * passes on "less-or-equal", so anything lying exactly on the surface (fires, quakes, night
+ * shading, icons, even overlapping circles within one layer) competes pixel by pixel.
+ * Surface layers therefore don't write depth and simply stack in draw order (night shading
+ * first, so it sits under the points). They still depth-test, so the globe keeps hiding the
+ * far side. Satellites really are at altitude and keep normal depth.
+ */
+const IN_3D = /^sat-(?!trails)/;
+const FLAT_PARAMS = { depthWriteEnabled: false };
+function stackFlat(layers: any[]) {
+  const ordered = [...layers].sort((a, b) => Number(b.id === 'daynight') - Number(a.id === 'daynight'));
+  return ordered.map((l) => (IN_3D.test(l.id) ? l : l.clone({ parameters: { ...(l.props.parameters ?? {}), ...FLAT_PARAMS } })));
+}
+
 let rebuildQueued = false;
 function rebuild() {
   if (rebuildQueued) return;
@@ -443,7 +458,7 @@ function rebuild() {
     rebuildQueued = false;
     const c = ctx();
     if (state.body !== 'earth') {
-      overlay.setProps({ layers: planetDeckLayers() });
+      overlay.setProps({ layers: stackFlat(planetDeckLayers()) });
       atlas.night = null;
       atlas.redraw();
       return;
@@ -453,7 +468,7 @@ function rebuild() {
       const out = d.render(state.data.get(d.id), c);
       return out == null ? [] : Array.isArray(out) ? out : [out];
     });
-    overlay.setProps({ layers });
+    overlay.setProps({ layers: stackFlat(layers) });
     renderCards(c);
     atlas.night = state.enabled.has('daynight') ? () => antisolar(new Date()) : null;
     atlas.redraw();
