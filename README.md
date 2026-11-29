@@ -32,7 +32,7 @@ Copy `.env.example` to `.env`. Everything works without keys except ships.
 | Variable | What it unlocks |
 | --- | --- |
 | `AISSTREAM_KEY` | Ships layer. Free key at https://aisstream.io |
-| `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` | Aircraft refresh every 20 s instead of every 2 min |
+| `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` | Aircraft refresh every 90 s instead of every 15 min (daily credit budget) |
 | `FIRMS_MAP_KEY` | Fire history older than 7 days |
 
 ## Data sources and history
@@ -79,6 +79,21 @@ Astrogeology publishes (e.g. Mars: Viking color, MOLA elevation, THEMIS day/nigh
 infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USGS
 lon/lat maps into web mercator in the browser; Atlas view reprojects a whole-body
 image (cached by the relay in `.cache/`) into any projection.
+
+## Tests
+
+```
+npm test            # offline: relay, GRIB decoder, layer registry, depth settings, math (~3 s)
+npm run test:live   # hits the real services once each: layer names, file paths, fields (~30 s)
+npm run check       # type check + tests + production build
+```
+
+Run `test:live` when something upstream looks broken; it names the service and what changed.
+
+## Docs
+
+- [docs/SERVICES.md](docs/SERVICES.md) — every service, API keys, rate limits and terms
+- [docs/NOTES.md](docs/NOTES.md) — architecture, decisions, bugs we hit and how they're guarded
 
 ## Adding a layer
 

@@ -30,7 +30,7 @@ const ALT_RAMP: [number, RGBA][] = [
 type Plane = [string, string, string, number, number, number | null, boolean, number | null, number | null, number | null, string | null];
 const aircraft: DeckDef<{ time: number; rows: Plane[] }> = {
   id: 'aircraft', name: 'Aircraft (ADS-B)', group: 'Movement', kind: 'deck', defaultOn: true,
-  desc: 'Live transponder positions of airborne aircraft. Refreshes every 2 min anonymously, 20 s with an OpenSky API client.',
+  desc: 'Live transponder positions of aircraft worldwide. New snapshot every 15 min anonymously, every 90 s with an OpenSky API client (daily credit limits).',
   source: { label: 'OpenSky Network', url: 'https://opensky-network.org' },
   legend: legendRamp(ALT_RAMP.map(([, c]) => `rgb(${c.slice(0, 3)})`), ['ground', '10k ft', '23k', '36k', '43k ft']),
   refreshMs: 30_000,
@@ -350,7 +350,7 @@ const events: DeckDef<EoEvent[]> = {
 };
 
 // ============================================================== day / night
-function subsolar(d: Date) {
+export function subsolar(d: Date) {
   const rad = Math.PI / 180;
   const n = d.getTime() / 86400000 + 2440587.5 - 2451545.0;
   const L = (280.46 + 0.9856474 * n) % 360;
@@ -375,7 +375,7 @@ export function antisolar(d: Date): [number, number] {
  * the curved globe, so the terminator came out straight and parts sank under the surface and flickered.
  * An image is draped on the globe properly and gives smooth twilight bands.
  */
-function sunElevationGrid(d: Date): FieldGrid {
+export function sunElevationGrid(d: Date): FieldGrid {
   const { lat: dec, lon: slon } = subsolar(d);
   const r = Math.PI / 180;
   const nx = 360, ny = 181;

@@ -6,6 +6,9 @@ import { Atlas, PROJECTIONS } from './atlas';
 import { antisolar, LAYERS, tooltip } from './layers';
 import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { esc, ramp } from './util';
+import { GROUP_ORDER, MAP_Z } from './config';
+import { stackFlat } from './depth';
+import { unavailableAt } from './time';
 import { BODIES, bodyById, usgsTile, type Body } from './planets';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
@@ -171,7 +174,6 @@ map.on('click', (e) => {
 const deckDefs = () => LAYERS.filter((l): l is DeckDef =>
   l.kind === 'deck' && state.enabled.has(l.id) && !state.status.get(l.id)?.note);
 // Map (non-deck) layers stack by group, bottom to top; labels stay above all of them.
-const MAP_Z = ['Imagery', 'Geophysics', 'Ocean & ice', 'Temperature', 'Air quality', 'Volcanoes', 'Weather', 'Context'];
 type MapDef = RasterDef | FieldDef | DemDef;
 const mapOrder = LAYERS.filter((l): l is MapDef => l.kind === 'raster' || l.kind === 'field' || (l.kind === 'dem' && l.mode === 'relief'))
   .map((l, i) => ({ l, i }))
@@ -360,12 +362,7 @@ function loadDem(def: DemDef) {
 }
 
 /** Why a layer can't show the selected time, or null if it can. */
-function unavailable(def: LayerDef): string | null {
-  if (!state.time) return null;
-  if (def.liveOnly) return 'live only';
-  if (def.historyLimitMs && Date.now() - state.time.getTime() > def.historyLimitMs) return 'no data this far back';
-  return null;
-}
+const unavailable = (def: LayerDef) => unavailableAt(def, state.time);
 /** Remove whatever a layer currently shows, without turning it off. */
 function clearShown(id: string) {
   const def = byId.get(id)!;
@@ -435,36 +432,6 @@ function toggle(id: string, on: boolean) {
   renderLegend();
 }
 
-/**
- * Stop z-fighting. Two separate causes:
- *  1. Overlay vs overlay: in interleaved mode every deck layer writes depth with "less-or-equal",
- *     so things lying exactly on the surface (fires, quakes, night shading, icons, overlapping
- *     circles within one layer) fight pixel by pixel. Surface layers therefore don't write depth
- *     and stack in draw order instead.
- *  2. Overlay vs globe: MapLibre and deck.gl each compute the surface depth in 32-bit floats along
- *     different math paths, so a point "on" the ground lands a hair in front of or behind the globe,
- *     flipping as the camera moves. deck's own polygon offset would fix this, but its MapLibre bridge
- *     resets it (depthBias: 0). We set a GPU depth bias instead: the constant term is in units of the
- *     depth buffer's resolution and the slope term grows at grazing angles (globe edge, tilted views),
- *     so it adapts to the precision available. Measured: flicker drops to the no-depth-test floor
- *     (tilted view ~28k → ~1.3k changing pixels per 0.02° rotation) without the far side showing.
- *  3. Marker shape: see stackFlat (screen-sized circles drawn as billboards).
- * Satellites are genuinely at altitude and keep normal depth.
- */
-const IN_3D = /^sat-(?!trails)/;
-const FLAT_PARAMS = { depthWriteEnabled: false, depthBias: -128, depthBiasSlopeScale: -4 };
-function stackFlat(layers: any[]) {
-  return layers.map((l) => {
-    if (IN_3D.test(l.id)) return l;
-    const extra: Record<string, unknown> = { parameters: { ...(l.props.parameters ?? {}), ...FLAT_PARAMS } };
-    // Screen-sized circles in deck's default (flat) mode offset their corners along the globe's 3D
-    // axes, not the curved surface, so away from the view center they slice into the sphere and get
-    // half-hidden — the worst flicker (quakes). Billboard mode pins the marker's depth to the surface
-    // in front of it and hides far-side markers with an exact ray-vs-sphere test instead.
-    if (l.constructor?.layerName === 'ScatterplotLayer') extra.billboard = true;
-    return l.clone(extra);
-  });
-}
 
 let rebuildQueued = false;
 function rebuild() {
@@ -522,7 +489,6 @@ function applyView() {
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
 const panel = $('#layers');
 const groups = [...new Set(LAYERS.map((l) => l.group))];
-const GROUP_ORDER = ['Movement', 'Hazards', 'Volcanoes', 'Weather', 'Temperature', 'Air quality', 'Space', 'Ocean & ice', 'Geophysics', 'Imagery', 'Context'];
 groups.sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
 
 const groupOf = new Map(LAYERS.map((l) => [l.id, l.group]));

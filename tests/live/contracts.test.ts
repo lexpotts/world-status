@@ -1,0 +1,145 @@
+// Live contract tests: hit the real upstream services once each and check that what the app
+// relies on still exists — layer names, file paths, JSON fields, CSV columns.
+// Run with `npm run test:live`. Not part of `npm test` (network, slow, and some services
+// rate-limit). Deliberately NOT tested here: OpenSky (costs daily credits) and CelesTrak
+// (blocks IPs that re-download within 2 h; the relay keeps a disk copy instead).
+import { beforeAll, describe, expect, test } from 'vitest';
+import { LAYERS } from '../../src/layers';
+import { BODIES } from '../../src/planets';
+import type { Ctx, RasterDef } from '../../src/types';
+import { decodeGrib2 } from '../../server/grib2.mjs';
+
+const UA = { headers: { 'User-Agent': 'world-status contract tests' } };
+const getText = async (u: string) => { const r = await fetch(u, UA); expect(r.ok, `${r.status} ${u}`).toBe(true); return r.text(); };
+const getJson = async (u: string) => JSON.parse(await getText(u));
+/** True if the URL serves a PNG or JPEG (sniffed from the bytes: ArcGIS labels tiles octet-stream). */
+const isImage = async (u: string) => {
+  const r = await fetch(u, UA);
+  const b = new Uint8Array(await r.arrayBuffer());
+  const png = b[0] === 0x89 && b[1] === 0x50, jpg = b[0] === 0xff && b[1] === 0xd8;
+  return r.ok && (png || jpg) ? true : `${r.status} ${r.headers.get('content-type')} ${u}`;
+};
+const ctx = (time: Date | null): Ctx => ({
+  date: (time ?? new Date(Date.now() - 86400_000)).toISOString().slice(0, 10), time, now: time ?? new Date(),
+  selection: null, select: () => {}, layerData: () => undefined,
+});
+
+describe('NASA GIBS', () => {
+  let ids = new Set<string>();
+  beforeAll(async () => {
+    const caps = await getText('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/1.0.0/WMTSCapabilities.xml');
+    ids = new Set([...caps.matchAll(/<ows:Identifier>([^<]+)<\/ows:Identifier>/g)].map((m) => m[1]));
+  });
+
+  test('every GIBS layer the app requests still exists', async () => {
+    const used = new Set<string>();
+    for (const r of LAYERS.filter((l): l is RasterDef => l.kind === 'raster')) {
+      for (const t of [null, new Date(Date.now() - 2 * 86400_000)]) {
+        let urls: string[];
+        try { urls = await r.tiles(ctx(t)); } catch { continue; } // non-GIBS async layers (radar)
+        for (const u of urls) { const m = u.match(/gibs\.earthdata\.nasa\.gov\/wmts\/epsg3857\/best\/([^/]+)\//); if (m) used.add(m[1]); }
+      }
+    }
+    expect(used.size).toBeGreaterThan(10);
+    expect([...used].filter((id) => !ids.has(id)), 'renamed or retired GIBS layers').toEqual([]);
+  });
+
+  test('a dated tile actually serves an image', async () => {
+    const tc = LAYERS.find((l) => l.id === 'truecolor') as RasterDef;
+    const [u] = await tc.tiles(ctx(new Date(Date.now() - 2 * 86400_000)));
+    expect(await isImage(u.replace('{z}', '2').replace('{y}', '1').replace('{x}', '1'))).toBe(true);
+  });
+});
+
+describe('USGS Astrogeology planetary maps', () => {
+  test.each(BODIES.map((b) => [b.name, b] as const))('%s: every base map layer is still published', async (_n, b) => {
+    const caps = await getText(`https://planetarymaps.usgs.gov/cgi-bin/mapserv?map=/maps/${b.map}.map&SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1`);
+    const names = new Set([...caps.matchAll(/<Name>([^<]+)<\/Name>/g)].map((m) => m[1]));
+    expect(b.layers.map((l) => l.id).filter((id) => !names.has(id))).toEqual([]);
+  });
+});
+
+describe('NOAA', () => {
+  test('SWPC aurora, Kp, solar wind, X-rays and scales keep their fields', async () => {
+    const aurora = await getJson('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json');
+    expect(aurora['Forecast Time']).toBeTruthy();
+    expect(aurora.coordinates[0]).toHaveLength(3);
+    const kp = await getJson('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json');
+    expect(kp.at(-1)).toHaveProperty('time_tag');
+    expect(kp.at(-1)).toHaveProperty('Kp');
+    const wind = await getJson('https://services.swpc.noaa.gov/json/rtsw/rtsw_wind_1m.json');
+    expect(wind[0]).toHaveProperty('proton_speed');
+    expect(wind[0]).toHaveProperty('active');
+    const mag = await getJson('https://services.swpc.noaa.gov/json/rtsw/rtsw_mag_1m.json');
+    expect(mag[0]).toHaveProperty('bz_gsm');
+    const xr = await getJson('https://services.swpc.noaa.gov/json/goes/primary/xrays-7-day.json');
+    expect(xr.some((r: any) => r.energy === '0.1-0.8nm')).toBe(true);
+    const scales = await getJson('https://services.swpc.noaa.gov/products/noaa-scales.json');
+    expect(scales['0']).toHaveProperty('G');
+  });
+
+  test('NOMADS still serves GFS 1° wind that our decoder can read', async () => {
+    const d = new Date(Date.now() - 86400_000);
+    const ymd = d.toISOString().slice(0, 10).replace(/-/g, '');
+    const url = `https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?dir=%2Fgfs.${ymd}%2F00%2Fatmos&file=gfs.t00z.pgrb2.1p00.f000&var_UGRD=on&var_VGRD=on&lev_10_m_above_ground=on`;
+    const buf = Buffer.from(await (await fetch(url, UA)).arrayBuffer());
+    expect(buf.toString('latin1', 0, 4)).toBe('GRIB');
+    const msgs = decodeGrib2(buf);
+    expect(msgs.map((m: any) => m.parameter).sort()).toEqual([2, 3]);
+  });
+
+  test('NCEI global temperature series and NSIDC sea ice CSV keep their formats', async () => {
+    const y = new Date().getUTCFullYear();
+    const t = await getJson(`https://www.ncei.noaa.gov/access/monitoring/climate-at-a-glance/global/time-series/globe/land_ocean/1/0/1850-${y}/data.json`);
+    const first = Object.values(t.data)[0] as any;
+    expect(first.departure ?? first.anomaly).toBeTypeOf('number');
+    const csv = await getText('https://noaadata.apps.nsidc.org/NOAA/G02135/north/daily/data/N_seaice_extent_daily_v4.0.csv');
+    expect(csv.split('\n')[0].replace(/\s/g, '')).toBe('Year,Month,Day,Extent,Missing,SourceData');
+  });
+
+  test('EMAG2 magnetic anomaly renders tiles', async () => {
+    expect(await isImage('https://gis.ngdc.noaa.gov/arcgis/rest/services/EMAG2v3/ImageServer/exportImage?bbox=0,0,2000000,2000000&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image')).toBe(true);
+  });
+});
+
+describe('hazards', () => {
+  test('USGS earthquakes: live feed and historical query', async () => {
+    const live = await getJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson');
+    expect(live.features[0].properties).toHaveProperty('mag');
+    const past = await getJson('https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&minmagnitude=6&starttime=2011-03-10&endtime=2011-03-12');
+    expect(past.features.some((f: any) => f.properties.mag >= 9)).toBe(true); // Tōhoku
+  });
+
+  test('NASA FIRMS public CSVs keep the columns the relay reads', async () => {
+    const r = await fetch('https://firms.modaps.eosdis.nasa.gov/data/active_fire/noaa-20-viirs-c2/csv/J1_VIIRS_C2_Global_24h.csv', UA);
+    const head = (await r.text()).split('\n')[0].split(',');
+    for (const c of ['latitude', 'longitude', 'frp', 'acq_date', 'acq_time', 'daynight', 'confidence', 'bright_ti4']) expect(head).toContain(c);
+  });
+
+  test('NASA EONET events have dated geometry', async () => {
+    const e = await getJson('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=5');
+    expect(e.events[0].geometry[0]).toHaveProperty('date');
+    expect(e.events[0].categories[0]).toHaveProperty('id');
+  });
+
+  test('Smithsonian GVP volcano and eruption fields', async () => {
+    const wfs = (t: string) => `https://webservices.volcano.si.edu/geoserver/GVP-VOTW/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=GVP-VOTW:${t}&outputFormat=application/json&maxFeatures=1`;
+    const v = (await getJson(wfs('Smithsonian_VOTW_Holocene_Volcanoes'))).features[0].properties;
+    for (const k of ['Volcano_Number', 'Volcano_Name', 'Primary_Volcano_Type', 'Last_Eruption_Year', 'Country']) expect(v).toHaveProperty(k);
+    const e = (await getJson(wfs('E3WebApp_Eruptions1960'))).features[0].properties;
+    for (const k of ['VolcanoNumber', 'StartDateYear', 'EndDateYear', 'ContinuingEruption', 'ExplosivityIndexMax']) expect(e).toHaveProperty(k);
+  });
+});
+
+describe('tiles from other providers', () => {
+  test.each([
+    ['RainViewer index', async () => { const j = await getJson('https://api.rainviewer.com/public/weather-maps.json'); return !!(j.host && j.radar.past.length) || 'bad index'; }],
+    ['Terrain (AWS terrarium)', () => isImage('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/2/1/1.png')],
+    ['Sentinel-2 cloudless (EOX)', () => isImage('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/g/2/1/1.jpg')],
+    ['Gravity (Sandwell, ArcGIS Online)', () => isImage('https://tiles.arcgis.com/tiles/88mIwDZh83jRAEnx/arcgis/rest/services/Sandwell_Free_Air_Gravity_Anomalies2/MapServer/tile/2/1/1')],
+    ['Ice flow (ITS_LIVE)', () => isImage('https://glacierflow.nyc3.digitaloceanspaces.com/webmaps/vel_map/3/2/0.png')],
+    ['CARTO dark basemap style', async () => { const j = await getJson('https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'); return j.version === 8 || 'bad style'; }],
+  ] as const)('%s', async (_n, check) => {
+    expect(await check()).toBe(true);
+  });
+});

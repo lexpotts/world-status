@@ -168,7 +168,13 @@ export const BODIES: Body[] = [
 export const bodyById = (id: string) => BODIES.find((b) => b.id === id);
 
 /** Spherical mercator y (0..1 from north) → latitude. */
-const mercLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+export const mercLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+
+/** Lon/lat box of a web-mercator tile. */
+export function tileBounds(z: number, x: number, y: number) {
+  const n = 2 ** z;
+  return { west: (x / n) * 360 - 180, east: ((x + 1) / n) * 360 - 180, north: mercLat(y / n), south: mercLat((y + 1) / n) };
+}
 
 /**
  * MapLibre protocol handler: `usgs://<map path>|<layer>/<z>/<x>/<y>`.
@@ -180,8 +186,7 @@ export async function usgsTile(url: string, signal: AbortSignal): Promise<ArrayB
   if (!m) throw new Error(`bad usgs url ${url}`);
   const [, mapPath, layer, zs, xs, ys] = m;
   const z = +zs, x = +xs, y = +ys, n = 2 ** z;
-  const west = (x / n) * 360 - 180, east = ((x + 1) / n) * 360 - 180;
-  const north = mercLat(y / n), south = mercLat((y + 1) / n);
+  const { west, east, north, south } = tileBounds(z, x, y);
   const SRC_H = 512;
   const wms = `https://planetarymaps.usgs.gov/cgi-bin/mapserv?map=/maps/${mapPath}.map&SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
     `&LAYERS=${layer}&STYLES=&SRS=EPSG:4326&BBOX=${west},${south},${east},${north}&WIDTH=256&HEIGHT=${SRC_H}&FORMAT=image/jpeg`;

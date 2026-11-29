@@ -1,0 +1,50 @@
+# Services, keys and limits
+
+Everything World Status talks to, what it needs, and what will break if we lean on it too
+hard. Checked 2026-11-29. Limits marked *unconfirmed* are not published by the provider;
+treat them as "be polite" rather than a hard number.
+
+## API keys
+
+All optional. Put them in `.env` (copy `.env.example`); the relay reads it on start.
+`.env` is git-ignored — never commit keys.
+
+| Variable | Service | Unlocks | How to get it | Limit |
+| --- | --- | --- | --- | --- |
+| `AISSTREAM_KEY` | aisstream.io | Ships layer (without it the layer shows an error) | Sign in at aisstream.io with GitHub → API Keys | Free; no published caps (*unconfirmed*). One WebSocket from the relay. |
+| `OPENSKY_CLIENT_ID` + `OPENSKY_CLIENT_SECRET` | OpenSky Network | Aircraft every 90 s instead of every 15 min | opensky-network.org → Account → API client | 4,000 credits/day |
+| `FIRMS_MAP_KEY` | NASA FIRMS | Fire history older than 7 days (and the Lava layer for those dates) | firms.modaps.eosdis.nasa.gov/api/map_key | 5,000 transactions per 10 min |
+
+No key needed: everything else below.
+
+## Services by layer
+
+| Service | Used for | Called from | Key | Limits / terms | Our safeguard |
+| --- | --- | --- | --- | --- | --- |
+| **OpenSky Network** `/api/states/all` | Aircraft | relay | optional | Global snapshot costs **4 credits**. Anonymous **400 credits/day = 100 calls** (one per 14.4 min). API client **4,000/day = 1,000 calls** (one per 86 s). Over budget → HTTP 429 for the rest of the day. Live only (history needs research access). | Relay refreshes every **15 min** anonymous / **90 s** with a client; honours `X-Rate-Limit-Retry-After-Seconds` on 429 and keeps serving the last snapshot. Tested. |
+| **aisstream.io** WebSocket | Ships | relay | required | Browser connections not allowed (server-side only). Terrestrial AIS: coastal coverage only. | One socket, reconnect after 10 s, vessels pruned after 2 h. |
+| **CelesTrak** GP/TLE | Satellites | relay | none | Data updates ~every 2 h. **Re-downloading a group within 2 h gets your IP blocked** (they reply with a sentence instead of TLEs). | Memory + **disk cache** (`.cache/celestrak_*.tle`) so relay restarts don't re-download; error text is rejected, not cached. Tested. Not in live tests on purpose. |
+| **NASA FIRMS** public CSVs | Fires, Lava | relay | none | 24 h file ~6 MB; 7-day file ~30 MB. No published limit on the CSVs. | 24 h cached 30 min; 7-day file cached 1 h and filtered by date in memory. |
+| **NASA FIRMS** area API | Fires > 7 days back | relay | `FIRMS_MAP_KEY` | **5,000 transactions / 10 min**; multi-day requests count more. | One request per selected day, cached 1 h. Without a key the panel says "needs API key". |
+| **NOAA NOMADS** grib filter | Wind particles, wind speed, 2 m temperature | relay | none | Per-IP rate limiting (proposed **~60 requests/min**); offenders blocked for seconds up to permanently. Keeps ~10 days of GFS runs. Grib filter is meant for small interactive subsets. | ~150 KB per request, cached 24 h per run/step, results shared via 3-hour rounding. Fallback search tries ≤ 8 runs sequentially. |
+| **NOAA SWPC** JSON | Aurora, space-weather card | browser (aurora), relay (card) | none | Free, CORS-enabled. Solar wind files are 1.5–2.7 MB of 1-min data; Kp 7 days, solar wind 1 day. | Relay thins to 10-min points, cached 5 min. Aurora refreshed every 10 min. |
+| **USGS Earthquake** feed + FDSN | Earthquakes | browser | none | FDSN returns at most 20,000 events per query. | 7-day window, M2.5+. |
+| **NASA EONET** | Natural events | browser | none | No published limit. | Refreshed every 30 min. |
+| **Smithsonian GVP** WFS | Volcanoes, Lava | relay | none | No CORS. Catalog updated weekly, so the newest eruptions lag. Eruption dates since 1960. | Cached 24 h. |
+| **NOAA NCEI** Climate at a Glance | Global temperature card | browser | none | Monthly; latest month appears ~2 weeks after month end. | Refreshed daily. |
+| **NSIDC** Sea Ice Index v4 CSV | Sea ice card | relay | none | No CORS. ~2 MB per hemisphere. The v3 URL is gone (404) — v4 only. | Cached 12 h; medians computed once per request date (cached 6 h). |
+| **NASA GIBS** WMTS | All daily/sub-daily imagery, temperature, air quality, ocean, sea ice, SO₂ | browser | none | No key or published limit; fair use. Layer names occasionally retire or get renamed. Daily mosaics lag ~1 day; 10-min geostationary layers keep ~3 months. | Live tests check every layer id we use still exists. |
+| **RainViewer** | Radar | browser | none | Free tier for personal/small use, no hard limit published, attribution required, IPs that hammer it get blocked. Only the past ~2 h of frames. RainViewer has announced free-tier changes (zoom caps) — see their transition FAQ. | Source maxzoom 7, index refreshed every 10 min. |
+| **USGS Astrogeology** planetary WMS | Other worlds | browser (tiles), relay (Atlas textures) | none | No published limit; WMS renders each tile on request, so first views are slow. | Browser caches tiles; relay keeps whole-body textures on disk (`.cache/`). |
+| **CARTO** Dark Matter basemap | Earth basemap | browser | **see note** | CARTO now asks for a free API key: **5 M tile requests/month non-commercial**, 1 M commercial; attribution must stay visible; they may rate-limit or cut free access without notice. We currently use the keyless style URL, which still works. | Live test checks the style still loads. If it stops: get a free key at carto.com/basemaps/apikey or swap the style. |
+| **AWS Terrain Tiles** (Mapzen terrarium) | Elevation, 3D terrain | browser | none | AWS Open Data, free. | — |
+| **EOX** Sentinel-2 cloudless 2023 | High-res imagery | browser | none | **CC BY-NC-SA 4.0 — non-commercial only**, attribution required, no SLA. | Attribution shown. |
+| **NOAA NCEI** EMAG2v3 ImageServer | Magnetic anomaly | browser | none | Dynamic ArcGIS export: every tile is rendered server-side (slowish). | maxzoom 7. |
+| **Sandwell & Smith gravity** on ArcGIS Online | Gravity anomaly | browser | none | Hosted by a third-party ArcGIS Online account, not by Scripps — **could disappear without notice**. Tiles come back as `application/octet-stream`. | Live test checks it still serves images. Fallback: Scripps' own grids at topex.ucsd.edu. |
+| **NASA ITS_LIVE** tile bucket | Glacier flow speed | relay (no CORS) | none | Undocumented tile path on DigitalOcean Spaces — **could change without notice**. | Relay proxy with an 800-tile memory cache; missing tiles → 204. Live test. |
+
+## If something breaks
+
+1. Run `npm run test:live` — it names the service and the missing layer/field.
+2. Check `http://localhost:8787/api/status` for cache ages and AIS/OpenSky state.
+3. The relay logs every upstream failure with the URL.

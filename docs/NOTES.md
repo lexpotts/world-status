@@ -1,0 +1,106 @@
+# Developer notes
+
+What the code does, why it's shaped this way, and the traps we already fell into.
+Services, keys and rate limits are in [SERVICES.md](SERVICES.md).
+
+## Layout
+
+```
+server/index.mjs     Relay (Node, no deps): proxies + caches upstreams, AIS socket, GFS decoding
+server/grib2.mjs     Minimal GRIB2 decoder (lat/lon grid, simple + complex/spatial-diff packing)
+src/main.ts          App shell: map, deck overlay, panel, time control, planets mode (DOM-heavy)
+src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
+src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
+src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
+src/atlas.ts         Canvas renderer for d3 projections (points, labels, planet textures)
+src/wind.ts          Wind particle animation (host-agnostic: MapLibre or Atlas)
+src/depth.ts         Depth settings that stop z-fighting (see below)
+src/config.ts        Panel group order + map stacking order
+src/time.ts          "Can this layer show the selected time?"
+src/util.ts          Shared helpers (kept separate to avoid import cycles)
+tests/               vitest: server/ (relay + decoder), src/ (logic), live/ (real upstream contracts)
+```
+
+`npm run dev` starts the relay (port 8787, `RELAY_PORT` to change) and Vite (5173, proxies `/api`).
+`npm test` runs offline tests; `npm run test:live` checks the real services; `npm run check` = types + tests + build.
+
+## Layer model
+
+Every layer is one object in `src/layers.ts` or `src/earth-extra.ts`, with a `kind`:
+
+| kind | Drawn by | Use for |
+| --- | --- | --- |
+| `deck` | deck.gl, interleaved into MapLibre | points, icons, paths, dashboard **cards** (`card()` returns HTML, `render()` returns null) |
+| `raster` | MapLibre raster source | tile URLs; `dated` follows the date; `composite` stacks several URLs (GOES-E + GOES-W + Himawari) |
+| `field` | MapLibre image source painted on a canvas | gridded data (GFS temperature, wind speed, **day/night**) |
+| `wind` | `WindParticles` canvas over the map | animated particles; only one level at a time |
+| `dem` | MapLibre raster-dem | color relief + hillshade, or 3D terrain |
+
+History: `liveOnly` (no history), `historyLimitMs` (how far back), `history` (one line for the panel).
+The time control reloads every time-aware layer; `state.gen` drops late responses for an old time.
+
+New group? Add it to `GROUP_ORDER` (and `MAP_Z` if map-drawn) in `src/config.ts` — tests fail otherwise.
+
+## Decisions
+
+- **deck.gl + MapLibre, not Google Maps** — Google only does Web Mercator + its 3D globe, needs billing.
+  MapLibre gives globe/flat; the Atlas view gives any d3 projection.
+- **MapLibre pinned to v5.** v6 changed internals deck's `MapboxOverlay` reads (`map.transform`); the
+  app rendered nothing. Revisit when deck.gl supports v6.
+- **Relay instead of browser-only.** Needed for: no-CORS sources (GVP, NSIDC, ITS_LIVE), sources that
+  ban over-fetchers (CelesTrak, OpenSky budget), the AIS socket, and GRIB decoding.
+- **Hand-written GRIB2 decoder** instead of a native dependency. Only what GFS 1° uses. Tested
+  against a real file (`tests/fixtures/`), including trade-wind/westerly direction as a sanity check.
+- **Other worlds re-tile USGS lon/lat maps in the browser** (`usgs://` protocol): fetch the tile's
+  lon/lat box at 2× height and stretch rows into mercator spacing. MapLibre's `addProjection` only
+  takes pre-tiled CRSs, so it can't do this.
+
+## Bugs we hit (and the tests that guard them)
+
+| Symptom | Cause | Fix | Guard |
+| --- | --- | --- | --- |
+| Map blank, deck errors on `transform.height` | MapLibre 6 + deck 9.4 | Pin MapLibre 5 | — (package.json) |
+| Relay "ECONNREFUSED" | Preview tool sets `PORT`; relay used it | Relay reads `RELAY_PORT` | — |
+| Wind particles froze forever | Particle past a pole kept lat > 90 → MapLibre threw inside rAF loop, loop died | Respawn waits a frame; loop catches and logs once | `wind-particles.test.ts` |
+| Wind trails wiped every second in Atlas | Satellite tick redraws Atlas, which cleared trails | Only clear on real view changes | — |
+| Production build failed | satellite.js WASM worker uses top-level await | `worker.format: 'es'` | `npm run check` |
+| App crashed on load (TDZ) | `layers.ts` ↔ `earth-extra.ts` import cycle | Helpers in `util.ts` | `registry.test.ts` |
+| Overlays flickering (z-fighting) | **Three causes**, see below | `src/depth.ts`, day/night as image | `depth.test.ts`, `registry.test.ts` |
+| Night shading wrong: straight terminator, sunken patches | Hemisphere polygon → huge flat triangles cut through the sphere | Night is a sun-elevation image (`field`) | No `SolidPolygonLayer`/`PolygonLayer` allowed (test) |
+| Aircraft dead after a few hours | 2-min refresh > OpenSky's 100 calls/day | 15 min anonymous / 90 s keyed, 429 back-off | `relay.test.mjs` |
+| CelesTrak re-downloads on every save | Memory-only cache + `node --watch` restarts | Disk copy in `.cache/` | `relay.test.mjs` |
+| Stray `Desktop/World%20Status/` folder | Cache path built from an undecoded file URL | `fileURLToPath` | `relay.test.mjs` |
+| Bad input answered 502 | All errors mapped to 502 | `BadRequest` → 400 | `relay.test.mjs` |
+| Legends for blank layers | Legend ignored "unavailable" notes | Filter by note | — |
+
+### Z-fighting, in detail
+
+deck.gl draws into MapLibre's WebGL context and shares its depth buffer. Measured with a harness that
+rotates 0.02° and counts sharply-changed pixels (real motion that small changes almost nothing):
+
+1. **Overlay vs overlay.** deck's MapLibre bridge gives every layer `depthWriteEnabled + less-equal`,
+   so coplanar surface layers fight. → Surface layers don't write depth; they stack in draw order.
+2. **Overlay vs globe (float precision).** MapLibre and deck compute surface depth in 32-bit floats
+   along different paths; deck's own polygon offset is reset by the bridge (`depthBias: 0`).
+   → GPU depth bias (`-128` units, `-4` slope). Units scale with depth-buffer resolution, slope with
+   grazing angle, so it adapts. Tilted view: ~28k → ~1.3k changing pixels, same as no depth test,
+   and the far side stays hidden (checked over the empty Pacific with Africa behind it).
+3. **Shape on a curved surface.** Screen-sized circles in deck's default (flat) mode offset corners
+   along the globe's 3D axes, slicing into the sphere. → `billboard: true` (pins depth to the surface,
+   hides far side with a ray test). Quakes over Japan: 136,514 → 941.
+
+Satellites keep normal depth (they're at altitude). Don't remove any of this without re-measuring.
+
+## Known gaps / ideas
+
+- Aircraft and ships have no history (free sources are live only). The relay could record snapshots.
+- No air-temperature *anomaly map* (no free source found); global anomaly is a card.
+- Satellite history only ~2 weeks (current TLEs). Space-Track has historical elements (account needed).
+- Wind trails smear while rotating the globe (from the original notes; would need trails baked to a
+  texture in geographic space).
+- 3D terrain: deck points stay at sea level and can hide behind mountains.
+- `main.ts` is large and DOM-bound; most logic worth testing has been pulled into small modules.
+  A browser smoke test (Playwright) would cover the rest.
+- CARTO basemap: move to a free API key before they enforce it (see SERVICES.md).
+- GIBS answers HTTP 500 (not 404) for some tiles with no data (e.g. aerosol over the poles or
+  at night), so MapLibre logs `AJAXError (500)` in the console. Harmless; tiles just stay empty.

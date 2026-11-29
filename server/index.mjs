@@ -5,13 +5,16 @@ import http from 'node:http';
 import { decodeGrib2 } from './grib2.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.RELAY_PORT || 8787);
 const UA = 'world-status/0.1 (personal dashboard)';
+/** Disk cache for things worth keeping across restarts (planet textures, CelesTrak TLEs). */
+export const CACHE_DIR = process.env.WS_CACHE_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.cache');
 
 /** Tiny TTL cache keyed by string; dedupes concurrent fetches. */
-const cache = new Map();
-async function cached(key, ttlMs, loader) {
+export const cache = new Map();
+export async function cached(key, ttlMs, loader) {
   const hit = cache.get(key);
   const now = Date.now();
   if (hit && hit.value !== undefined && now - hit.at < ttlMs) return hit.value;
@@ -33,6 +36,9 @@ async function cached(key, ttlMs, loader) {
   cache.set(key, { ...hit, pending });
   return pending;
 }
+
+/** Thrown for invalid client input; answered with HTTP 400 instead of 502. */
+export class BadRequest extends Error {}
 
 async function get(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } });
@@ -65,9 +71,24 @@ async function openskyAuthHeader() {
   return { Authorization: `Bearer ${openskyToken.token}` };
 }
 
-const AIRCRAFT_TTL = process.env.OPENSKY_CLIENT_ID ? 20_000 : 120_000;
+// OpenSky charges 4 credits per global /states/all call. Daily budgets: 400 credits anonymous
+// (100 calls → one per 14.4 min), 4,000 with an API client (1,000 calls → one per 86 s).
+// Refreshing faster than this burns the budget in a few hours and then every call fails with 429.
+export function aircraftTtlMs(env = process.env) {
+  return env.OPENSKY_CLIENT_ID && env.OPENSKY_CLIENT_SECRET ? 90_000 : 15 * 60_000;
+}
+const AIRCRAFT_TTL = aircraftTtlMs();
+let openskyBackoffUntil = 0;
 async function loadAircraft() {
-  const res = await get('https://opensky-network.org/api/states/all', { headers: await openskyAuthHeader() });
+  if (Date.now() < openskyBackoffUntil) throw new Error('OpenSky rate limit reached; waiting before retrying');
+  const res = await fetch('https://opensky-network.org/api/states/all', { headers: { 'User-Agent': UA, ...(await openskyAuthHeader()) } });
+  if (res.status === 429) {
+    // OpenSky says how long until credits refill; respect it (cached() keeps serving the last snapshot).
+    const wait = Number(res.headers.get('x-rate-limit-retry-after-seconds')) || 3600;
+    openskyBackoffUntil = Date.now() + wait * 1000;
+    throw new Error(`OpenSky rate limit reached; retrying in ${Math.round(wait / 60)} min`);
+  }
+  if (!res.ok) throw new Error(`OpenSky HTTP ${res.status}`);
   const j = await res.json();
   // Compact rows: [icao24, callsign, country, lon, lat, altM, onGround, velMs, track, vRate, squawk]
   const rows = [];
@@ -91,9 +112,9 @@ async function loadFires(src) {
 }
 /** One UTC day of detections. Last 7 days come from the public 7-day file;
  *  older days need a free FIRMS MAP_KEY for the archive API. */
-async function loadFiresForDate(date) {
+export async function loadFiresForDate(date) {
   const ageDays = (Date.parse(new Date().toISOString().slice(0, 10)) - Date.parse(date)) / 86400_000;
-  if (ageDays < 0) throw new Error('date is in the future');
+  if (ageDays < 0) throw new BadRequest('date is in the future');
   if (ageDays <= 6) {
     const all = await cached('fires:7d', 60 * 60_000, async () => parseFiresCsv(await (await get(FIRE_7D)).text()));
     const rows = all.filter((r) => r[5].startsWith(date));
@@ -115,7 +136,7 @@ async function loadFiresForDate(date) {
   }
   return { source: 'none', date, count: 0, rows: [] };
 }
-function parseFiresCsv(text) {
+export function parseFiresCsv(text) {
   const lines = text.split('\n');
   const head = lines[0].split(',');
   const ix = (n) => head.indexOf(n);
@@ -135,9 +156,24 @@ function parseFiresCsv(text) {
 // ---------------------------------------------------------------- satellites
 // CelesTrak asks clients not to re-download a group more than once per ~2h.
 const SAT_GROUPS = new Set(['stations', 'visual', 'active', 'starlink', 'gps-ops', 'weather', 'geo', 'science', 'last-30-days']);
+const CELESTRAK_MIN_AGE = 2 * 3600_000;
 async function loadSats(group) {
-  const url = `https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=tle`;
-  const text = await (await get(url)).text();
+  // CelesTrak updates every ~2 h and blocks IPs that re-download a group more often. The relay
+  // restarts on every save in dev (node --watch), so keep the last copy on disk as well.
+  const file = path.join(CACHE_DIR, `celestrak_${group}.tle`);
+  let text = null;
+  try {
+    const st = await fs.stat(file);
+    if (Date.now() - st.mtimeMs < CELESTRAK_MIN_AGE) text = await fs.readFile(file, 'utf8');
+  } catch { /* no cached copy */ }
+  if (text == null) {
+    const url = `https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=tle`;
+    text = await (await get(url)).text();
+    // A real TLE file has "1 NNNNN" lines (CRLF line endings); errors come back as a plain sentence.
+    if (!/\n1 \d/.test(text)) throw new Error(`CelesTrak: ${text.slice(0, 120)}`);
+    await fs.mkdir(CACHE_DIR, { recursive: true });
+    await fs.writeFile(file, text);
+  }
   const l = text.split(/\r?\n/).filter(Boolean);
   const sats = [];
   for (let i = 0; i + 2 < l.length + 1; i += 3) {
@@ -199,7 +235,7 @@ function startAis() {
 setInterval(() => {
   const cutoff = Date.now() - 2 * 3600_000;
   for (const [k, v] of ships) if (v[6] < cutoff) ships.delete(k);
-}, 60_000);
+}, 60_000).unref();
 
 
 // ---------------------------------------------------------------- wind (GFS)
@@ -377,9 +413,8 @@ async function proxyTile(src, z, x, y) {
 
 // ---------------------------------------------------------------- planetary textures (USGS Astrogeology)
 // One whole-body equirectangular image per map layer, for the Atlas view. Cached on disk.
-const CACHE_DIR = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), '..', '.cache');
 async function planetTexture(map, layer) {
-  if (!/^[\w/]+$/.test(map) || !/^\w+$/.test(layer)) throw new Error('bad map/layer');
+  if (!/^\w+\/\w+$/.test(map) || !/^\w+$/.test(layer)) throw new BadRequest('bad map/layer');
   const file = path.join(CACHE_DIR, `${map.replace(/\//g, '_')}__${layer}.jpg`);
   try { return await fs.readFile(file); } catch { /* not cached */ }
   const url = `https://planetarymaps.usgs.gov/cgi-bin/mapserv?map=/maps/${map}.map&SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
@@ -403,12 +438,12 @@ function send(res, status, body, maxAge = 0) {
   res.end(data);
 }
 
-const routes = {
+export const routes = {
   '/api/aircraft': async () => [await cached('aircraft', AIRCRAFT_TTL, loadAircraft), 15],
   '/api/fires': async (q) => {
     const date = q.get('date');
     if (date) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('bad date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequest('bad date');
       return [await cached(`fires:day:${date}`, 60 * 60_000, () => loadFiresForDate(date)), 3600];
     }
     const src = FIRE_FEEDS[q.get('source')] ? q.get('source') : 'viirs';
@@ -427,14 +462,14 @@ const routes = {
   '/api/wind': async (q) => {
     const level = WIND_LEVELS[q.get('level')] ? q.get('level') : 'surface';
     const t = q.get('time') ? Date.parse(q.get('time')) : Date.now();
-    if (!Number.isFinite(t)) throw new Error('bad time');
+    if (!Number.isFinite(t)) throw new BadRequest('bad time');
     // Round so nearby requests share a cache entry.
     const target = Math.round(t / (3 * H)) * 3 * H;
     return [await cached(`wind:${level}:${target}`, 30 * 60_000, () => loadWind(level, target)), 1800];
   },
   '/api/gfs-t2m': async (q) => {
     const t = q.get('time') ? Date.parse(q.get('time')) : Date.now();
-    if (!Number.isFinite(t)) throw new Error('bad time');
+    if (!Number.isFinite(t)) throw new BadRequest('bad time');
     const target = Math.round(t / (3 * H)) * 3 * H;
     return [await cached(`t2m:${target}`, 30 * 60_000, () => loadWind('t2m', target)), 1800];
   },
@@ -442,7 +477,7 @@ const routes = {
   '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes), 3600],
   '/api/seaice': async (q) => {
     const d = q.get('date') ? Date.parse(q.get('date')) : null;
-    if (d !== null && !Number.isFinite(d)) throw new Error('bad date');
+    if (d !== null && !Number.isFinite(d)) throw new BadRequest('bad date');
     return [await cached(`seaice:sum:${d}`, 6 * H, () => seaIceSummary(d)), 3600];
   },
   '/api/status': async () => [{
@@ -452,7 +487,10 @@ const routes = {
   }, 0],
 };
 
-http.createServer(async (req, res) => {
+export function createRelay() {
+  return http.createServer(handle);
+}
+async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
   // Binary responses: proxied tiles and planetary textures.
   const tm = url.pathname.match(/^\/api\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.png$/);
@@ -469,8 +507,8 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800', 'Access-Control-Allow-Origin': '*' });
       return res.end(buf);
     } catch (err) {
-      console.error(url.pathname, err.message);
-      return send(res, 502, { error: err.message });
+      if (!(err instanceof BadRequest)) console.error(url.pathname, err.message);
+      return send(res, err instanceof BadRequest ? 400 : 502, { error: err.message });
     }
   }
   const route = routes[url.pathname];
@@ -479,12 +517,17 @@ http.createServer(async (req, res) => {
     const [body, maxAge] = await route(url.searchParams);
     send(res, 200, body, maxAge);
   } catch (err) {
-    console.error(url.pathname, err.message);
-    send(res, 502, { error: err.message });
+    if (!(err instanceof BadRequest)) console.error(url.pathname, err.message);
+    send(res, err instanceof BadRequest ? 400 : 502, { error: err.message });
   }
-}).listen(PORT, () => {
-  console.log(`world-status relay on http://localhost:${PORT}`);
-  console.log(`  OpenSky: ${process.env.OPENSKY_CLIENT_ID ? 'authenticated' : 'anonymous (refresh every 2 min)'}`);
-  console.log(`  AIS:     ${process.env.AISSTREAM_KEY ? 'enabled' : 'disabled (set AISSTREAM_KEY)'}`);
-  startAis();
-});
+}
+
+// Start only when run directly (tests import this module).
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  createRelay().listen(PORT, () => {
+    console.log(`world-status relay on http://localhost:${PORT}`);
+    console.log(`  OpenSky: ${process.env.OPENSKY_CLIENT_ID ? 'authenticated (refresh every 90 s)' : 'anonymous (refresh every 15 min to stay inside 100 calls/day)'}`);
+    console.log(`  AIS:     ${process.env.AISSTREAM_KEY ? 'enabled' : 'disabled (set AISSTREAM_KEY)'}`);
+    startAis();
+  });
+}

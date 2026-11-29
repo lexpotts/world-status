@@ -39,7 +39,7 @@ function bucketOf(speed: number) {
   return b;
 }
 
-class Field {
+export class Field {
   private u: Float32Array;
   private v: Float32Array;
   constructor(public g: WindGrid) {

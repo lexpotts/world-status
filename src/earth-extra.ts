@@ -8,7 +8,7 @@ const DAY = 86400_000;
 const rgb = (c: RGBA) => `rgb(${c[0]},${c[1]},${c[2]})`;
 const iso = (t: number) => new Date(t).toISOString();
 /** Last item with t <= target (rows sorted by t at index 0). */
-function at<T extends [number, ...unknown[]]>(rows: T[], target: number, maxGapMs = Infinity): T | null {
+export function at<T extends [number, ...unknown[]]>(rows: T[], target: number, maxGapMs = Infinity): T | null {
   let best: T | null = null;
   for (const r of rows) { if (r[0] <= target) best = r; else break; }
   return best && target - best[0] <= maxGapMs ? best : null;
@@ -60,7 +60,7 @@ const aurora: DeckDef<{ observed: string; forecast: string; cells: AuroraCell[] 
 
 // ============================================================== space weather card
 interface SpaceWx { kp: [number, number][]; scales: { R: number; S: number; G: number } | null; wind: [number, number, number][]; mag: [number, number, number][]; xray: [number, number][] }
-const flareClass = (f: number) => {
+export const flareClass = (f: number) => {
   const [c, base] = f >= 1e-4 ? ['X', 1e-4] : f >= 1e-5 ? ['M', 1e-5] : f >= 1e-6 ? ['C', 1e-6] : f >= 1e-7 ? ['B', 1e-7] : ['A', 1e-8];
   return `${c}${(f / (base as number)).toFixed(1)}`;
 };
@@ -93,11 +93,11 @@ const spaceWeather: DeckDef<SpaceWx> = {
 };
 
 // ============================================================== volcanoes
-type Volcano = [number, string, number, number, string, number | null, string];
-type Eruption = [number, number, number | null, number | null];
-interface VolcanoData { volcanoes: Volcano[]; eruptions: Eruption[]; byNum: Map<number, Eruption[]> }
+export type Volcano = [number, string, number, number, string, number | null, string];
+export type Eruption = [number, number, number | null, number | null];
+export interface VolcanoData { volcanoes: Volcano[]; eruptions: Eruption[]; byNum: Map<number, Eruption[]> }
 type VStatus = 'erupting' | 'recent' | 'holocene';
-function volcanoStatus(d: VolcanoData, v: Volcano, T: number): { s: VStatus; e?: Eruption } {
+export function volcanoStatus(d: VolcanoData, v: Volcano, T: number): { s: VStatus; e?: Eruption } {
   const es = d.byNum.get(v[0]) ?? [];
   let recent: Eruption | undefined;
   for (const e of es) {
