@@ -1,39 +1,61 @@
 // Vessel identity: what each ship says about itself in AIS static messages (name, type, size,
 // call sign, IMO, destination), kept separately from positions because it arrives on different
-// messages and far less often (class A every 6 min). Saved in the store so restarts keep it.
+// messages and far less often (class A every 6 min).
+//
+// Everything is written through to the identity tables (server/identities.mjs): changed vessels
+// every 30 s and on shutdown, plus a history row whenever a name, call sign, IMO or type changes.
 import { aisTypeLabel, flagFromMmsi, mmsiKind } from '../shared/ais.mjs';
+import { TRACKED } from './identities.mjs';
 
 export { aisTypeLabel, flagFromMmsi, mmsiKind };
 
-const clean = (v) => (typeof v === 'string' ? v.replace(/@+$/, '').trim() : v) || null;
+const clean = (v) => (typeof v === 'string' ? v.replace(/@+$/, '').replace(/\s+/g, ' ').trim() : v) || null;
 const dims = (d) => (d && (d.A || d.B) ? { length: d.A + d.B, beam: d.C + d.D } : {});
+/** Only persist "last seen" when it moved this much, so position spam doesn't mean constant writes. */
+const LAST_SEEN_STEP = 10 * 60_000;
 
 export class VesselRegistry {
-  constructor({ load, save, now = () => Date.now() } = {}) {
+  /** @param {{ ids?: import('./identities.mjs').IdentityStore, now?: () => number }} opts */
+  constructor({ ids = null, now = () => Date.now() } = {}) {
+    this.ids = ids;
     this.now = now;
-    this.save = save;
-    /** mmsi -> { name, type, callsign, imo, length, beam, destination, draught, updated } */
-    this.byMmsi = new Map(Object.entries(load?.() ?? {}).map(([k, v]) => [Number(k), v]));
-    this.dirty = false;
+    /** mmsi -> { name, type, callsign, imo, length, beam, destination, draught, firstSeen, lastSeen, updated } */
+    this.byMmsi = ids ? ids.loadVessels() : new Map();
+    this.dirty = new Set();
+    this.changes = [];
+    this.persistedSeen = new Map([...this.byMmsi].map(([k, v]) => [k, v.lastSeen ?? 0]));
   }
 
   get(mmsi) { return this.byMmsi.get(Number(mmsi)) ?? null; }
   get size() { return this.byMmsi.size; }
 
-  /** Merge fields from one AIS message. Zero / blank values mean "not available" and never overwrite. */
-  merge(mmsi, fields) {
-    const cur = this.byMmsi.get(mmsi) ?? {};
-    let changed = false;
+  /**
+   * Merge fields from one AIS message. Zero / blank values mean "not available" and never overwrite.
+   * With `fillOnly`, only empty fields are filled (used for aisstream's metadata name, which is a
+   * best guess and would otherwise create spurious "rename" history).
+   */
+  merge(mmsi, fields, { fillOnly = false } = {}) {
+    const t = this.now();
+    let cur = this.byMmsi.get(mmsi);
+    if (!cur) { cur = { firstSeen: t, lastSeen: t, updated: t }; this.byMmsi.set(mmsi, cur); this.dirty.add(mmsi); }
     for (const [k, v] of Object.entries(fields)) {
       if (v == null || v === '' || v === 0) continue;
-      if (cur[k] !== v) { cur[k] = v; changed = true; }
+      if (cur[k] === v || (fillOnly && cur[k] != null)) continue;
+      if (TRACKED.includes(k) && cur[k] != null) this.changes.push({ mmsi, t, field: k, old: cur[k], new: v });
+      cur[k] = v;
+      cur.updated = t;
+      this.dirty.add(mmsi);
     }
-    if (changed || !this.byMmsi.has(mmsi)) {
-      cur.updated = this.now();
-      this.byMmsi.set(mmsi, cur);
-      this.dirty = true;
-    }
+    this.seen(mmsi, t);
     return cur;
+  }
+
+  /** Note that we heard from this vessel (persisted at most every 10 minutes per vessel). */
+  seen(mmsi, t = this.now()) {
+    const cur = this.byMmsi.get(mmsi);
+    if (!cur) return;
+    cur.lastSeen = Math.max(cur.lastSeen ?? 0, t);
+    if (t - (this.persistedSeen.get(mmsi) ?? 0) >= LAST_SEEN_STEP) this.dirty.add(mmsi);
   }
 
   /** Feed any aisstream message; returns true if it carried identity data. */
@@ -57,19 +79,21 @@ export class VesselRegistry {
         this.merge(mmsi, { name: clean(msg.Name), type: msg.Type, ...dims(msg.Dimension) });
         return true;
       default:
-        // Every message's metadata carries aisstream's best-known name.
-        if (m.MetaData.ShipName) this.merge(mmsi, { name: clean(m.MetaData.ShipName) });
+        // Position reports: aisstream's best-known name fills a gap, and the vessel was seen.
+        this.merge(mmsi, { name: clean(m.MetaData.ShipName) }, { fillOnly: true });
         return false;
     }
   }
 
-  /** Drop vessels not heard from in `days`, then persist if anything changed. */
-  flush(days = 180) {
-    const cutoff = this.now() - days * 86400_000;
-    for (const [k, v] of this.byMmsi) if (v.updated < cutoff) { this.byMmsi.delete(k); this.dirty = true; }
-    if (!this.dirty || !this.save) return false;
-    this.save(Object.fromEntries(this.byMmsi));
-    this.dirty = false;
-    return true;
+  /** Write changed vessels and identity history to the database. Returns how many rows were written. */
+  flush() {
+    if (!this.ids || (!this.dirty.size && !this.changes.length)) return 0;
+    const rows = [...this.dirty].map((k) => [k, this.byMmsi.get(k)]).filter(([, v]) => v);
+    const changes = this.changes;
+    this.ids.saveVessels(rows, changes);
+    for (const [k, v] of rows) this.persistedSeen.set(k, v.lastSeen ?? 0);
+    this.dirty.clear();
+    this.changes = [];
+    return rows.length + changes.length;
   }
 }

@@ -12,6 +12,7 @@ interface Admin {
   server: { startedAt: number; uptimeS: number; node: string; pid: number; host: string; port: number; platform: string; memory: { rss: number; heapUsed: number }; recorder: boolean; aircraftRefreshS: number };
   keys: { env: string[]; service: string; unlocks: string; get: string; limit: string; configured: boolean }[];
   services: Service[];
+  identities: { vessels: number; vesselChanges: number; aircraft: number; aircraftCallsigns: number };
   ais: { enabled: boolean; connected: boolean; connecting: boolean; messages: number; vessels: number; error: string | null; attempts: number; lastMessageAt: number | null; nextRetryAt: number | null };
   storage: {
     db: { file: string; fileBytes: number | null; archiveBytes: number; maxBytes: number; tiers: Record<string, number>;
@@ -122,6 +123,13 @@ function render(a: Admin) {
         <td class="small">${s.lastError ? `<span class="errtxt">${esc(s.lastError.message)}</span><div class="dim">${ago(s.lastError.t)}</div>` : '<span class="dim">none</span>'}</td></tr>`;
     }).join('') + '</tbody>';
 
+  const id = a.identities;
+  $('#identities').innerHTML = `<thead><tr><th>Table</th><th class="num">Rows</th><th>What it holds</th></tr></thead><tbody>` + ([
+    ['vessels', id.vessels, 'Every ship heard: latest name, type, call sign, IMO, size, destination, first/last seen'],
+    ['vessel_changes', id.vesselChanges, 'Renames, new call signs, IMO or type changes'],
+    ['aircraft', id.aircraft, 'Every aircraft (ICAO address): latest callsign, country of registration, first/last seen'],
+    ['aircraft_callsigns', id.aircraftCallsigns, 'Every callsign each aircraft has used'],
+  ] as const).map(([t, c, d]) => `<tr><td><code>${t}</code></td><td class="num">${n(c)}</td><td class="dim small">${d}</td></tr>`).join('') + '</tbody>';
   $('#tierbar').innerHTML = tierBar(db.tiers, db.maxBytes, db.archiveBytes);
   const snaps = [...db.snapshots].sort((x, y) => TIER_ORDER.indexOf(x.tier as any) - TIER_ORDER.indexOf(y.tier as any) || y.bytes - x.bytes);
   $('#archive').innerHTML = `<thead><tr><th>Source</th><th>Tier</th><th class="num">Snapshots</th><th class="num">Size</th><th class="num">Avg</th><th>Oldest</th><th>Newest</th><th>Kept</th></tr></thead><tbody>` +

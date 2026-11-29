@@ -63,6 +63,7 @@ export class Store {
     const q = (sql) => this.db.prepare(sql);
     this.q = {
       kvGet: q('SELECT at, enc, value FROM kv WHERE key = ?'),
+      kvDel: q('DELETE FROM kv WHERE key = ?'),
       kvSet: q('INSERT INTO kv (key, at, enc, value) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at, enc = excluded.enc, value = excluded.value'),
       snapPut: q('INSERT OR REPLACE INTO snapshots (source, t, enc, value, bytes) VALUES (?, ?, ?, ?, ?)'),
       snapHas: q('SELECT 1 FROM snapshots WHERE source = ? AND t = ?'),
@@ -86,6 +87,7 @@ export class Store {
     const r = this.q.kvGet.get(key);
     return r ? { at: r.at, value: unpack(r.value, r.enc) } : null;
   }
+  kvDelete(key) { this.q.kvDel.run(key); }
   kvSet(key, value, at = Date.now()) {
     const { blob, enc } = pack(value);
     this.q.kvSet.run(key, at, enc, blob);

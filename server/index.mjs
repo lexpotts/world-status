@@ -6,6 +6,7 @@ import { decodeGrib2 } from './grib2.mjs';
 import { Store } from './store.mjs';
 import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
 import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from './vessels.mjs';
+import { IdentityStore } from './identities.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -35,13 +36,27 @@ export function store() {
 export function closeStore() {
   usageInstance?.flush(); usageInstance = null;
   vesselsInstance?.flush(); vesselsInstance = null;
+  identitiesInstance = null;
   storeInstance?.close(); storeInstance = null;
 }
-/** Ship identities from AIS static messages (persisted: a few MB, survives restarts). */
+/** Identity tables (vessels, aircraft, their history) in the same SQLite file. */
+let identitiesInstance = null;
+export function identities() {
+  identitiesInstance ??= new IdentityStore(store().db);
+  return identitiesInstance;
+}
+/** Ship identities from AIS static messages, written through to the identity tables. */
 let vesselsInstance = null;
 export function vessels() {
   if (!vesselsInstance) {
-    vesselsInstance = new VesselRegistry({ load: () => store().kvGet('ais:vessels')?.value, save: (v) => store().kvSet('ais:vessels', v) });
+    // One-time import of the old format (a single compressed blob saved every 5 min).
+    const legacy = store().kvGet('ais:vessels');
+    if (legacy) {
+      const rows = Object.entries(legacy.value).map(([k, v]) => [Number(k), { ...v, firstSeen: v.updated, lastSeen: v.updated }]);
+      identities().saveVessels(rows, []);
+      store().kvDelete('ais:vessels');
+    }
+    vesselsInstance = new VesselRegistry({ ids: identities() });
   }
   return vesselsInstance;
 }
@@ -161,6 +176,7 @@ async function loadAircraft() {
   }
   const snap = { time: j.time, count: rows.length, rows };
   archiveAircraft(snap);
+  identities().recordAircraft(rows, j.time * 1000); // every aircraft + callsign we've ever seen
   return snap;
 }
 /** Keep one aircraft snapshot per hour (~250 KB compressed), with positions rounded to ~100 m. */
@@ -322,7 +338,8 @@ let aisRetryMs = AIS_TIMING.retryMinMs;
 let vesselSaver = null;
 export function startAis() {
   if (!process.env.AISSTREAM_KEY) return;
-  vesselSaver ??= setInterval(() => vessels().flush(), 5 * 60_000);
+  // Identity data is transient on the wire: write changes every 30 s (and on shutdown).
+  vesselSaver ??= setInterval(() => vessels().flush(), 30_000);
   vesselSaver.unref?.();
   let lastMsg = 0, closed = false;
   aisState.connecting = true;
@@ -746,6 +763,8 @@ async function vesselDetails(mmsi) {
   return {
     mmsi, kind: mmsiKind(mmsi), flag: flagFromMmsi(mmsi),
     ais: own ? { ...own, typeLabel: aisTypeLabel(own.type) } : null,
+    // Renames, new call signs, IMO or type changes we've recorded for this MMSI (newest first).
+    changes: identities().vesselChanges(mmsi),
     gfw, gfwEnabled: !!process.env.GFW_TOKEN,
   };
 }
@@ -816,6 +835,7 @@ async function adminStatus() {
     keys: KEY_INFO.map((k) => ({ ...k, configured: k.env.every((e) => !!process.env[e]) })),
     services: usage().snapshot(),
     ais: { ...aisState, vessels: ships.size, identities: vessels().size },
+    identities: identities().counts(),
     storage: {
       db: { ...db, tiers },
       disk: await diskCache(),
@@ -876,7 +896,12 @@ export const routes = {
   },
   '/api/store': async () => [store().stats(), 0],
   '/api/gfw': async (q) => [await gfwInfo(q.get('date')), 3600],
-  '/api/vessel': async (q) => [await vesselDetails(q.get('mmsi')), 600],
+  '/api/vessel': async (q) => [await vesselDetails(q.get('mmsi')), 0],
+  '/api/aircraft-id': async (q) => {
+    const icao = (q.get('icao24') ?? '').toLowerCase();
+    if (!/^[0-9a-f]{6}$/.test(icao)) throw new BadRequest('icao24 must be 6 hex digits');
+    return [identities().aircraft(icao) ?? { icao24: icao, unknown: true }, 0];
+  },
   '/api/admin': async () => [await adminStatus(), 0],
   '/api/fires': async (q) => {
     const date = q.get('date');
@@ -1048,6 +1073,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`  OpenSky: ${process.env.OPENSKY_CLIENT_ID ? 'authenticated (refresh every 90 s)' : 'anonymous (refresh every 15 min to stay inside 100 calls/day)'}`);
     console.log(`  AIS:     ${process.env.AISSTREAM_KEY ? 'enabled' : 'disabled (set AISSTREAM_KEY)'}`);
     startAis();
+    // Flush identity data and usage counters before the process goes away (Ctrl+C, restarts).
+    for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      process.once(sig, () => { try { vessels().flush(); usage().flush(); } catch (e) { console.error('flush on exit:', e.message); } process.exit(0); });
+    }
     if (process.env.WS_RECORD !== '0') {
       startRecorder();
       console.log(`  Archive: ${store().file} (WS_RECORD=0 to disable)`);

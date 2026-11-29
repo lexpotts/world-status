@@ -1,6 +1,8 @@
 // Ship identity from AIS static messages, flag from MMSI, and type labels.
 import { describe, expect, test } from 'vitest';
 import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from '../../server/vessels.mjs';
+import { IdentityStore } from '../../server/identities.mjs';
+import { Store } from '../../server/store.mjs';
 
 const msg = (type, mmsi, body, name = '') => ({ MessageType: type, MetaData: { MMSI: mmsi, ShipName: name }, Message: { [type]: body } });
 
@@ -32,17 +34,74 @@ describe('VesselRegistry', () => {
     expect(r.get(1)).toMatchObject({ type: 70, name: 'CARGO ONE' });
   });
 
-  test('identities persist through save/load and stale ones are dropped', () => {
-    let saved;
-    let t = 1_000 * 86400_000;
-    const a = new VesselRegistry({ now: () => t, save: (v) => { saved = JSON.parse(JSON.stringify(v)); } });
-    a.merge(111, { type: 80 });
-    t += 200 * 86400_000;
-    a.merge(222, { type: 70 });
-    a.flush(180);
-    const b = new VesselRegistry({ load: () => saved });
-    expect(b.get(222)).toMatchObject({ type: 70 });
-    expect(b.get(111)).toBeNull();
+  test('identities are written to the database and come back after a restart', () => {
+    const st = new Store(':memory:');
+    const a = new VesselRegistry({ ids: new IdentityStore(st.db) });
+    a.merge(222, { type: 70, name: 'CARGO TWO' });
+    expect(a.flush()).toBeGreaterThan(0);
+    const b = new VesselRegistry({ ids: new IdentityStore(st.db) }); // "restart"
+    expect(b.get(222)).toMatchObject({ type: 70, name: 'CARGO TWO' });
+    expect(b.get(222).firstSeen).toBeTypeOf('number');
+    st.close();
+  });
+});
+
+describe('identity history', () => {
+  test('renames, new call signs and type changes are recorded; destinations are not', () => {
+    const st = new Store(':memory:');
+    let t = 1000;
+    const ids = new IdentityStore(st.db);
+    const r = new VesselRegistry({ ids, now: () => t });
+    r.ingest(msg('ShipStaticData', 613000001, { Name: 'OLD NAME', Type: 80, CallSign: 'AB1', ImoNumber: 9000001, Destination: 'FUJAIRAH' }));
+    t = 2000;
+    r.ingest(msg('ShipStaticData', 613000001, { Name: 'NEW NAME', Type: 80, CallSign: 'XY9', ImoNumber: 9000001, Destination: 'SINGAPORE' }));
+    r.flush();
+    const changes = ids.vesselChanges(613000001);
+    expect(changes.map((c) => [c.field, c.old, c.new])).toEqual(expect.arrayContaining([['name', 'OLD NAME', 'NEW NAME'], ['callsign', 'AB1', 'XY9']]));
+    expect(changes.some((c) => c.field === 'destination')).toBe(false);
+    expect(r.get(613000001).destination).toBe('SINGAPORE'); // latest kept
+    st.close();
+  });
+
+  test('aisstream’s metadata name only fills gaps and never creates fake renames', () => {
+    const st = new Store(':memory:');
+    const ids = new IdentityStore(st.db);
+    const r = new VesselRegistry({ ids });
+    r.ingest(msg('ShipStaticData', 613000002, { Name: 'REAL NAME', Type: 70 }));
+    r.ingest(msg('PositionReport', 613000002, { Sog: 1 }, 'REAL NAM')); // truncated metadata name
+    r.flush();
+    expect(r.get(613000002).name).toBe('REAL NAME');
+    expect(ids.vesselChanges(613000002)).toEqual([]);
+    st.close();
+  });
+
+  test('position spam only refreshes "last seen" in the database every 10 minutes', () => {
+    const st = new Store(':memory:');
+    let t = 0;
+    const r = new VesselRegistry({ ids: new IdentityStore(st.db), now: () => t });
+    r.merge(5, { type: 70 });
+    r.flush();
+    t = 60_000; r.seen(5, t);
+    expect(r.flush()).toBe(0); // 1 min later: nothing to write
+    t = 11 * 60_000; r.seen(5, t);
+    expect(r.flush()).toBe(1);
+    st.close();
+  });
+});
+
+describe('aircraft identities', () => {
+  test('every aircraft and every callsign it used are kept, with first/last seen', () => {
+    const st = new Store(':memory:');
+    const ids = new IdentityStore(st.db);
+    ids.recordAircraft([['abc123', 'UAL1  ', 'United States'], ['def456', '', 'Germany']], 1000);
+    ids.recordAircraft([['abc123', 'UAL1', 'United States']], 2000);
+    ids.recordAircraft([['abc123', 'UAL99', 'United States']], 3000);
+    const a = ids.aircraft('ABC123');
+    expect(a).toMatchObject({ icao24: 'abc123', callsign: 'UAL99', country: 'United States', firstSeen: 1000, lastSeen: 3000 });
+    expect(a.callsigns).toEqual([{ callsign: 'UAL99', firstSeen: 3000, lastSeen: 3000 }, { callsign: 'UAL1', firstSeen: 1000, lastSeen: 2000 }]);
+    expect(ids.aircraft('def456')).toMatchObject({ callsign: null, country: 'Germany', callsigns: [] });
+    expect(ids.counts()).toMatchObject({ aircraft: 2, aircraftCallsigns: 2 });
+    st.close();
   });
 });
 

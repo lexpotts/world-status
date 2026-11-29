@@ -35,7 +35,7 @@ describe('/api/admin', () => {
     for (const v of Object.values(SECRETS)) expect(text).not.toContain(v);
     const j = JSON.parse(text);
     expect(j.keys.every((k) => k.configured)).toBe(true);
-    expect(Object.keys(j)).toEqual(['server', 'keys', 'services', 'ais', 'storage', 'jobs']);
+    expect(Object.keys(j)).toEqual(['server', 'keys', 'services', 'ais', 'identities', 'storage', 'jobs']);
   });
 
   test('lists every recorder job and the archive tiers', async () => {

@@ -42,7 +42,7 @@ const api = async (p) => (await realFetch(base + p)).json();
 const iso = (t) => new Date(t).toISOString();
 
 describe('aircraft', () => {
-  const states = (t, n) => ({ time: t / 1000, states: Array.from({ length: n }, (_, i) => [`a${i}`, `CALL${i} `, 'X', 0, 0, 10.123456, 50.987654, 10000, false, 230.04, 91.6, 0, null, 10050, '1200', false, 0]) });
+  const states = (t, n) => ({ time: t / 1000, states: Array.from({ length: n }, (_, i) => [`a0000${i}`, `CALL${i} `, 'Testland', 0, 0, 10.123456, 50.987654, 10000, false, 230.04, 91.6, 0, null, 10050, '1200', false, 0]) });
 
   test('a live fetch is archived once per hour, positions rounded', async () => {
     const t0 = Date.now() - 3 * 3600_000;
@@ -55,6 +55,14 @@ describe('aircraft', () => {
     const past = await api(`/api/aircraft?time=${iso(t0 + 5 * 60_000)}`);
     expect(past.recorded).toBe(true);
     expect(past.rows[0].slice(3, 5)).toEqual([10.123, 50.988]);
+  });
+
+  test('every fetched aircraft is added to the identity tables (callsign, country, first/last seen)', async () => {
+    const known = await api('/api/aircraft-id?icao24=A00001'); // case-insensitive
+    expect(known).toMatchObject({ icao24: 'a00001', callsign: 'CALL1', country: 'Testland' });
+    expect(known.callsigns.map((c) => c.callsign)).toEqual(['CALL1']);
+    expect(await api('/api/aircraft-id?icao24=ffffff')).toMatchObject({ unknown: true });
+    expect((await realFetch(`${base}/api/aircraft-id?icao24=zz`)).status).toBe(400);
   });
 
   test('a time with nothing recorded is a "not recorded" note, and costs no OpenSky call', async () => {
@@ -147,6 +155,24 @@ describe('satellites', () => {
   test('large groups are not archived and say so for old dates', async () => {
     const r = await api(`/api/satellites?group=starlink&time=${iso(Date.now() - 60 * 86400_000)}`);
     expect(r.short).toBe('not recorded');
+  });
+});
+
+describe('identity tables', () => {
+  test('the old 5-minute blob of ship identities is imported once, then removed', async () => {
+    mod.closeStore(); // fresh start against the same database file
+    mod.store().kvSet('ais:vessels', { 636019999: { name: 'LEGACY SHIP', type: 80, updated: 1234 } });
+    expect(mod.vessels().get(636019999)).toMatchObject({ name: 'LEGACY SHIP', type: 80 });
+    expect(mod.store().kvGet('ais:vessels')).toBeNull();
+    expect(mod.identities().counts().vessels).toBeGreaterThanOrEqual(1);
+  });
+
+  test('vessel details include recorded identity changes', async () => {
+    const v = mod.vessels();
+    v.merge(636019999, { name: 'RENAMED SHIP' });
+    v.flush();
+    const d = await api('/api/vessel?mmsi=636019999');
+    expect(d.changes[0]).toMatchObject({ field: 'name', old: 'LEGACY SHIP', new: 'RENAMED SHIP' });
   });
 });
 

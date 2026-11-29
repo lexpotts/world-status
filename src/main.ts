@@ -635,6 +635,24 @@ function renderClock() {
   }
   if (!state.time) renderTimeLabel();
 }
+/** Fill the aircraft card from the relay's identity tables: first seen and every callsign used. */
+async function loadAircraftDetails(icao24: string) {
+  try {
+    const d = await json<any>(`/api/aircraft-id?icao24=${icao24}`);
+    const el = document.getElementById('aircraft-details');
+    if (!el || state.selection?.id !== icao24) return;
+    if (d.unknown) { el.textContent = 'Not in our records yet.'; return; }
+    const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+    el.className = 'vessel-details';
+    el.innerHTML = `<div><span class="dim">ICAO address</span> ${esc(d.icao24)}</div>` +
+      (d.country ? `<div><span class="dim">Registered</span> ${esc(d.country)}</div>` : '') +
+      `<div><span class="dim">First seen here</span> ${day(d.firstSeen)}</div>` +
+      (d.callsigns?.length ? `<div><span class="dim">Callsigns</span> ${d.callsigns.slice(0, 6).map((c: any) => `${esc(c.callsign)} <span class="dim">(${day(c.lastSeen)})</span>`).join(', ')}${d.callsigns.length > 6 ? ` +${d.callsigns.length - 6} more` : ''}</div>` : '');
+  } catch (err: any) {
+    const el = document.getElementById('aircraft-details');
+    if (el) el.textContent = `History unavailable (${err.message})`;
+  }
+}
 /** Fill the ship card with identity details from the relay (its AIS static data + Global Fishing Watch). */
 async function loadVesselDetails(mmsi: string) {
   try {
@@ -650,9 +668,12 @@ async function loadVesselDetails(mmsi: string) {
       ['Draught', a.draught ? `${a.draught} m` : null], ['Destination', a.destination],
       ['Owner', g?.owner], ['Built', g?.registry?.builtYear],
       ['Seen by GFW', g?.firstSeen ? `${g.firstSeen.slice(0, 10)} → ${g.lastSeen?.slice(0, 10) ?? 'now'}` : null],
+      ['First seen here', a.firstSeen ? new Date(a.firstSeen).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : null],
     ];
     el.className = 'vessel-details';
     el.innerHTML = rows.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<div><span class="dim">${k}</span> ${esc(String(v))}</div>`).join('') +
+      (d.changes?.length ? `<div class="small" style="margin-top:4px"><span class="dim">Identity changes</span>${d.changes.slice(0, 5).map((c: any) =>
+        `<div>${new Date(c.t).toISOString().slice(0, 10)} · ${esc(c.field)}: ${esc(c.old ?? '—')} → ${esc(c.new ?? '—')}</div>`).join('')}</div>` : '') +
       (!d.gfwEnabled ? '<div class="dim small">Add GFW_TOKEN for registry and history details.</div>' : d.gfw && !d.gfw.found ? '<div class="dim small">Not in Global Fishing Watch’s registry.</div>' : '');
   } catch (err: any) {
     const el = document.getElementById('vessel-details');
@@ -669,7 +690,8 @@ function renderSelection() {
   if (sel.layer === 'aircraft') {
     const p = data?.rows.find((r: any) => r[0] === sel.id);
     if (p) {
-      html = tooltip('aircraft', p, data)!;
+      html = tooltip('aircraft', p, data)! + '<div id="aircraft-details" class="dim small">Looking up history…</div>';
+      loadAircraftDetails(p[0]);
       links = [['ADS-B Exchange', `https://globe.adsbexchange.com/?icao=${p[0]}`]];
       if (p[1]) links.push(['FlightAware', `https://www.flightaware.com/live/flight/${encodeURIComponent(p[1])}`]);
     }

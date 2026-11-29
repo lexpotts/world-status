@@ -7,7 +7,8 @@ Services, keys and rate limits are in [SERVICES.md](SERVICES.md).
 
 ```
 server/index.mjs     Relay (Node, no deps): proxies + caches upstreams, AIS socket, GFS decoding
-server/vessels.mjs   AIS vessel identity table (name, type, size, IMO, destination), persisted
+server/vessels.mjs   AIS vessel identity parsing (types 5, 19, 24) with write-through to the identity tables
+server/identities.mjs  Identity tables: vessels, vessel_changes, aircraft, aircraft_callsigns (kept forever)
 shared/ais.mjs       MMSI → flag (ITU MID table in shared/mid.json), station kind, AIS type labels (used by relay and app)
 server/usage.mjs     Per-service upstream request counting vs provider limits (management page)
 server/store.mjs     SQLite archive + persistent cache (tiers, retention, size cap)
@@ -38,6 +39,14 @@ tests/               vitest: server/ (relay + decoder), src/ (logic), live/ (rea
 | `kv` | small cached responses that should survive restarts (volcano catalog, sea ice series) | `cached(key, ttl, loader, { persist: true })` reads it on a memory miss and falls back to it if the upstream is down |
 | `snapshots` | time-indexed archives | JSON compressed with brotli; GRIB stored as-is (already packed) |
 | `series` | one numeric row per timestamp (Kp, solar wind, IMF, X-ray flux) | primary key `(source, t)`, so re-inserting overlapping downloads never duplicates |
+
+**Identity tables** (`server/identities.mjs`, same file, never trimmed — a few MB per year): `vessels`
+(latest name, type, call sign, IMO, size, destination, first/last seen per MMSI), `vessel_changes`
+(renames, new call signs, IMO or type changes), `aircraft` (ICAO address, latest callsign, country,
+first/last seen) and `aircraft_callsigns` (every callsign each aircraft used). Ship identities are
+written every 30 s and on SIGINT/SIGTERM; "last seen" is persisted at most every 10 min per vessel.
+Every OpenSky snapshot updates the aircraft tables. aisstream's per-message metadata name only fills
+gaps, so truncated names don't create fake renames.
 
 Tiers (`RETENTION` in `store.mjs`) — prioritise small, irreplaceable data over bulk:
 
