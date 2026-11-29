@@ -14,9 +14,15 @@ export const SERVICES = {
   opensky: {
     label: 'OpenSky Network', match: /opensky-network\.org\/api\//,
     cost: (url) => (/\/states\/all/.test(url) ? 4 : 1), unit: 'credits',
+    remainingHeader: 'x-rate-limit-remaining',
     limit: (env) => ({ window: 24 * H, max: env.OPENSKY_CLIENT_ID && env.OPENSKY_CLIENT_SECRET ? 4000 : 400, text: 'credits per day' }),
   },
   opensky_auth: { label: 'OpenSky auth', match: /auth\.opensky-network\.org/ },
+  gfw: {
+    label: 'Global Fishing Watch', match: /globalfishingwatch\.org/,
+    limit: () => ({ window: 24 * H, max: 50000, text: 'requests per day (per user, all tokens)' }),
+    remainingHeader: 'x-ratelimit-daily-remaining-requests',
+  },
   firms_api: {
     label: 'NASA FIRMS area API', match: /firms\.modaps\.eosdis\.nasa\.gov\/api\//,
     limit: () => ({ window: 10 * 60_000, max: 5000, text: 'transactions per 10 min' }),
@@ -172,9 +178,12 @@ export function instrumentFetch(usage, baseFetch = globalThis.fetch) {
     try {
       const res = await baseFetch(input, init);
       usage.record(url, res.status);
-      // OpenSky reports how many credits are left; that's the ground truth for the budget.
-      const left = res.headers?.get?.('x-rate-limit-remaining');
-      if (left != null && classify(url) === 'opensky') usage.note('opensky', { remaining: Number(left) });
+      // Some providers report what's left of the budget (OpenSky credits, GFW daily requests):
+      // that's the ground truth, including use we didn't see.
+      const svc = classify(url);
+      const header = SERVICES[svc]?.remainingHeader;
+      const left = header ? res.headers?.get?.(header) : null;
+      if (left != null && left !== '') usage.note(svc, { remaining: Number(left) });
       return res;
     } catch (err) {
       usage.record(url, 0, err.message);

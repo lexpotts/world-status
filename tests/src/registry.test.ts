@@ -53,9 +53,16 @@ describe('layer registry', () => {
 
 describe('raster tile URLs', () => {
   const rasters = LAYERS.filter((l): l is RasterDef => l.kind === 'raster');
-  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
-    host: 'https://tilecache.rainviewer.com', radar: { past: [{ time: 1795980000, path: '/v2/radar/a' }, { time: 1795980600, path: '/v2/radar/b' }] },
-  })));
+  vi.stubGlobal('fetch', async (url: string) => {
+    // The relay's GFW info endpoint: echo the requested date into the tile template.
+    if (String(url).startsWith('/api/gfw')) {
+      const d = new URL(String(url), 'http://x').searchParams.get('date') ?? '2026-11-25';
+      return new Response(JSON.stringify({ from: d, to: d, tiles: `/api/tiles/gfw/{z}/{x}/{y}.png?from=${d}&to=${d}` }));
+    }
+    return new Response(JSON.stringify({
+      host: 'https://tilecache.rainviewer.com', radar: { past: [{ time: 1795980000, path: '/v2/radar/a' }, { time: 1795980600, path: '/v2/radar/b' }] },
+    }));
+  });
 
   test.each(rasters.map((r) => [r.id, r] as const))('%s returns usable templates', async (_id, r) => {
     const urls = await r.tiles(ctx());

@@ -254,8 +254,16 @@ async function loadRaster(def: RasterDef) {
   setStatus(def.id, { loading: true, error: null });
   const gen = state.gen;
   try {
-    const tiles = await def.tiles(ctx());
+    const got = await def.tiles(ctx());
     if (!state.enabled.has(def.id) || !styleReady || gen !== state.gen) return;
+    if (!Array.isArray(got)) {
+      removeMapLayers(def.id);
+      setStatus(def.id, { loading: false, at: null, note: got.short ?? 'unavailable' });
+      const hist = document.querySelector(`.layer[data-id="${def.id}"] .hist`);
+      if (hist) hist.textContent = `⏱ ${got.unavailable}`;
+      return;
+    }
+    const tiles = got;
     // Composite layers get one source per URL, stacked (e.g. GOES-East + GOES-West + Himawari).
     const urls = def.composite ? tiles.map((t) => [t]) : [tiles];
     const ids = urls.map((_, i) => (i ? `${def.id}#${i}` : def.id));
@@ -271,7 +279,8 @@ async function loadRaster(def: RasterDef) {
       });
       mapLayerIds.set(def.id, ids);
     }
-    setStatus(def.id, { loading: false, at: Date.now() });
+    if (def.history) { const hist = document.querySelector(`.layer[data-id="${def.id}"] .hist`); if (hist) hist.textContent = `⏱ ${def.history}`; }
+    setStatus(def.id, { loading: false, at: Date.now(), note: null });
   } catch (err: any) {
     if (gen === state.gen) setStatus(def.id, { loading: false, error: err.message || String(err) });
   }

@@ -327,6 +327,20 @@ const so2: RasterDef = {
   tiles: gibs('OMI_SO2_Middle_Troposphere', 'GoogleMapsCompatible_Level6', 'png'),
 };
 
+// ============================================================== vessel traffic (Global Fishing Watch)
+const vesselTraffic: RasterDef = {
+  id: 'vessel-traffic', name: 'Vessel traffic worldwide (satellite AIS)', group: 'Movement', kind: 'raster', dated: true,
+  desc: 'Where ships were over the 7 days ending at the selected date — all vessel types, including the open ocean, from satellite and coastal AIS. Brighter = busier. Data is about 4 days behind.',
+  source: { label: 'Powered by Global Fishing Watch (non-commercial)', url: 'https://globalfishingwatch.org' },
+  legend: legendRamp(['rgba(0,194,255,0.15)', 'rgba(0,194,255,0.55)', 'rgba(0,194,255,1)'], ['few', '', 'many vessels']),
+  history: 'Weekly windows back to 2012; live shows the latest published week (~4 days ago).',
+  maxzoom: 10, opacity: 0.9,
+  tiles: async (ctx) => {
+    const r = await json(`/api/gfw${ctx.time ? `?date=${ctx.date}` : ''}`);
+    return r.unavailable ? r : [r.tiles];
+  },
+};
+
 // ============================================================== imagery
 /** GIBS sub-daily layers take a full timestamp; snap to the 10-minute cadence. */
 const geoTime = (ctx: Ctx) => (ctx.time ? new Date(Math.floor(ctx.time.getTime() / 600_000) * 600_000).toISOString().slice(0, 19) + 'Z' : 'default');
@@ -426,6 +440,7 @@ const windSpeed: FieldDef = {
 };
 
 export const EXTRA_LAYERS: LayerDef[] = [
+  vesselTraffic,
   aurora, spaceWeather,
   volcanoes, lava, so2,
   gfsT2m, ...temperatureRasters, globalTemp,

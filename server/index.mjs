@@ -627,6 +627,64 @@ async function proxyTile(src, z, x, y) {
   return v;
 }
 
+// ---------------------------------------------------------------- Global Fishing Watch vessel presence
+// Satellite + terrestrial AIS, all vessel types, 2012 → ~96 h ago. Non-commercial use only (CC BY-NC 4.0),
+// "Powered by Global Fishing Watch" attribution, 50,000 requests/day per user, and the token must stay
+// server-side. One POST creates a style (tile URL template) per date range; every tile is one request.
+const GFW = 'https://gateway.api.globalfishingwatch.org/v3/4wings';
+export const GFW_DELAY_DAYS = 4;
+export const GFW_WINDOW_DAYS = 7;
+const isoDay = (t) => new Date(t).toISOString().slice(0, 10);
+/** The 7-day window ending at `date` (YYYY-MM-DD), clamped to what GFW has published. */
+export function gfwRange(date, now = Date.now()) {
+  if (date != null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequest('bad date');
+  const latest = Math.floor(now / DAY) * DAY - GFW_DELAY_DAYS * DAY;
+  let end = date ? Math.min(Date.parse(date), latest) : latest;
+  if (end < Date.parse('2012-01-07')) throw new BadRequest('GFW vessel presence starts in 2012');
+  return { from: isoDay(end - (GFW_WINDOW_DAYS - 1) * DAY), to: isoDay(end) };
+}
+const gfwAuth = () => ({ Authorization: `Bearer ${process.env.GFW_TOKEN}`, 'User-Agent': UA });
+/** Tile URL template (with GFW's style blob) for a date range; created once and kept in the store. */
+async function gfwStyle(from, to) {
+  return cached(`gfw:style:${from}:${to}`, 30 * DAY, async () => {
+    const q = new URLSearchParams({ interval: 'DAY', 'datasets[0]': 'public-global-presence:latest', 'date-range': `${from},${to}`, color: '#00c2ff' });
+    const res = await upstream(`${GFW}/generate-png?${q}`, { method: 'POST', headers: gfwAuth() });
+    if (res.status === 401 || res.status === 403) throw new Error(`GFW refused the token (HTTP ${res.status})`);
+    if (!res.ok) throw new Error(`GFW generate-png HTTP ${res.status}`);
+    const j = await res.json();
+    if (!j.url) throw new Error('GFW returned no tile URL');
+    return { url: j.url };
+  }, { persist: true });
+}
+async function gfwInfo(date) {
+  if (!process.env.GFW_TOKEN) {
+    return { unavailable: 'Add GFW_TOKEN to .env (free, non-commercial: globalfishingwatch.org/our-apis/tokens) and restart.', short: 'needs API key' };
+  }
+  const { from, to } = gfwRange(date);
+  await gfwStyle(from, to); // fail here (with a message) rather than on every tile
+  return { from, to, tiles: `/api/tiles/gfw/{z}/{x}/{y}.png?from=${from}&to=${to}` };
+}
+async function gfwTile(z, x, y, from, to) {
+  if (!process.env.GFW_TOKEN) throw new BadRequest('GFW_TOKEN not set');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new BadRequest('bad date range');
+  if (+z > 12) throw new BadRequest('max zoom 12');
+  const key = `gfw/${from}/${to}/${z}/${x}/${y}`;
+  const hit = tileCache.get(key);
+  if (hit) { tileCache.delete(key); tileCache.set(key, hit); return hit; }
+  const { url } = await gfwStyle(from, to);
+  // GFW returns the template with raw spaces/quotes in places; let URL() encode it.
+  const tileUrl = new URL(url.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+  tileUrl.searchParams.set('temporal-aggregation', 'true'); // one image for the whole window
+  const res = await upstream(tileUrl.href, { headers: gfwAuth() });
+  if (res.status === 404 || res.status === 204) return { buf: Buffer.alloc(0), type: 'image/png', empty: true };
+  if (res.status === 429) throw new Error('GFW daily request limit reached (resets within 24 h)');
+  if (!res.ok) throw new Error(`GFW tile HTTP ${res.status}`);
+  const v = { buf: Buffer.from(await res.arrayBuffer()), type: res.headers.get('content-type') || 'image/png' };
+  tileCache.set(key, v);
+  if (tileCache.size > 800) tileCache.delete(tileCache.keys().next().value);
+  return v;
+}
+
 // ---------------------------------------------------------------- planetary textures (USGS Astrogeology)
 // One whole-body equirectangular image per map layer, for the Atlas view. Cached on disk.
 async function planetTexture(map, layer) {
@@ -648,6 +706,7 @@ async function planetTexture(map, layer) {
 const KEY_INFO = [
   { env: ['AISSTREAM_KEY'], service: 'aisstream.io', unlocks: 'Ships layer and ship history', get: 'https://aisstream.io', limit: 'Free; caps not published' },
   { env: ['OPENSKY_CLIENT_ID', 'OPENSKY_CLIENT_SECRET'], service: 'OpenSky Network', unlocks: 'Aircraft every 90 s instead of 15 min', get: 'https://opensky-network.org', limit: '4,000 credits/day (400 without)' },
+  { env: ['GFW_TOKEN'], service: 'Global Fishing Watch', unlocks: 'Worldwide vessel traffic incl. open ocean (satellite AIS, ~4 days delayed)', get: 'https://globalfishingwatch.org/our-apis/tokens', limit: '50,000 requests/day; non-commercial only' },
   { env: ['FIRMS_MAP_KEY'], service: 'NASA FIRMS', unlocks: 'Fire history older than 7 days (beyond the archive)', get: 'https://firms.modaps.eosdis.nasa.gov/api/map_key', limit: '5,000 transactions / 10 min' },
 ];
 /** Rough size of a cached value without serializing huge arrays in full. */
@@ -751,6 +810,7 @@ export const routes = {
     return [await cached('aurora', 10 * 60_000, loadAurora), 120];
   },
   '/api/store': async () => [store().stats(), 0],
+  '/api/gfw': async (q) => [await gfwInfo(q.get('date')), 3600],
   '/api/admin': async () => [await adminStatus(), 0],
   '/api/fires': async (q) => {
     const date = q.get('date');
@@ -825,6 +885,18 @@ async function handle(req, res) {
     const fn = ADMIN_ACTIONS[action[1]];
     if (!fn) return send(res, 404, { error: 'unknown action' });
     try { return send(res, 200, await fn(url.searchParams)); } catch (err) { return send(res, err instanceof BadRequest ? 400 : 500, { error: err.message }); }
+  }
+  // Global Fishing Watch tiles (token added server-side). Past windows never change: cache for a week.
+  const gm = url.pathname.match(/^\/api\/tiles\/gfw\/(\d+)\/(\d+)\/(\d+)\.png$/);
+  if (gm) {
+    try {
+      const t = await gfwTile(gm[1], gm[2], gm[3], url.searchParams.get('from') ?? '', url.searchParams.get('to') ?? '');
+      res.writeHead(t.empty ? 204 : 200, { 'Content-Type': t.type, 'Cache-Control': 'public, max-age=604800, immutable', 'Access-Control-Allow-Origin': '*' });
+      return res.end(t.buf);
+    } catch (err) {
+      if (!(err instanceof BadRequest)) console.error(url.pathname, err.message);
+      return send(res, err instanceof BadRequest ? 400 : 502, { error: err.message });
+    }
   }
   // Binary responses: proxied tiles and planetary textures.
   const tm = url.pathname.match(/^\/api\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.png$/);

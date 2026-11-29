@@ -7,7 +7,7 @@ import path from 'node:path';
 
 const realFetch = globalThis.fetch;
 const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-admin-'));
-const SECRETS = { AISSTREAM_KEY: 'ais-SECRET-123456', OPENSKY_CLIENT_ID: 'osky-ID-abcdef', OPENSKY_CLIENT_SECRET: 'osky-SECRET-987654', FIRMS_MAP_KEY: 'firms-SECRET-555' };
+const SECRETS = { AISSTREAM_KEY: 'ais-SECRET-123456', OPENSKY_CLIENT_ID: 'osky-ID-abcdef', OPENSKY_CLIENT_SECRET: 'osky-SECRET-987654', FIRMS_MAP_KEY: 'firms-SECRET-555', GFW_TOKEN: 'gfw-SECRET-777' };
 
 let relay, base, mod;
 beforeAll(async () => {

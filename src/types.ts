@@ -45,8 +45,9 @@ interface BaseDef {
 
 export interface RasterDef extends BaseDef {
   kind: 'raster';
-  /** Tile URL templates; called again when the imagery date changes. */
-  tiles: (ctx: Ctx) => string[] | Promise<string[]>;
+  /** Tile URL templates; called again when the imagery date changes. May instead return a
+   *  `{ unavailable, short }` note (e.g. missing API key), shown in grey instead of an error. */
+  tiles: (ctx: Ctx) => string[] | Promise<string[] | { unavailable: string; short?: string }>;
   maxzoom: number;
   opacity?: number;
   dated?: boolean;
