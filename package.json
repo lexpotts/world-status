@@ -1,0 +1,36 @@
+{
+  "name": "world-status",
+  "version": "1.0.0",
+  "description": "Live world overlay dashboard: aircraft, ships, fires, weather, satellites, air quality",
+  "scripts": {
+    "dev": "concurrently -k -n relay,web -c magenta,cyan \"npm:relay\" \"vite\"",
+    "relay": "node --env-file-if-exists=.env --watch server/index.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "serve:prod": "vite build && concurrently -k -n relay,web -c magenta,cyan \"npm:relay\" \"vite preview --port 4173\"",
+    "typecheck": "tsc -p ."
+  },
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@deck.gl/core": "^9.4.2",
+    "@deck.gl/layers": "^9.4.2",
+    "@deck.gl/mapbox": "^9.4.2",
+    "d3-geo": "^3.1.2",
+    "d3-geo-projection": "^4.0.1",
+    "maplibre-gl": "^5.24.1",
+    "satellite.js": "^7.2.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/d3-geo": "^3.1.1",
+    "@types/geojson": "^7946.0.16",
+    "@types/topojson-client": "^3.1.5",
+    "concurrently": "^10.0.7",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  },
+  "private": true
+}

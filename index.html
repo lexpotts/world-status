@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>World Status</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='none' stroke='%2367b7ff' stroke-width='3'/><path d='M3 16h26M16 3c-6 7-6 19 0 26M16 3c6 7 6 19 0 26' fill='none' stroke='%2367b7ff' stroke-width='2'/></svg>" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <canvas id="atlas"></canvas>
+    <canvas id="wind"></canvas>
+
+    <aside id="panel">
+      <header>
+        <div>
+          <h1>World Status</h1>
+          <div id="clock" class="dim"></div>
+        </div>
+        <button id="panel-toggle" class="icon" aria-label="Toggle panel">☰</button>
+      </header>
+
+      <div class="controls">
+        <div class="seg" role="group" aria-label="View">
+          <button data-view="globe">Globe</button>
+          <button data-view="mercator">Flat</button>
+          <button data-view="atlas">Atlas</button>
+        </div>
+        <select id="proj" aria-label="Atlas projection"></select>
+        <div class="time" role="group" aria-label="Time">
+          <div class="time-head">
+            <span class="dim">Time (UTC)</span>
+            <button id="live-btn" class="live" aria-pressed="true"><i></i>Live</button>
+          </div>
+          <div class="time-row">
+            <button id="t-dm" class="icon" title="Back 1 day" aria-label="Back 1 day">«</button>
+            <button id="t-hm" class="icon" title="Back 3 hours" aria-label="Back 3 hours">‹</button>
+            <input id="t-date" type="date" aria-label="Date" />
+            <button id="t-hp" class="icon" title="Forward 3 hours" aria-label="Forward 3 hours">›</button>
+            <button id="t-dp" class="icon" title="Forward 1 day" aria-label="Forward 1 day">»</button>
+          </div>
+          <div class="time-row">
+            <input id="t-hour" type="range" min="0" max="23" step="1" aria-label="Hour (UTC)" />
+            <span id="t-hour-label" class="hour"></span>
+          </div>
+          <p id="time-hint" class="hint"></p>
+        </div>
+        <p class="hint atlas-only">Atlas view reprojects point layers and wind. Tile layers show only in Globe / Flat.</p>
+      </div>
+
+      <div id="layers"></div>
+    </aside>
+
+    <div id="time-banner"></div>
+    <div id="legend"></div>
+    <div id="selection" hidden></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
