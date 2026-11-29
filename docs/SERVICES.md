@@ -11,7 +11,7 @@ All optional. Put them in `.env` (copy `.env.example`); the relay reads it on st
 
 | Variable | Service | Unlocks | How to get it | Limit |
 | --- | --- | --- | --- | --- |
-| `AISSTREAM_KEY` | aisstream.io | Ships layer (without it the layer shows an error) | Sign in at aisstream.io with GitHub → API Keys | Free; no published caps (*unconfirmed*). One WebSocket from the relay. |
+| `AISSTREAM_KEY` | aisstream.io | Ships layer and ship history | Sign in at aisstream.io with GitHub → Account → API keys | Free. **Max 3 open connections per IP**; keys are for server-side use only. The relay holds one. |
 | `OPENSKY_CLIENT_ID` + `OPENSKY_CLIENT_SECRET` | OpenSky Network | Aircraft every 90 s instead of every 15 min | opensky-network.org → Account → API client | 4,000 credits/day |
 | `FIRMS_MAP_KEY` | NASA FIRMS | Fire history older than 7 days (and the Lava layer for those dates) | firms.modaps.eosdis.nasa.gov/api/map_key | 5,000 transactions per 10 min |
 
@@ -22,7 +22,7 @@ No key needed: everything else below.
 | Service | Used for | Called from | Key | Limits / terms | Our safeguard |
 | --- | --- | --- | --- | --- | --- |
 | **OpenSky Network** `/api/states/all` | Aircraft | relay | optional | Global snapshot costs **4 credits**. Anonymous **400 credits/day = 100 calls** (one per 14.4 min). API client **4,000/day = 1,000 calls** (one per 86 s). Over budget → HTTP 429 for the rest of the day. Live only (history needs research access). | Relay refreshes every **15 min** anonymous / **90 s** with a client; honours `X-Rate-Limit-Retry-After-Seconds` on 429 and keeps serving the last snapshot. Tested. |
-| **aisstream.io** WebSocket | Ships | relay | required | Browser connections not allowed (server-side only). Terrestrial AIS: coastal coverage only. | One socket, reconnect after 10 s, vessels pruned after 2 h. |
+| **aisstream.io** WebSocket | Ships | relay | required | Server-side only, **≤ 3 connections per IP**. Terrestrial AIS: coastal coverage only. The server sometimes accepts TLS but never completes the handshake (seen 2026-11-29). | One socket; 30 s handshake timeout, reconnect with backoff 10 s → 5 min, reconnect if silent 2 min; vessels pruned after 2 h. Tested. |
 | **CelesTrak** GP/TLE | Satellites | relay | none | Data updates ~every 2 h. **Re-downloading a group within 2 h gets your IP blocked** (they reply with a sentence instead of TLEs). | Memory + **disk cache** (`.cache/celestrak_*.tle`) so relay restarts don't re-download; error text is rejected, not cached. Tested. Not in live tests on purpose. |
 | **NASA FIRMS** public CSVs | Fires, Lava | relay | none | 24 h file ~6 MB; 7-day file ~30 MB. No published limit on the CSVs. | 24 h cached 30 min; 7-day file cached 1 h and filtered by date in memory. |
 | **NASA FIRMS** area API | Fires > 7 days back | relay | `FIRMS_MAP_KEY` | **5,000 transactions / 10 min**; multi-day requests count more. | One request per selected day, cached 1 h. Without a key the panel says "needs API key". |

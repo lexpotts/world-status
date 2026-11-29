@@ -12,7 +12,7 @@ interface Admin {
   server: { startedAt: number; uptimeS: number; node: string; pid: number; host: string; port: number; platform: string; memory: { rss: number; heapUsed: number }; recorder: boolean; aircraftRefreshS: number };
   keys: { env: string[]; service: string; unlocks: string; get: string; limit: string; configured: boolean }[];
   services: Service[];
-  ais: { enabled: boolean; connected: boolean; messages: number; vessels: number; error: string | null };
+  ais: { enabled: boolean; connected: boolean; connecting: boolean; messages: number; vessels: number; error: string | null; attempts: number; lastMessageAt: number | null; nextRetryAt: number | null };
   storage: {
     db: { file: string; fileBytes: number | null; archiveBytes: number; maxBytes: number; tiers: Record<string, number>;
       snapshots: { source: string; n: number; oldest: number; newest: number; bytes: number; tier: string; keepDays: number | null }[];
@@ -99,7 +99,10 @@ function render(a: Admin) {
     tile('Archive', bytes(db.archiveBytes), `${((db.archiveBytes / db.maxBytes) * 100).toFixed(1)}% of ${bytes(db.maxBytes)} cap`),
     tile('Disk cache', bytes(a.storage.disk.bytes), `${a.storage.disk.files.length} files`),
     tile('Recorder', a.server.recorder ? 'on' : 'off', a.server.recorder ? `${a.jobs.filter((j) => j.lastError).length} job errors` : 'WS_RECORD=0'),
-    tile('Ships (AIS)', a.ais.enabled ? (a.ais.connected ? 'connected' : 'reconnecting') : 'no key', a.ais.enabled ? `${n(a.ais.vessels)} vessels · ${n(a.ais.messages)} msgs` : 'set AISSTREAM_KEY'),
+    tile('Ships (AIS)', !a.ais.enabled ? 'no key' : a.ais.connected ? 'connected' : a.ais.connecting ? 'connecting…' : 'feed down',
+      !a.ais.enabled ? 'set AISSTREAM_KEY'
+        : a.ais.connected ? `${n(a.ais.vessels)} vessels · ${n(a.ais.messages)} msgs`
+          : `${esc(a.ais.error ?? 'waiting for handshake')}${a.ais.nextRetryAt ? ` · retry ${until(a.ais.nextRetryAt)}` : ''} · attempt ${a.ais.attempts}`),
   ].join('');
 
   $('#keys').innerHTML = `<thead><tr><th>Service</th><th>Variable</th><th>Status</th><th>Unlocks</th><th>Limit</th><th></th></tr></thead><tbody>` +

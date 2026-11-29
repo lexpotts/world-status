@@ -300,16 +300,45 @@ async function loadSats(group) {
 // aisstream.io only allows server-side connections, so we hold one socket and
 // keep the latest position per vessel in memory.
 const ships = new Map(); // mmsi -> [lon, lat, sog, cog, heading, name, tMs, type]
-let aisState = { enabled: !!process.env.AISSTREAM_KEY, connected: false, error: null, messages: 0 };
+export const aisState = { enabled: !!process.env.AISSTREAM_KEY, connected: false, connecting: false, error: null, messages: 0, attempts: 0, lastMessageAt: null, nextRetryAt: null };
 
-function startAis() {
+// aisstream can accept TLS and then never finish the WebSocket handshake (seen 2026-11-29), and a
+// stream can go quiet without closing. Without timeouts the socket hangs forever and never retries.
+export const AIS_TIMING = { handshakeMs: 30_000, silentMs: 120_000, retryMinMs: 10_000, retryMaxMs: 5 * 60_000 };
+let aisRetryMs = AIS_TIMING.retryMinMs;
+export function startAis() {
   if (!process.env.AISSTREAM_KEY) return;
+  let lastMsg = 0, closed = false;
+  aisState.connecting = true;
+  aisState.attempts = (aisState.attempts ?? 0) + 1;
   const ws = new WebSocket('wss://stream.aisstream.io/v0/stream');
   ws.binaryType = 'arraybuffer';
   const dec = new TextDecoder();
+  const giveUp = (why) => { if (!closed) { aisState.error = why; try { ws.close(); } catch { /* already closing */ } finish(); } };
+  const handshake = setTimeout(() => giveUp(`aisstream not responding (no handshake in ${AIS_TIMING.handshakeMs / 1000} s)`), AIS_TIMING.handshakeMs);
+  handshake.unref?.();
+  const watchdog = setInterval(() => {
+    if (aisState.connected && Date.now() - lastMsg > AIS_TIMING.silentMs) giveUp(`aisstream went silent for ${AIS_TIMING.silentMs / 1000} s; reconnecting`);
+  }, 15_000);
+  watchdog.unref?.();
+  /** One cleanup + one scheduled retry per socket, with backoff while it keeps failing. */
+  function finish() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(handshake);
+    clearInterval(watchdog);
+    aisState.connected = false;
+    aisState.connecting = false;
+    aisState.nextRetryAt = Date.now() + aisRetryMs;
+    setTimeout(startAis, aisRetryMs).unref?.();
+    aisRetryMs = Math.min(AIS_TIMING.retryMaxMs, aisRetryMs * 2);
+  }
   ws.onopen = () => {
+    clearTimeout(handshake);
     aisState.connected = true;
+    aisState.connecting = false;
     aisState.error = null;
+    lastMsg = Date.now();
     ws.send(JSON.stringify({
       APIKey: process.env.AISSTREAM_KEY,
       BoundingBoxes: [[[-90, -180], [90, 180]]],
@@ -317,12 +346,15 @@ function startAis() {
     }));
   };
   ws.onmessage = (ev) => {
+    lastMsg = Date.now();
     try {
       const m = JSON.parse(typeof ev.data === 'string' ? ev.data : dec.decode(ev.data));
-      if (m.error) { aisState.error = m.error; return; }
+      if (m.error) { aisState.error = m.error; return; } // e.g. bad key: aisstream then closes
       const md = m.MetaData;
       if (!md) return;
       aisState.messages++;
+      aisState.lastMessageAt = lastMsg;
+      aisRetryMs = AIS_TIMING.retryMinMs; // healthy again
       const prev = ships.get(md.MMSI);
       if (m.MessageType === 'ShipStaticData') {
         const s = m.Message.ShipStaticData;
@@ -338,11 +370,8 @@ function startAis() {
       ]);
     } catch { /* ignore malformed frames */ }
   };
-  ws.onerror = (e) => { aisState.error = String(e.message || 'socket error'); };
-  ws.onclose = () => {
-    aisState.connected = false;
-    setTimeout(startAis, 10_000);
-  };
+  ws.onerror = (e) => { if (!aisState.error) aisState.error = String(e.message || 'connection failed'); };
+  ws.onclose = () => finish();
 }
 // Drop vessels not heard from in 2 hours.
 setInterval(() => {
@@ -662,7 +691,7 @@ async function adminStatus() {
     // Only whether each key is set — values never leave the relay.
     keys: KEY_INFO.map((k) => ({ ...k, configured: k.env.every((e) => !!process.env[e]) })),
     services: usage().snapshot(),
-    ais: { enabled: aisState.enabled, connected: aisState.connected, messages: aisState.messages, vessels: ships.size, error: aisState.error },
+    ais: { ...aisState, vessels: ships.size },
     storage: {
       db: { ...db, tiers },
       disk: await diskCache(),
@@ -744,6 +773,11 @@ export const routes = {
     }
     const t = parseTime(q);
     if (t !== null) return [shipsAt(t), 300];
+    if (!aisState.connected && !ships.size) {
+      // Feed down or still connecting: a grey note in the panel, not a silent "0 vessels".
+      return [{ ...aisState, rows: [], short: aisState.connecting ? 'connecting' : 'feed down',
+        unavailable: aisState.error ?? 'Connecting to aisstream…' }, 0];
+    }
     return [{ ...aisState, count: ships.size, rows: shipsSnapshot() }, 0];
   },
   '/api/wind': async (q) => {
