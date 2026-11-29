@@ -198,3 +198,6 @@ body.planet #map { background: #000; }
 #planet-panel .pl { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
 #planet-panel .pl input { accent-color: var(--accent); margin: 0; }
 #planet-panel .hint { margin-top: 10px; }
+
+.head-actions { display: flex; gap: 6px; }
+a.icon { display: inline-flex; align-items: center; justify-content: center; color: var(--text); text-decoration: none; }

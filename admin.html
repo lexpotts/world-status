@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>World Status Server</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='6' width='22' height='8' rx='2' fill='none' stroke='%2367b7ff' stroke-width='2.5'/><rect x='5' y='18' width='22' height='8' rx='2' fill='none' stroke='%2367b7ff' stroke-width='2.5'/><circle cx='10' cy='10' r='1.6' fill='%2367b7ff'/><circle cx='10' cy='22' r='1.6' fill='%2367b7ff'/></svg>" />
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>Server</h1>
+        <div class="dim" id="sub">Relay status, storage, API keys and usage</div>
+      </div>
+      <div class="top-actions">
+        <span id="conn" class="pill">connecting…</span>
+        <label class="dim small"><input type="checkbox" id="auto" checked /> auto-refresh 10 s</label>
+        <button id="refresh">Refresh</button>
+        <a href="./" class="btn">← Map</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="tiles" id="tiles" aria-label="Overview"></section>
+
+      <section class="panel">
+        <h2>API keys</h2>
+        <p class="dim small">Keys live in <code>.env</code> next to the relay and never leave it — this page only shows whether each one is set.</p>
+        <div class="table-wrap"><table id="keys"></table></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Upstream usage</h2>
+          <div class="legend"><span><i class="sw req"></i>requests</span><span><i class="sw err"></i>errors</span></div>
+        </div>
+        <p class="dim small">Every request the relay makes, by service, against the provider’s limit. Browser-direct sources (NASA GIBS imagery, USGS earthquakes, EONET, NCEI, RainViewer, CARTO) don’t pass through the relay and aren’t counted.</p>
+        <div class="table-wrap"><table id="usage"></table></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Archive</h2>
+          <button data-action="prune">Prune now</button>
+        </div>
+        <div id="tierbar"></div>
+        <div class="table-wrap"><table id="archive"></table></div>
+        <h3>Time series</h3>
+        <div class="table-wrap"><table id="series"></table></div>
+      </section>
+
+      <div class="two">
+        <section class="panel">
+          <h2>Disk cache</h2>
+          <p class="dim small" id="diskdir"></p>
+          <div class="table-wrap"><table id="disk"></table></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Memory cache</h2>
+            <button data-action="clear-memory">Clear</button>
+          </div>
+          <p class="dim small" id="memsum"></p>
+          <div class="table-wrap"><table id="memory"></table></div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h2>Recorder jobs</h2>
+        <p class="dim small" id="recsum"></p>
+        <div class="table-wrap"><table id="jobs"></table></div>
+      </section>
+    </main>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <div id="tip" role="tooltip" hidden></div>
+    <script type="module" src="/src/admin.ts"></script>
+  </body>
+</html>

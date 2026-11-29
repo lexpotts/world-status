@@ -4,11 +4,16 @@
 import http from 'node:http';
 import { decodeGrib2 } from './grib2.mjs';
 import { Store } from './store.mjs';
+import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
+import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.RELAY_PORT || 8787);
+// Loopback only by default: the relay has admin actions and no auth. RELAY_HOST=0.0.0.0 to expose it.
+const HOST = process.env.RELAY_HOST || '127.0.0.1';
+const STARTED = Date.now();
 const UA = 'world-status/0.1 (personal dashboard)';
 /** Disk cache for things worth keeping across restarts (planet textures, CelesTrak TLEs). */
 export const CACHE_DIR = process.env.WS_CACHE_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.cache');
@@ -26,7 +31,18 @@ export function store() {
   }
   return storeInstance;
 }
-export function closeStore() { storeInstance?.close(); storeInstance = null; }
+export function closeStore() { usageInstance?.flush(); usageInstance = null; storeInstance?.close(); storeInstance = null; }
+
+/** Upstream usage counters (hourly bins persisted in the store). */
+let usageInstance = null;
+export function usage() {
+  if (!usageInstance) {
+    usageInstance = new Usage({ load: () => store().kvGet('usage')?.value, save: (v) => store().kvSet('usage', v) });
+  }
+  return usageInstance;
+}
+/** Every outbound request goes through this so it's counted per service (see server/usage.mjs). */
+const upstream = (input, init) => instrumentFetch(usage(), (...a) => globalThis.fetch(...a))(input, init);
 
 /**
  * TTL cache keyed by string; dedupes concurrent fetches and serves the last good value if the
@@ -75,7 +91,7 @@ const notRecorded = (what, source) => {
 export class BadRequest extends Error {}
 
 async function get(url, opts = {}) {
-  const res = await fetch(url, { ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } });
+  const res = await upstream(url, { ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } });
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return res;
 }
@@ -91,7 +107,7 @@ async function openskyAuthHeader() {
   if (openskyToken && openskyToken.exp > Date.now() + 30_000) {
     return { Authorization: `Bearer ${openskyToken.token}` };
   }
-  const res = await fetch(
+  const res = await upstream(
     'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token',
     {
       method: 'POST',
@@ -115,7 +131,7 @@ const AIRCRAFT_TTL = aircraftTtlMs();
 let openskyBackoffUntil = 0;
 async function loadAircraft() {
   if (Date.now() < openskyBackoffUntil) throw new Error('OpenSky rate limit reached; waiting before retrying');
-  const res = await fetch('https://opensky-network.org/api/states/all', { headers: { 'User-Agent': UA, ...(await openskyAuthHeader()) } });
+  const res = await upstream('https://opensky-network.org/api/states/all', { headers: { 'User-Agent': UA, ...(await openskyAuthHeader()) } });
   if (res.status === 429) {
     // OpenSky says how long until credits refill; respect it (cached() keeps serving the last snapshot).
     const wait = Number(res.headers.get('x-rate-limit-retry-after-seconds')) || 3600;
@@ -175,7 +191,7 @@ export async function loadFiresForDate(date) {
   if (!key) return { unavailable: 'Fire history beyond 7 days needs FIRMS_MAP_KEY in .env (free at firms.modaps.eosdis.nasa.gov/api/map_key).', rows: [] };
   // NRT covers roughly the last 2 months; standard-processing (SP) archives go back to 2000.
   for (const product of ['VIIRS_NOAA20_NRT', 'VIIRS_NOAA20_SP', 'VIIRS_SNPP_SP', 'MODIS_SP']) {
-    const res = await fetch(`https://firms.modaps.eosdis.nasa.gov/api/area/csv/${key}/${product}/world/1/${date}`, { headers: { 'User-Agent': UA } });
+    const res = await upstream(`https://firms.modaps.eosdis.nasa.gov/api/area/csv/${key}/${product}/world/1/${date}`, { headers: { 'User-Agent': UA } });
     if (!res.ok) continue;
     const text = await res.text();
     if (!text.startsWith('latitude') && !text.includes(',latitude')) {
@@ -368,7 +384,7 @@ async function fetchGfs(cycle, fh, levelKey) {
   const f = String(fh).padStart(3, '0');
   const url = `https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?dir=%2Fgfs.${ymd}%2F${hh}%2Fatmos` +
     `&file=gfs.t${hh}z.pgrb2.1p00.f${f}&${levelKey === 't2m' ? 'var_TMP=on' : 'var_UGRD=on&var_VGRD=on'}&${WIND_LEVELS[levelKey]}=on`;
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
+  const res = await upstream(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) return null;
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.toString('latin1', 0, 4) !== 'GRIB') return null;
@@ -573,7 +589,7 @@ async function proxyTile(src, z, x, y) {
   const key = `${src}/${z}/${x}/${y}`;
   const hit = tileCache.get(key);
   if (hit) { tileCache.delete(key); tileCache.set(key, hit); return hit; }
-  const res = await fetch(TILE_SOURCES[src](z, x, y), { headers: { 'User-Agent': UA } });
+  const res = await upstream(TILE_SOURCES[src](z, x, y), { headers: { 'User-Agent': UA } });
   if (res.status === 404 || res.status === 403) return { buf: Buffer.alloc(0), type: 'image/png', empty: true };
   if (!res.ok) throw new Error(`tile HTTP ${res.status}`);
   const v = { buf: Buffer.from(await res.arrayBuffer()), type: res.headers.get('content-type') || 'image/png' };
@@ -597,6 +613,83 @@ async function planetTexture(map, layer) {
   await fs.writeFile(file, buf);
   return buf;
 }
+
+
+// ---------------------------------------------------------------- admin / management page
+const KEY_INFO = [
+  { env: ['AISSTREAM_KEY'], service: 'aisstream.io', unlocks: 'Ships layer and ship history', get: 'https://aisstream.io', limit: 'Free; caps not published' },
+  { env: ['OPENSKY_CLIENT_ID', 'OPENSKY_CLIENT_SECRET'], service: 'OpenSky Network', unlocks: 'Aircraft every 90 s instead of 15 min', get: 'https://opensky-network.org', limit: '4,000 credits/day (400 without)' },
+  { env: ['FIRMS_MAP_KEY'], service: 'NASA FIRMS', unlocks: 'Fire history older than 7 days (beyond the archive)', get: 'https://firms.modaps.eosdis.nasa.gov/api/map_key', limit: '5,000 transactions / 10 min' },
+];
+/** Rough size of a cached value without serializing huge arrays in full. */
+function approxBytes(v) {
+  if (v == null) return 0;
+  if (Buffer.isBuffer(v)) return v.length;
+  const big = Array.isArray(v) ? v : Array.isArray(v?.rows) ? v.rows : Array.isArray(v?.sats) ? v.sats : null;
+  if (big && big.length > 200) {
+    const sample = JSON.stringify(big.slice(0, 100)).length / 100;
+    const rest = Array.isArray(v) ? 0 : JSON.stringify({ ...v, rows: undefined, sats: undefined }).length;
+    return Math.round(sample * big.length + rest);
+  }
+  try { return JSON.stringify(v).length; } catch { return 0; }
+}
+async function diskCache() {
+  let files = [];
+  try { files = await fs.readdir(CACHE_DIR); } catch { return { dir: CACHE_DIR, files: [], bytes: 0 }; }
+  const out = [];
+  for (const f of files) {
+    try {
+      const st = await fs.stat(path.join(CACHE_DIR, f));
+      if (!st.isFile()) continue;
+      const kind = /^world-status\.db/.test(f) ? 'database' : f.endsWith('.tle') ? 'orbital elements' : /\.(jpg|png)$/.test(f) ? 'planet texture' : 'other';
+      out.push({ name: f, kind, bytes: st.size, modified: st.mtimeMs });
+    } catch { /* vanished */ }
+  }
+  return { dir: CACHE_DIR, files: out.sort((a, b) => b.bytes - a.bytes), bytes: out.reduce((a, f) => a + f.bytes, 0) };
+}
+async function adminStatus() {
+  const mem = process.memoryUsage();
+  const db = store().stats();
+  const tiers = {};
+  for (const r of db.snapshots) tiers[r.tier] = (tiers[r.tier] ?? 0) + r.bytes;
+  return {
+    server: {
+      startedAt: STARTED, uptimeS: Math.round((Date.now() - STARTED) / 1000), node: process.version, pid: process.pid,
+      host: HOST, port: PORT, platform: `${os.type()} ${os.release()}`,
+      memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal },
+      recorder: recorderOn, aircraftRefreshS: AIRCRAFT_TTL / 1000,
+    },
+    // Only whether each key is set — values never leave the relay.
+    keys: KEY_INFO.map((k) => ({ ...k, configured: k.env.every((e) => !!process.env[e]) })),
+    services: usage().snapshot(),
+    ais: { enabled: aisState.enabled, connected: aisState.connected, messages: aisState.messages, vessels: ships.size, error: aisState.error },
+    storage: {
+      db: { ...db, tiers },
+      disk: await diskCache(),
+      memory: {
+        entries: [...cache.entries()].map(([key, v]) => ({ key, ageS: v.at ? Math.round((Date.now() - v.at) / 1000) : null, bytes: approxBytes(v.value), pending: !!v.pending }))
+          .sort((a, b) => b.bytes - a.bytes),
+        tiles: { count: tileCache.size, bytes: [...tileCache.values()].reduce((a, t) => a + t.buf.length, 0) },
+      },
+    },
+    jobs: RECORDER_JOBS.map((j) => ({ name: j.name, everyMs: j.everyMs, ...jobState.get(j.name), nextRun: jobState.get(j.name)?.lastRun ? jobState.get(j.name).lastRun + j.everyMs : null })),
+  };
+}
+const isLoopback = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+/**
+ * Admin actions: POST from this machine with an `X-WS-Admin: 1` header. The custom header forces
+ * a CORS preflight the relay never approves, so other websites can't trigger these via your browser.
+ */
+const ADMIN_ACTIONS = {
+  prune: async () => ({ removed: store().prune() }),
+  'clear-memory': async () => { const n = cache.size; cache.clear(); tileCache.clear(); return { cleared: n }; },
+  'run-job': async (q) => {
+    const job = RECORDER_JOBS.find((j) => j.name === q.get('name'));
+    if (!job) throw new BadRequest('unknown job');
+    return runJob(job);
+  },
+  'flush-usage': async () => { usage().dirty = true; usage().flush(); return { ok: true }; },
+};
 
 // ---------------------------------------------------------------- http
 function send(res, status, body, maxAge = 0) {
@@ -629,6 +722,7 @@ export const routes = {
     return [await cached('aurora', 10 * 60_000, loadAurora), 120];
   },
   '/api/store': async () => [store().stats(), 0],
+  '/api/admin': async () => [await adminStatus(), 0],
   '/api/fires': async (q) => {
     const date = q.get('date');
     if (date) {
@@ -690,6 +784,14 @@ export function createRelay() {
 }
 async function handle(req, res) {
   const url = new URL(req.url, 'http://x');
+  const action = url.pathname.match(/^\/api\/admin\/([\w-]+)$/);
+  if (action) {
+    if (req.method !== 'POST') return send(res, 405, { error: 'use POST' });
+    if (!isLoopback(req) || req.headers['x-ws-admin'] !== '1') return send(res, 403, { error: 'admin actions are only allowed from this machine' });
+    const fn = ADMIN_ACTIONS[action[1]];
+    if (!fn) return send(res, 404, { error: 'unknown action' });
+    try { return send(res, 200, await fn(url.searchParams)); } catch (err) { return send(res, err instanceof BadRequest ? 400 : 500, { error: err.message }); }
+  }
   // Binary responses: proxied tiles and planetary textures.
   const tm = url.pathname.match(/^\/api\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.png$/);
   const pm = url.pathname === '/api/planet-texture';
@@ -734,9 +836,32 @@ export const RECORDER_JOBS = [
   { name: 'tle', everyMs: 6 * H, run: async () => { for (const g of TLE_ARCHIVED) await cached(`sats:${g}`, 2 * H, () => loadSats(g)); } },
   { name: 'prune', everyMs: H, run: async () => store().prune() },
 ];
+/** name -> { lastRun, lastOk, lastError, durationMs, running, runs } */
+export const jobState = new Map();
+export async function runJob(job) {
+  const st = jobState.get(job.name) ?? { runs: 0 };
+  if (st.running) return st;
+  st.running = true; st.lastRun = Date.now(); st.runs++;
+  jobState.set(job.name, st);
+  try {
+    await job.run();
+    st.lastOk = Date.now();
+    st.lastError = null;
+  } catch (e) {
+    st.lastError = { t: Date.now(), message: e.message };
+    console.error(`recorder ${job.name}:`, e.message);
+  } finally {
+    st.running = false;
+    st.durationMs = Date.now() - st.lastRun;
+  }
+  return st;
+}
+let recorderOn = false;
 export function startRecorder() {
+  recorderOn = true;
+  setInterval(() => usage().flush(), 60_000).unref();
   for (const job of RECORDER_JOBS) {
-    const tick = () => job.run().catch((e) => console.error(`recorder ${job.name}:`, e.message));
+    const tick = () => runJob(job);
     setTimeout(tick, 20_000 + Math.random() * 40_000).unref(); // stagger the first pass
     setInterval(tick, job.everyMs).unref();
   }
@@ -744,8 +869,8 @@ export function startRecorder() {
 
 // Start only when run directly (tests import this module).
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  createRelay().listen(PORT, () => {
-    console.log(`world-status relay on http://localhost:${PORT}`);
+  createRelay().listen(PORT, HOST, () => {
+    console.log(`world-status relay on http://${HOST}:${PORT}  (management page: /admin.html in the app)`);
     console.log(`  OpenSky: ${process.env.OPENSKY_CLIENT_ID ? 'authenticated (refresh every 90 s)' : 'anonymous (refresh every 15 min to stay inside 100 calls/day)'}`);
     console.log(`  AIS:     ${process.env.AISSTREAM_KEY ? 'enabled' : 'disabled (set AISSTREAM_KEY)'}`);
     startAis();

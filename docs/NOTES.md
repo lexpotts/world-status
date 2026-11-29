@@ -7,8 +7,10 @@ Services, keys and rate limits are in [SERVICES.md](SERVICES.md).
 
 ```
 server/index.mjs     Relay (Node, no deps): proxies + caches upstreams, AIS socket, GFS decoding
+server/usage.mjs     Per-service upstream request counting vs provider limits (management page)
 server/store.mjs     SQLite archive + persistent cache (tiers, retention, size cap)
 server/grib2.mjs     Minimal GRIB2 decoder (lat/lon grid, simple + complex/spatial-diff packing)
+admin.html, src/admin.ts  Server management page (reads /api/admin)
 src/main.ts          App shell: map, deck overlay, panel, time control, planets mode (DOM-heavy)
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
@@ -57,6 +59,21 @@ are archived too.
 and `/api/wind|gfs-t2m?time=` check the archive before going upstream. A gap returns
 `{ unavailable, short: 'not recorded' }` with HTTP 200 — the panel shows a grey note, not an error.
 Wind/temperature older than NOAA's ~10 days no longer waste NOMADS requests.
+
+## Management page and usage tracking
+
+`/api/admin` (read-only) feeds `admin.html`. Every outbound request goes through `upstream()`
+in the relay, which counts it per service (`server/usage.mjs`): exact timestamps in memory for
+short windows, hourly bins saved in the store so daily budgets survive restarts. OpenSky reports
+its remaining credits in a response header; when that shows more usage than we counted (calls
+made before tracking, or other tools on the same IP), the page uses OpenSky's number.
+404s count as requests, not failures (GFS runs not published yet, empty tiles).
+
+Admin actions (`POST /api/admin/{prune,clear-memory,run-job,flush-usage}`) require a loopback
+connection **and** an `X-WS-Admin: 1` header. The header can't be sent cross-site without a CORS
+preflight, which the relay never approves, so a website you visit can't trigger them. The relay
+binds to `127.0.0.1` unless `RELAY_HOST` says otherwise. Tests check both, and that no key value
+ever appears in `/api/admin`.
 
 ## Layer model
 

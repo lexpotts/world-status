@@ -57,6 +57,12 @@ The relay keeps a SQLite archive (see [NOTES.md](NOTES.md#storage)). Effects on 
 - **SWPC**: Kp, solar wind, IMF and X-rays kept forever (NOAA itself keeps 1–7 days).
 - **GVP, NSIDC**: kept across restarts, so a restart doesn't re-request them.
 
+## Watching usage
+
+The management page (`/admin.html`) shows each relay-side service's requests over the last 24 h
+and usage against the limits above. Browser-direct sources (GIBS, USGS earthquakes, EONET, NCEI,
+RainViewer, CARTO, EOX, terrain, EMAG2, gravity) aren't counted there.
+
 ## If something breaks
 
 1. Run `npm run test:live` — it names the service and the missing layer/field.

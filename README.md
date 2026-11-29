@@ -80,6 +80,21 @@ infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USG
 lon/lat maps into web mercator in the browser; Atlas view reprojects a whole-body
 image (cached by the relay in `.cache/`) into any projection.
 
+## Server management page
+
+Open **http://localhost:5173/admin.html** (or the ⚙ button on the map panel) to see:
+
+- relay uptime, memory, archive size against its cap, disk cache, recorder and AIS status
+- API keys: whether each is set (values never leave the relay), what it unlocks, its limit
+- every upstream service the relay calls: requests in the last 24 h (hourly chart), usage against
+  the provider's limit (OpenSky credits use OpenSky's own remaining count), last success and error
+- the archive by tier and source, time series, disk cache files and memory cache entries
+- recorder jobs with their last run, status and next run, plus **Run now**, **Prune** and
+  **Clear memory cache**
+
+Actions only work from this machine. The relay listens on `127.0.0.1` by default
+(`RELAY_HOST=0.0.0.0` to expose it — it has no login).
+
 ## History archive
 
 While the relay runs it records history into `.cache/world-status.db` (SQLite, built into
