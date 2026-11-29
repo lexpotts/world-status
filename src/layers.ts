@@ -1,6 +1,6 @@
-import { IconLayer, PathLayer, ScatterplotLayer, SolidPolygonLayer } from '@deck.gl/layers';
+import { IconLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import * as sat from 'satellite.js';
-import type { AtlasPoint, Ctx, DeckDef, LayerDef, RasterDef, RGBA, WindDef } from './types';
+import type { AtlasPoint, Ctx, DeckDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
 import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, ramp } from './util';
@@ -369,30 +369,39 @@ export function antisolar(d: Date): [number, number] {
   const { lat, lon } = subsolar(d);
   return [lon > 0 ? lon - 180 : lon + 180, -lat];
 }
-export function nightPolygon(d: Date): [number, number][] {
+/**
+ * Sun elevation (degrees) on a 1° grid. Drawn as an image (like the temperature field) rather than
+ * a polygon: a hemisphere-sized polygon gets split into a few huge flat triangles that cut through
+ * the curved globe, so the terminator came out straight and parts sank under the surface and flickered.
+ * An image is draped on the globe properly and gives smooth twilight bands.
+ */
+function sunElevationGrid(d: Date): FieldGrid {
   const { lat: dec, lon: slon } = subsolar(d);
-  const rad = Math.PI / 180;
-  const pts: [number, number][] = [];
-  const t = Math.tan((Math.abs(dec) < 0.01 ? 0.01 : dec) * rad);
-  for (let lon = -180; lon <= 180; lon += 2) {
-    pts.push([lon, Math.atan(-Math.cos((lon - slon) * rad) / t) / rad]);
+  const r = Math.PI / 180;
+  const nx = 360, ny = 181;
+  const values = new Float32Array(nx * ny);
+  const sd = Math.sin(dec * r), cd = Math.cos(dec * r);
+  for (let y = 0; y < ny; y++) {
+    const lat = (90 - y) * r, sl = Math.sin(lat), cl = Math.cos(lat);
+    for (let x = 0; x < nx; x++) {
+      const lon = (-180 + x) * r;
+      values[y * nx + x] = Math.asin(Math.max(-1, Math.min(1, sl * sd + cl * cd * Math.cos(lon - slon * r)))) / r;
+    }
   }
-  const pole = dec > 0 ? -89.9 : 89.9;
-  pts.push([180, pole], [-180, pole]);
-  return pts;
+  return { nx, ny, lo1: -180, la1: 90, dx: 1, dy: 1, values };
 }
-const daynight: DeckDef<null> = {
-  id: 'daynight', name: 'Day / night terminator', group: 'Context', kind: 'deck', defaultOn: true,
-  desc: 'Where the sun is currently up. Computed locally from the solar position.',
-  source: { label: 'computed', url: 'https://en.wikipedia.org/wiki/Terminator_(solar)' },
-  tickMs: 60_000,
-  load: async () => null,
-  render: (_d, ctx) =>
-    new SolidPolygonLayer({
-      id: 'daynight', data: [{ polygon: nightPolygon(ctx.now) }],
-      getPolygon: (x: any) => x.polygon, getFillColor: [0, 0, 20, 90],
-      updateTriggers: { getPolygon: Math.floor(ctx.now.getTime() / 60_000) },
-    }),
+// Darkness by sun elevation: day → civil (0 to -6°) → nautical (-12°) → astronomical twilight (-18°) → night.
+const NIGHT_STOPS: [number, RGBA][] = [
+  [-18, [0, 2, 12, 165]], [-12, [0, 2, 14, 140]], [-6, [0, 3, 18, 100]], [-0.8, [0, 4, 20, 45]], [0.5, [0, 4, 20, 0]], [90, [0, 4, 20, 0]],
+];
+const daynight: FieldDef = {
+  id: 'daynight', name: 'Day / night & twilight', group: 'Context', kind: 'field', defaultOn: true,
+  desc: 'Where the sun is up, with civil, nautical and astronomical twilight bands. Computed locally from the solar position.',
+  source: { label: 'computed', url: 'https://en.wikipedia.org/wiki/Twilight' },
+  legend: legendRamp(['rgba(0,4,20,0)', 'rgba(0,4,20,.2)', 'rgba(0,3,18,.4)', 'rgba(0,2,14,.55)', 'rgba(0,2,12,.65)'], ['day', 'civil', 'nautical', '', 'night']),
+  history: 'Any time.',
+  stops: NIGHT_STOPS, opacity: 1, refreshMs: 60_000,
+  load: async (ctx) => sunElevationGrid(ctx.now),
 };
 
 // ============================================================== rasters

@@ -133,7 +133,7 @@ map.on('move', () => { wind.viewChanged(); if (state.body !== 'earth') rebuild()
 map.on('resize', () => wind.viewChanged());
 atlas.onChange = () => wind.viewChanged();
 // Handy for poking at things from the devtools console during development.
-if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state, overlay } });
+if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state, overlay, rebuild: () => rebuild() } });
 
 async function loadWind(def: WindDef) {
   setStatus(def.id, { loading: true, error: null });
@@ -171,7 +171,7 @@ map.on('click', (e) => {
 const deckDefs = () => LAYERS.filter((l): l is DeckDef =>
   l.kind === 'deck' && state.enabled.has(l.id) && !state.status.get(l.id)?.note);
 // Map (non-deck) layers stack by group, bottom to top; labels stay above all of them.
-const MAP_Z = ['Imagery', 'Geophysics', 'Ocean & ice', 'Temperature', 'Air quality', 'Volcanoes', 'Weather'];
+const MAP_Z = ['Imagery', 'Geophysics', 'Ocean & ice', 'Temperature', 'Air quality', 'Volcanoes', 'Weather', 'Context'];
 type MapDef = RasterDef | FieldDef | DemDef;
 const mapOrder = LAYERS.filter((l): l is MapDef => l.kind === 'raster' || l.kind === 'field' || (l.kind === 'dem' && l.mode === 'relief'))
   .map((l, i) => ({ l, i }))
@@ -436,18 +436,34 @@ function toggle(id: string, on: boolean) {
 }
 
 /**
- * Stop z-fighting between overlays. In interleaved mode every deck layer writes depth and
- * passes on "less-or-equal", so anything lying exactly on the surface (fires, quakes, night
- * shading, icons, even overlapping circles within one layer) competes pixel by pixel.
- * Surface layers therefore don't write depth and simply stack in draw order (night shading
- * first, so it sits under the points). They still depth-test, so the globe keeps hiding the
- * far side. Satellites really are at altitude and keep normal depth.
+ * Stop z-fighting. Two separate causes:
+ *  1. Overlay vs overlay: in interleaved mode every deck layer writes depth with "less-or-equal",
+ *     so things lying exactly on the surface (fires, quakes, night shading, icons, overlapping
+ *     circles within one layer) fight pixel by pixel. Surface layers therefore don't write depth
+ *     and stack in draw order instead.
+ *  2. Overlay vs globe: MapLibre and deck.gl each compute the surface depth in 32-bit floats along
+ *     different math paths, so a point "on" the ground lands a hair in front of or behind the globe,
+ *     flipping as the camera moves. deck's own polygon offset would fix this, but its MapLibre bridge
+ *     resets it (depthBias: 0). We set a GPU depth bias instead: the constant term is in units of the
+ *     depth buffer's resolution and the slope term grows at grazing angles (globe edge, tilted views),
+ *     so it adapts to the precision available. Measured: flicker drops to the no-depth-test floor
+ *     (tilted view ~28k → ~1.3k changing pixels per 0.02° rotation) without the far side showing.
+ *  3. Marker shape: see stackFlat (screen-sized circles drawn as billboards).
+ * Satellites are genuinely at altitude and keep normal depth.
  */
 const IN_3D = /^sat-(?!trails)/;
-const FLAT_PARAMS = { depthWriteEnabled: false };
+const FLAT_PARAMS = { depthWriteEnabled: false, depthBias: -128, depthBiasSlopeScale: -4 };
 function stackFlat(layers: any[]) {
-  const ordered = [...layers].sort((a, b) => Number(b.id === 'daynight') - Number(a.id === 'daynight'));
-  return ordered.map((l) => (IN_3D.test(l.id) ? l : l.clone({ parameters: { ...(l.props.parameters ?? {}), ...FLAT_PARAMS } })));
+  return layers.map((l) => {
+    if (IN_3D.test(l.id)) return l;
+    const extra: Record<string, unknown> = { parameters: { ...(l.props.parameters ?? {}), ...FLAT_PARAMS } };
+    // Screen-sized circles in deck's default (flat) mode offset their corners along the globe's 3D
+    // axes, not the curved surface, so away from the view center they slice into the sphere and get
+    // half-hidden — the worst flicker (quakes). Billboard mode pins the marker's depth to the surface
+    // in front of it and hides far-side markers with an exact ray-vs-sphere test instead.
+    if (l.constructor?.layerName === 'ScatterplotLayer') extra.billboard = true;
+    return l.clone(extra);
+  });
 }
 
 let rebuildQueued = false;
