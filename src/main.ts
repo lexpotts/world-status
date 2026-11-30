@@ -100,10 +100,32 @@ const overlay = new MapboxOverlay({
 map.addControl(overlay as unknown as maplibregl.IControl);
 
 const atlas = new Atlas(document.getElementById('atlas') as HTMLCanvasElement);
+// Each loaded data object gets a number, so the Atlas can tell when a layer's points changed.
+const dataIds = new WeakMap<object, number>();
+let nextDataId = 1;
+const dataVersion = (v: unknown) => {
+  if (v == null || typeof v !== 'object') return '0';
+  if (!dataIds.has(v)) dataIds.set(v, nextDataId++);
+  return String(dataIds.get(v));
+};
 atlas.points = () => {
   if (state.body !== 'earth') return [];
-  const c = ctx();
-  return deckDefs().flatMap((d) => (d.atlas && state.data.has(d.id) ? [d.atlas(state.data.get(d.id), c)] : []));
+  const now = Date.now();
+  // Static layers can still change look over time (quake age colors, volcano status): refresh
+  // every 10 minutes when live (a full re-render with fires on is ~300 ms), or when the selected
+  // time changes. New data always refreshes immediately.
+  const when = state.time ? `t${state.time.getTime()}` : `m${Math.floor(now / 600_000)}`;
+  return deckDefs().flatMap((d) => {
+    if (!d.atlas || !state.data.has(d.id)) return [];
+    const data = state.data.get(d.id);
+    const dynamic = !!d.tickMs && d.tickMs < 60_000; // satellites: positions change every tick
+    return [{
+      id: d.id,
+      version: `${dataVersion(data)}:${dynamic ? (state.time ? when : Math.floor(now / d.tickMs!)) : when}`,
+      dynamic,
+      points: () => d.atlas!(data, ctx()),
+    }];
+  });
 };
 
 // ------------------------------------------------------------------ wind particles

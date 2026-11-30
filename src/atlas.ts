@@ -11,6 +11,13 @@ import land110 from 'world-atlas/land-110m.json';
 import land50 from 'world-atlas/land-50m.json';
 import type { AtlasPoint } from './types';
 
+/**
+ * One layer's points for the Atlas. `version` changes whenever its points would draw differently
+ * (new data, a new minute, a different selected time); `dynamic` sets (satellites) change every
+ * tick and are painted over a cached image of everything else.
+ */
+export interface PointSet { id: string; version: string; dynamic?: boolean; points: () => Iterable<AtlasPoint> }
+
 export const PROJECTIONS: Record<string, { label: string; make: () => GeoProjection; tilt?: boolean; rotate?: [number, number, number] }> = {
   orthographic: { label: 'Orthographic (globe)', make: geoOrthographic, tilt: true },
   winkel3: { label: 'Winkel tripel', make: geoWinkel3 },
@@ -38,8 +45,8 @@ export class Atlas {
   private dragging = false;
   private queued = false;
   visible = false;
-  /** Supplies the current point sets; called on every redraw. */
-  points: () => Iterable<AtlasPoint>[] = () => [];
+  /** Supplies the current point sets (cheap: points are only generated when a set's version changes). */
+  points: () => PointSet[] = () => [];
   /** Returns the antisolar point [lon, lat]; night is the hemisphere around it. */
   night: (() => [number, number]) | null = null;
   /** Called after every redraw (rotation, zoom, resize). */
@@ -48,6 +55,11 @@ export class Atlas {
   private limit = Math.PI;
   private viewSig = '';
   private wheelTimer = 0;
+  /** Everything except dynamic point sets, rendered once per view/data state (see draw()). */
+  private cache = document.createElement('canvas');
+  private cacheKey = '';
+  private lastKey = '';
+  private textureVersion = 0;
   /** Equirectangular surface image (other planets); replaces Earth's land outlines. */
   private texture: { w: number; h: number; data: Uint8ClampedArray } | null = null;
   private texCanvas = document.createElement('canvas');
@@ -56,6 +68,7 @@ export class Atlas {
 
   /** Set (or clear) the surface texture from an equirectangular image. */
   setTexture(img: HTMLImageElement | null) {
+    this.textureVersion++;
     if (!img) { this.texture = null; this.redraw(); return; }
     const c = document.createElement('canvas');
     c.width = img.naturalWidth; c.height = img.naturalHeight;
@@ -66,7 +79,7 @@ export class Atlas {
   }
 
   /** Reproject the texture pixel by pixel (inverse projection), coarser while dragging. */
-  private drawTexture(proj: GeoProjection, path: ReturnType<typeof geoPath>, w: number, h: number, clipped: boolean | undefined, center: [number, number], limit: number) {
+  private drawTexture(ctx: CanvasRenderingContext2D, proj: GeoProjection, path: ReturnType<typeof geoPath>, w: number, h: number, clipped: boolean | undefined, center: [number, number], limit: number) {
     const tex = this.texture!;
     const step = this.dragging ? 4 : 2;
     const tw = Math.ceil(w / step), th = Math.ceil(h / step);
@@ -85,7 +98,6 @@ export class Atlas {
     }
     this.texCanvas.width = tw; this.texCanvas.height = th;
     this.texCanvas.getContext('2d')!.putImageData(out, 0, 0);
-    const { ctx } = this;
     ctx.save();
     ctx.beginPath(); path(SPHERE as any); ctx.clip();
     ctx.imageSmoothingEnabled = true;
@@ -142,53 +154,95 @@ export class Atlas {
     requestAnimationFrame(() => { this.queued = false; this.draw(); });
   }
 
+  /**
+   * Two layers: a cached image (sphere, land or planet texture, night, static point sets, labels,
+   * outline) re-rendered only when the view or one of its sets changes, and the dynamic sets
+   * (satellites, every second) painted on top. If nothing changed at all, nothing is drawn: before
+   * this, an idle Atlas re-rendered ~100k points every second (~200 ms each time).
+   */
   private draw() {
     const { canvas, ctx } = this;
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.clientWidth, h = canvas.clientHeight;
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
 
     const proj = this.proj.rotate(this.rot);
     // Keep the map clear of the side panel on desktop layouts.
     const panelOpen = w > 700 && !document.body.classList.contains('panel-collapsed');
     proj.fitExtent([[panelOpen ? 344 : 24, 24], [w - 24, h - 24]], SPHERE as any);
     proj.scale(proj.scale() * this.zoom);
-    const path = geoPath(proj, ctx);
     const clipped = PROJECTIONS[this.key].tilt;
     const center: [number, number] = (this.center = [-this.rot[0], -this.rot[1]]);
     const limit = (this.limit = clipped ? (this.key === 'orthographic' ? Math.PI / 2 : Math.PI * 0.98) : Math.PI);
 
+    const viewSig = `${this.key}|${this.rot}|${this.zoom}|${w}|${h}|${panelOpen}|${dpr}`;
+    const sets = this.points();
+    const staticSets = sets.filter((s) => !s.dynamic), dynamicSets = sets.filter((s) => s.dynamic);
+    const staticKey = [
+      viewSig, this.dragging, this.textureVersion,
+      this.night ? Math.floor(Date.now() / 600_000) : '-', // the terminator moves ~2.5° per 10 min
+      this.labels.length ? `${this.labels.length}:${this.labels[0].name}` : '-',
+      staticSets.map((s) => `${s.id}:${s.version}`).join(','),
+    ].join('|');
+    const fullKey = `${staticKey}|${dynamicSets.map((s) => `${s.id}:${s.version}`).join(',')}`;
+
+    if (fullKey !== this.lastKey) {
+      if (staticKey !== this.cacheKey) {
+        const cache = this.cache;
+        if (cache.width !== pw || cache.height !== ph) { cache.width = pw; cache.height = ph; }
+        const g = cache.getContext('2d')!;
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, h);
+        this.drawBase(g, proj, w, h, clipped, center, limit);
+        this.drawPoints(g, staticSets, proj, clipped, center, limit);
+        this.drawLabels(g, proj, clipped, center, limit);
+        g.beginPath(); geoPath(proj, g)(SPHERE as any);
+        g.strokeStyle = 'rgba(170,190,220,0.4)'; g.lineWidth = 1; g.stroke();
+        this.cacheKey = staticKey;
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
+      ctx.drawImage(this.cache, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.drawPoints(ctx, dynamicSets, proj, clipped, center, limit);
+      this.lastKey = fullKey;
+    }
+
+    // Only signal real view changes (not data refreshes) so overlay trails survive.
+    if (viewSig !== this.viewSig) { this.viewSig = viewSig; this.onChange?.(); }
+  }
+
+  private drawBase(g: CanvasRenderingContext2D, proj: GeoProjection, w: number, h: number, clipped: boolean | undefined, center: [number, number], limit: number) {
+    const path = geoPath(proj, g);
     const css = getComputedStyle(document.documentElement);
-    ctx.beginPath(); path(SPHERE as any);
-    ctx.fillStyle = css.getPropertyValue('--ocean').trim() || '#0b1624'; ctx.fill();
-
+    g.beginPath(); path(SPHERE as any);
+    g.fillStyle = css.getPropertyValue('--ocean').trim() || '#0b1624'; g.fill();
     if (this.texture) {
-      this.drawTexture(proj, path, w, h, clipped, center, limit);
-      ctx.beginPath(); path(GRATICULE);
-      ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 0.6; ctx.stroke();
+      this.drawTexture(g, proj, path, w, h, clipped, center, limit);
+      g.beginPath(); path(GRATICULE);
+      g.strokeStyle = 'rgba(255,255,255,0.10)'; g.lineWidth = 0.6; g.stroke();
     } else {
-      ctx.beginPath(); path(GRATICULE);
-      ctx.strokeStyle = 'rgba(140,170,210,0.12)'; ctx.lineWidth = 0.6; ctx.stroke();
-
-      ctx.beginPath(); path((this.dragging ? LAND_LO : LAND_HI) as any);
-      ctx.fillStyle = css.getPropertyValue('--land').trim() || '#1c2633'; ctx.fill();
-      ctx.strokeStyle = 'rgba(170,190,220,0.35)'; ctx.lineWidth = 0.5; ctx.stroke();
+      g.beginPath(); path(GRATICULE);
+      g.strokeStyle = 'rgba(140,170,210,0.12)'; g.lineWidth = 0.6; g.stroke();
+      g.beginPath(); path((this.dragging ? LAND_LO : LAND_HI) as any);
+      g.fillStyle = css.getPropertyValue('--land').trim() || '#1c2633'; g.fill();
+      g.strokeStyle = 'rgba(170,190,220,0.35)'; g.lineWidth = 0.5; g.stroke();
     }
-
     if (this.night) {
-      ctx.beginPath(); path(geoCircle().center(this.night()).radius(90)());
-      ctx.fillStyle = 'rgba(0,0,20,0.35)'; ctx.fill();
+      g.beginPath(); path(geoCircle().center(this.night()).radius(90)());
+      g.fillStyle = 'rgba(0,0,20,0.35)'; g.fill();
     }
+  }
 
-    // Points: grouped by color so the canvas parses each color once (was one parse per point:
-    // ~83k switches, ~480 ms with fires on). While zooming/dragging only every k-th point is drawn.
+  /**
+   * Points grouped by color so the canvas parses each color once (one parse per point was ~83k
+   * switches, ~480 ms with fires on). While zooming/dragging only every k-th point is drawn.
+   */
+  private drawPoints(g: CanvasRenderingContext2D, sets: PointSet[], proj: GeoProjection, clipped: boolean | undefined, center: [number, number], limit: number) {
     const all: AtlasPoint[] = [];
-    for (const set of this.points()) for (const p of set) all.push(p);
+    for (const set of sets) for (const p of set.points()) all.push(p);
+    if (!all.length) return;
     const step = this.dragging ? Math.max(1, Math.ceil(all.length / 15000)) : 1;
     const groups = new Map<number, AtlasPoint[]>();
     for (let i = 0; i < all.length; i += step) {
@@ -199,35 +253,32 @@ export class Atlas {
     const zs = Math.sqrt(this.zoom);
     for (const [, pts] of groups) {
       const c = pts[0].color;
-      ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})`;
-      ctx.beginPath();
+      g.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})`;
+      g.beginPath();
       for (const p of pts) {
         if (clipped && geoDistance([p.lon, p.lat], center) > limit) continue;
         const xy = proj([p.lon, p.lat]);
         if (!xy) continue;
         const s = p.size * zs;
-        ctx.rect(xy[0] - s / 2, xy[1] - s / 2, s, s);
+        g.rect(xy[0] - s / 2, xy[1] - s / 2, s, s);
       }
-      ctx.fill();
+      g.fill();
     }
+  }
 
-    ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
-    ctx.textBaseline = 'middle';
+  private drawLabels(g: CanvasRenderingContext2D, proj: GeoProjection, clipped: boolean | undefined, center: [number, number], limit: number) {
+    if (!this.labels.length) return;
+    g.font = '11px ui-sans-serif, system-ui, sans-serif';
+    g.textBaseline = 'middle';
     for (const l of this.labels) {
       if (clipped && geoDistance([l.lon, l.lat], center) > limit) continue;
       const xy = proj([l.lon, l.lat]);
       if (!xy) continue;
-      ctx.fillStyle = l.color;
-      ctx.beginPath(); ctx.arc(xy[0], xy[1], 3.5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.strokeText(l.name, xy[0] + 6, xy[1]);
-      ctx.fillStyle = '#fff'; ctx.fillText(l.name, xy[0] + 6, xy[1]);
+      g.fillStyle = l.color;
+      g.beginPath(); g.arc(xy[0], xy[1], 3.5, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 3; g.strokeText(l.name, xy[0] + 6, xy[1]);
+      g.fillStyle = '#fff'; g.fillText(l.name, xy[0] + 6, xy[1]);
     }
-
-    ctx.beginPath(); path(SPHERE as any);
-    ctx.strokeStyle = 'rgba(170,190,220,0.4)'; ctx.lineWidth = 1; ctx.stroke();
-    // Only signal real view changes (not data refreshes) so overlay trails survive.
-    const sig = `${this.key}|${this.rot}|${this.zoom}|${w}|${h}|${panelOpen}`;
-    if (sig !== this.viewSig) { this.viewSig = sig; this.onChange?.(); }
   }
 
   // ---- helpers for overlays (wind particles) drawn on a separate canvas
