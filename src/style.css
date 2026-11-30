@@ -108,10 +108,28 @@ body.historical .time input[type='date'], body.historical .hour { color: var(--h
 .layer .name { flex: 1; }
 .layer .status { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .layer.err .status { color: var(--err); }
+/* Row details (description, source, history) live in a popover beside the panel instead of
+   expanding the row; only an enabled layer's opacity slider stays inline. */
 .layer .more { display: none; padding: 0 8px 8px 29px; }
-.layer.on .more, .layer:hover .more { display: block; }
+.layer.on .more:has(.opacity) { display: block; }
+.layer .more p { display: none; margin: 0 0 4px; font-size: 11.5px; color: var(--dim); }
 .layer:not(.on) .more input { display: none; }
-.layer .more p { margin: 0 0 4px; font-size: 11.5px; color: var(--dim); }
+.layer.info-open > label { background: rgba(103, 183, 255, 0.08); }
+
+#layer-info {
+  position: fixed; z-index: 4; width: 300px; max-height: 60vh; overflow-y: auto;
+  background: var(--panel-solid); border: 1px solid var(--line); border-radius: 9px;
+  padding: 10px 12px; font-size: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+#layer-info[hidden] { display: none; }
+#layer-info h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 650; }
+#layer-info p { margin: 0 0 6px; color: var(--text); line-height: 1.45; }
+#layer-info p.hist { color: var(--dim); margin: 0; }
+#layer-info .status-line { margin: 0 0 6px; color: var(--dim); }
+#layer-info::before {
+  content: ''; position: absolute; left: -6px; top: var(--arrow-y, 14px); width: 10px; height: 10px;
+  background: var(--panel-solid); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg);
+}
 .errmsg { color: var(--err); }
 .opacity { width: 100%; accent-color: var(--accent); height: 14px; }
 
@@ -156,6 +174,10 @@ body.panel-collapsed #panel #layers { display: none; }
 body.panel-collapsed #selection { left: 12px; }
 
 @media (max-width: 700px) {
+  /* No room beside the panel on phones: details go back inline, under the hovered/enabled row. */
+  #layer-info { display: none !important; }
+  .layer:hover .more, .layer.on .more { display: block; }
+  .layer:hover .more p { display: block; }
   #panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 55vh; }
   body.panel-collapsed #panel { bottom: 8px; top: auto; }
   #legend { display: none; }

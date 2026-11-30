@@ -568,6 +568,51 @@ for (const g of groups) {
   panel.appendChild(sec);
 }
 
+// ------------------------------------------------------------------ layer details popover
+// Hovering (or focusing) a layer row shows its description, source and history in a box to the
+// right of the panel, so rows never jump. The box stays open while the pointer is over it, so
+// its links (data source) can be clicked.
+const info = $('#layer-info');
+let infoRow: HTMLElement | null = null;
+let infoHide = 0;
+function showLayerInfo(row: HTMLElement) {
+  if (window.innerWidth <= 700) return; // phones: details are shown inline instead (CSS)
+  clearTimeout(infoHide);
+  infoRow?.classList.remove('info-open');
+  infoRow = row;
+  row.classList.add('info-open');
+  const name = row.querySelector('.name')?.textContent ?? '';
+  const status = row.querySelector('.status') as HTMLElement | null;
+  const statusText = status?.textContent ? `${status.textContent}${status.title ? ` · ${status.title}` : ''}` : '';
+  info.innerHTML = `<h4>${esc(name)}</h4>${statusText ? `<div class="status-line small">${esc(statusText)}</div>` : ''}` +
+    [...row.querySelectorAll('.more p')].map((p) => p.outerHTML).join('');
+  info.hidden = false;
+  // Beside the panel, level with the row; kept on screen, with the arrow pointing at the row.
+  const panelBox = $('#panel').getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  const h = info.offsetHeight;
+  const top = Math.max(8, Math.min(window.innerHeight - h - 8, rowBox.top - 6));
+  info.style.left = `${panelBox.right + 10}px`;
+  info.style.top = `${top}px`;
+  info.style.setProperty('--arrow-y', `${Math.max(8, Math.min(h - 18, rowBox.top + rowBox.height / 2 - top - 5))}px`);
+}
+function hideLayerInfo(delay = 120) {
+  clearTimeout(infoHide);
+  infoHide = window.setTimeout(() => { info.hidden = true; infoRow?.classList.remove('info-open'); infoRow = null; }, delay);
+}
+panel.addEventListener('pointerover', (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>('.layer');
+  if (row && row !== infoRow) showLayerInfo(row);
+  else if (row) clearTimeout(infoHide);
+  else hideLayerInfo(); // group headings, toolbar
+});
+panel.addEventListener('pointerleave', () => hideLayerInfo());
+panel.addEventListener('focusin', (e) => { const row = (e.target as HTMLElement).closest<HTMLElement>('.layer'); if (row) showLayerInfo(row); });
+panel.addEventListener('focusout', () => hideLayerInfo());
+panel.addEventListener('scroll', () => hideLayerInfo(0), true);
+info.addEventListener('pointerenter', () => clearTimeout(infoHide));
+info.addEventListener('pointerleave', () => hideLayerInfo());
+
 function ago(ms: number) {
   const s = Math.round((Date.now() - ms) / 1000);
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
