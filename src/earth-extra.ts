@@ -2,7 +2,7 @@
 // temperature, sea ice + ice flow, more imagery, geophysics and terrain.
 import { IconLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA } from './types';
-import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, ramp } from './util';
+import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, paletteLegend, ramp } from './util';
 
 const DAY = 86400_000;
 const rgb = (c: RGBA) => `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -224,18 +224,21 @@ const monthStart = (ctx: Ctx, lagMonths: number) => {
 const temperatureRasters: RasterDef[] = [
   {
     id: 'lst', name: 'Land surface temperature (day)', group: 'Temperature', kind: 'raster', dated: true,
+    legend: paletteLegend('MODIS_Terra_Land_Surface_Temp_Day'),
     desc: 'How hot the ground itself is (MODIS Terra, daytime pass) — urban heat islands, deserts, heatwaves.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.75, history: 'Daily since 2000.',
     tiles: gibs('MODIS_Terra_Land_Surface_Temp_Day', 'GoogleMapsCompatible_Level7', 'png'),
   },
   {
     id: 'airs-t', name: 'Surface air temperature (AIRS, daily)', group: 'Temperature', kind: 'raster', dated: true,
+    legend: paletteLegend('AIRS_L3_Surface_Air_Temperature_Daily_Day'),
     desc: 'Satellite-retrieved near-surface air temperature, daytime orbit. Lags about 5 days.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.7, history: 'Daily since 2002.',
     tiles: gibs('AIRS_L3_Surface_Air_Temperature_Daily_Day', 'GoogleMapsCompatible_Level6', 'png'),
   },
   {
     id: 'merra-t', name: 'Air temperature (MERRA-2, monthly)', group: 'Temperature', kind: 'raster',
+    legend: paletteLegend('MERRA2_2m_Air_Temperature_Monthly'),
     desc: 'Monthly mean 2 m air temperature from NASA’s MERRA-2 reanalysis — compare months and decades.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.7, dated: true, history: 'Monthly since 1980 (uses the selected month; live shows two months ago).',
     tiles: (ctx) => [`https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MERRA2_2m_Air_Temperature_Monthly/default/${monthStart(ctx, 2)}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`],
@@ -305,6 +308,7 @@ const seaIceCard: DeckDef<{ north: IceHemi; south: IceHemi }> = {
 const iceRasters: RasterDef[] = [
   {
     id: 'sea-ice', name: 'Sea ice concentration', group: 'Ocean & ice', kind: 'raster', dated: true,
+    legend: paletteLegend('GHRSST_L4_MUR_Sea_Ice_Concentration'),
     desc: 'Fraction of the sea surface covered by ice (GHRSST MUR analysis). Step through dates to watch it grow and melt.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.85, history: 'Daily since 2002.',
     tiles: gibs('GHRSST_L4_MUR_Sea_Ice_Concentration', 'GoogleMapsCompatible_Level7', 'png'),
@@ -322,6 +326,7 @@ const iceRasters: RasterDef[] = [
 // ============================================================== volcanoes: gas
 const so2: RasterDef = {
   id: 'so2', name: 'Volcanic SO₂ plumes', group: 'Volcanoes', kind: 'raster', dated: true,
+  legend: paletteLegend('OMI_SO2_Middle_Troposphere'),
   desc: 'Sulfur dioxide in the middle troposphere (OMI) — tracks eruption plumes and degassing volcanoes.',
   source: GIBS_SRC, maxzoom: 6, opacity: 0.8, history: 'Daily since 2005.',
   tiles: gibs('OMI_SO2_Middle_Troposphere', 'GoogleMapsCompatible_Level6', 'png'),
@@ -349,6 +354,7 @@ const geoTiles = (layer: string, tms: string) => (ctx: Ctx) =>
 const imagery: RasterDef[] = [
   {
     id: 'geo-ir', name: 'Geostationary infrared (every 10 min)', group: 'Imagery', kind: 'raster', composite: true,
+    legend: paletteLegend('GOES-East_ABI_Band13_Clean_Infrared'),
     desc: 'Clouds day and night from GOES-East, GOES-West and Himawari (clean IR band 13). Covers the Americas, Pacific and East Asia.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.85, historyLimitMs: 80 * DAY, history: '10-minute frames, about the last 3 months.',
     tiles: (ctx) => [

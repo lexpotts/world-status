@@ -753,13 +753,14 @@ function renderLegend() {
   const fixed = LAYERS.filter((l) => on(l) && l.legend && !isOrderable(l));
   const ordered = LAYERS.filter((l): l is OrderDef => on(l) && isOrderable(l)).sort((a, b) => rankOf(b.id) - rankOf(a.id));
   $('#legend').innerHTML =
-    fixed.map((l) => `<div class="legend-item"><div class="lg-head"><b>${l.name}</b></div>${l.legend}</div>`).join('') +
+    fixed.map((l) => `<div class="legend-item"><b>${l.name}</b>${l.legend}</div>`).join('') +
+    // Controls sit in an overlay over the item (shown on hover/focus), so the box never resizes.
     ordered.map((l) => `<div class="legend-item ordered" data-id="${l.id}">
-      <div class="lg-head">
+      <b>${l.name}</b>${l.legend ?? ''}
+      <div class="lg-ctrl">
         <button class="grip" type="button" title="Drag to reorder (or focus and use the arrow keys)" aria-label="Reorder ${esc(l.name)}: arrow keys move it up or down">⠿</button>
-        <b>${l.name}</b>
         <input class="opacity" type="range" min="0" max="1" step="0.05" value="${layerOpacity(l)}" aria-label="${esc(l.name)} opacity" title="Opacity">
-      </div>${l.legend ?? ''}</div>`).join('');
+      </div></div>`).join('');
 }
 const layerOpacity = (l: OrderDef) => (l.kind === 'deck' ? state.opacity.get(l.id) ?? 1 : opacityOf(l));
 let legendDrag: { item: HTMLElement; pointer: number } | null = null;

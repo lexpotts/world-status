@@ -109,6 +109,10 @@ layers are re-stacked with `moveLayer`; deck layers get a `beforeId` of the near
 them (none = on top, above labels). Layers added later slot in at their default place
 (`mergeOrder`). Wind particles and base-map parts aren't orderable. Opacity sliders sit on the
 legend items too (deck layers use the layer `opacity` prop).
+Handle and slider sit in an overlay over the item (`.lg-ctrl`), shown on hover/focus, so items
+never resize. Rasters drawn in a provider's palette get their legend from `src/legends.gen.ts`,
+generated from GIBS colormaps and RainViewer's color table by `node scripts/gen-legends.mjs`; a
+registry test fails if a non-imagery raster or field has no legend.
 
 ## Decisions
 

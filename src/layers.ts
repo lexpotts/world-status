@@ -5,7 +5,7 @@ import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
 import { REFERENCE_LAYERS } from './reference';
 import { LIGHTNING_LAYERS } from './lightning';
-import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, ramp } from './util';
+import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, paletteLegend, ramp } from './util';
 import { aisTypeLabel, flagFromMmsi } from '../shared/ais.mjs';
 export { esc, fmt, json };
 
@@ -414,6 +414,7 @@ const daynight: FieldDef = {
 const rasters: RasterDef[] = [
   {
     id: 'radar', name: 'Precipitation radar (live)', group: 'Weather', kind: 'raster', defaultOn: true,
+    legend: paletteLegend('rainviewer'),
     desc: 'Latest composite of national weather radars (≈10 min old). Only where ground radar exists.',
     source: { label: 'RainViewer', url: 'https://www.rainviewer.com/api.html' },
     maxzoom: 7, opacity: 0.75, refreshMs: 10 * 60_000,
@@ -428,12 +429,14 @@ const rasters: RasterDef[] = [
   },
   {
     id: 'precip-sat', name: 'Precipitation rate (satellite)', group: 'Weather', kind: 'raster', dated: true,
+    legend: paletteLegend('IMERG_Precipitation_Rate'),
     desc: 'GPM IMERG global rainfall estimate, including oceans. Lags 1–2 days.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.8,
     tiles: gibs('IMERG_Precipitation_Rate', 'GoogleMapsCompatible_Level6', 'png'),
   },
   {
     id: 'cloudtop', name: 'Cloud top temperature', group: 'Weather', kind: 'raster', dated: true,
+    legend: paletteLegend('MODIS_Terra_Cloud_Top_Temp_Day'),
     desc: 'MODIS Terra daytime cloud-top temperature — cold (high, stormy) tops show bright.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.7,
     tiles: gibs('MODIS_Terra_Cloud_Top_Temp_Day', 'GoogleMapsCompatible_Level6', 'png'),
@@ -458,36 +461,42 @@ const rasters: RasterDef[] = [
   },
   {
     id: 'aod', name: 'Aerosol optical depth', group: 'Air quality', kind: 'raster', dated: true,
+    legend: paletteLegend('MODIS_Combined_MAIAC_L2G_AerosolOpticalDepth'),
     desc: 'MODIS MAIAC haze/smoke/dust loading — the best global daily proxy for particulate pollution.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.75,
     tiles: gibs('MODIS_Combined_MAIAC_L2G_AerosolOpticalDepth', 'GoogleMapsCompatible_Level7', 'png'),
   },
   {
     id: 'aerosol-index', name: 'UV aerosol index (smoke/dust)', group: 'Air quality', kind: 'raster', dated: true,
+    legend: paletteLegend('OMPS_NOAA21_NadirMapper_AerosolIndex_380'),
     desc: 'OMPS absorbing aerosol index, good for tracking wildfire smoke and Saharan dust over clouds.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.7,
     tiles: gibs('OMPS_NOAA21_NadirMapper_AerosolIndex_380', 'GoogleMapsCompatible_Level6', 'png'),
   },
   {
     id: 'co', name: 'Carbon monoxide (500 hPa)', group: 'Air quality', kind: 'raster', dated: true,
+    legend: paletteLegend('AIRS_L2_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Day'),
     desc: 'AIRS mid-troposphere CO — fire and industrial plumes in transport.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.65,
     tiles: gibs('AIRS_L2_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Day', 'GoogleMapsCompatible_Level6', 'png'),
   },
   {
     id: 'sst', name: 'Sea surface temperature', group: 'Ocean & ice', kind: 'raster', dated: true,
+    legend: paletteLegend('GHRSST_L4_MUR_Sea_Surface_Temperature'),
     desc: 'GHRSST MUR daily analysis. Lags ~1 day.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.8,
     tiles: gibs('GHRSST_L4_MUR_Sea_Surface_Temperature', 'GoogleMapsCompatible_Level7', 'png'),
   },
   {
     id: 'sst-anom', name: 'SST anomaly', group: 'Ocean & ice', kind: 'raster', dated: true,
+    legend: paletteLegend('GHRSST_L4_MUR_Sea_Surface_Temperature_Anomalies'),
     desc: 'How much warmer/colder than normal the ocean is today — marine heatwaves, El Niño.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.8,
     tiles: gibs('GHRSST_L4_MUR_Sea_Surface_Temperature_Anomalies', 'GoogleMapsCompatible_Level7', 'png'),
   },
   {
     id: 'snow', name: 'Snow cover', group: 'Ocean & ice', kind: 'raster', dated: true,
+    legend: paletteLegend('MODIS_Terra_NDSI_Snow_Cover'),
     desc: 'MODIS Terra daily snow cover (NDSI).',
     source: GIBS_SRC, maxzoom: 8, opacity: 0.8,
     tiles: gibs('MODIS_Terra_NDSI_Snow_Cover', 'GoogleMapsCompatible_Level8', 'png'),

@@ -44,6 +44,13 @@ describe('layer registry', () => {
     }
   });
 
+  test('data layers drawn in a color scale have a legend (photos and imagery need none)', () => {
+    const missing = LAYERS.filter((l) => (l.kind === 'raster' || l.kind === 'field') && l.group !== 'Imagery' && !l.legend).map((l) => l.id);
+    expect(missing).toEqual([]);
+    // Infrared imagery is a color scale too.
+    expect(LAYERS.find((l) => l.id === 'geo-ir')?.legend).toContain('ramp');
+  });
+
   test('layers without full history say what they have', () => {
     for (const l of LAYERS.filter((x) => x.liveOnly || x.historyLimitMs || x.historyStart)) {
       expect(l.history, `${l.id} needs a "history" line for the panel`).toBeTruthy();

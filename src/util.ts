@@ -1,3 +1,4 @@
+import { PALETTES } from './legends.gen';
 // Small helpers shared by the layer modules (kept separate to avoid import cycles).
 import type { Ctx, RGBA } from './types';
 
@@ -32,6 +33,13 @@ export function ramp(stops: [number, RGBA][], v: number): RGBA {
 export const legendRamp = (stops: string[], labels: string[]) =>
   `<div class="ramp" style="background:linear-gradient(90deg,${stops.join(',')})"></div>` +
   `<div class="ramp-labels">${labels.map((l) => `<span>${l}</span>`).join('')}</div>`;
+
+/** Legend for a raster drawn in someone else's palette (generated: scripts/gen-legends.mjs). */
+export const paletteLegend = (key: string) => {
+  const p = PALETTES[key];
+  if (!p) throw new Error(`no palette ${key}; add it to scripts/gen-legends.mjs`);
+  return legendRamp(p.stops, p.labels);
+};
 
 /** NASA GIBS daily WMTS tiles in web mercator. */
 export const gibs = (layer: string, tms: string, ext: 'jpg' | 'png', date?: string) => (ctx: Ctx) => [
