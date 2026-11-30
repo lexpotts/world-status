@@ -131,6 +131,24 @@ describe('hazards', () => {
   });
 });
 
+describe('the Sun', () => {
+  test('Helioviewer: closest image has a date and the spacecraft distance', async () => {
+    const d = await getJson(`https://api.helioviewer.org/v2/getClosestImage/?date=${new Date().toISOString().slice(0, 19)}Z&sourceId=10`);
+    expect(d.date).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+    expect(d.dsun).toBeGreaterThan(1.4e11);
+  });
+  test('Helioviewer: screenshot returns an image', async () => {
+    expect(await isImage(`https://api.helioviewer.org/v2/takeScreenshot/?date=2024-05-10T17:00:00Z&imageScale=8&layers=%5B19,1,100%5D&x0=0&y0=0&width=256&height=256&display=true&watermark=false`)).toBe(true);
+  });
+  test('NOAA active regions and 10.7 cm flux keep their fields', async () => {
+    const regions = await getJson('https://services.swpc.noaa.gov/json/solar_regions.json');
+    expect(regions[0]).toHaveProperty('observed_date');
+    expect(regions.some((r: any) => typeof r.latitude === 'number' && typeof r.longitude === 'number')).toBe(true);
+    const f = await getJson('https://services.swpc.noaa.gov/json/f107_cm_flux.json');
+    expect(f[0].flux).toBeGreaterThan(50);
+  }, 30_000); // NOAA's file server is sometimes slow
+});
+
 describe('lightning WMS', () => {
   const world = '-20037508,-20037508,20037508,20037508';
   const url = (id: string, t: Date | null) =>

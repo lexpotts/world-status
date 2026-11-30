@@ -41,6 +41,7 @@ export const SERVICES = {
   gvp: { label: 'Smithsonian GVP', match: /volcano\.si\.edu/ },
   nsidc: { label: 'NSIDC', match: /nsidc\.org/ },
   usgs_planetary: { label: 'USGS Astrogeology', match: /planetarymaps\.usgs\.gov/ },
+  helioviewer: { label: 'Helioviewer (solar images)', match: /api\.helioviewer\.org/ },
   itslive: { label: 'ITS_LIVE tiles', match: /glacierflow/ },
 };
 export function classify(url) {

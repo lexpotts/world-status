@@ -114,6 +114,14 @@ never resize. Rasters drawn in a provider's palette get their legend from `src/l
 generated from GIBS colormaps and RainViewer's color table by `node scripts/gen-legends.mjs`; a
 registry test fails if a non-imagery raster or field has no legend.
 
+**The Sun** (`src/sun.ts`, relay `/api/sun`, `/api/sun-image`, `/api/sun-now`) is a world like
+the planets but follows the time control. Helioviewer renders a 1024 px full-disk image (north up,
+disk radius 480 px, scale from the spacecraft's distance); the browser wraps it onto the sphere in
+Stonyhurst coordinates (lon 0 faces Earth, west positive) using the disk-center latitude B0, and
+paints a web-mercator canvas for MapLibre plus an equirectangular one for Atlas. The far side is
+never visible, so it stays dark. NOAA region longitudes are east-positive, so they're negated and
+rotated forward from 00 UT with Snodgrass differential rotation.
+
 ## Decisions
 
 - **deck.gl + MapLibre, not Google Maps** — Google only does Web Mercator + its 3D globe, needs billing.

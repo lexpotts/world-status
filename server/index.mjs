@@ -786,6 +786,118 @@ async function planetTexture(map, layer) {
 }
 
 
+// ---------------------------------------------------------------- the Sun (Helioviewer + NOAA SWPC)
+// Full-disk images come from Helioviewer (NASA/ESA), which serves SDO, GONG, Hinode and PROBA2 data
+// back to 2010 in every channel. Its API sends no CORS headers, so images come through here and are
+// kept on disk (a past image never changes). The browser reprojects the disk onto the sphere.
+export const SUN_SOURCES = new Set([8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 32, 94, 10001]);
+const HV = 'https://api.helioviewer.org/v2';
+const SUN_PX = 1024, SUN_R = 480; // the disk is drawn with this radius in a 1024 px square
+const SUN_DIR = path.join(CACHE_DIR, 'sun');
+const SUN_KEEP = 150; // ~1 MB each
+const AU = 1.495978707e11, R_SUN = 6.957e8;
+
+/** The image Helioviewer has closest to `t` (null = now) for one channel. */
+export async function sunInfo(source, t) {
+  if (!SUN_SOURCES.has(source)) throw new BadRequest('unknown solar source');
+  const when = t ?? Date.now();
+  const slot = Math.floor(when / (10 * 60_000)) * 10 * 60_000;
+  return cached(`sun:${source}:${slot}`, t == null ? 10 * 60_000 : 30 * DAY, async () => {
+    const d = await (await get(`${HV}/getClosestImage/?date=${new Date(slot).toISOString().slice(0, 19)}Z&sourceId=${source}`)).json();
+    if (!d?.date) throw new Error('Helioviewer has no image for this channel');
+    const date = d.date.replace(' ', 'T') + 'Z';
+    // Apparent solar radius from the spacecraft's distance (falls back to the header's own radius).
+    const rsunArcsec = d.dsun ? (Math.asin(R_SUN / d.dsun) * 180 / Math.PI) * 3600 : d.rsun && d.scale ? d.rsun * d.scale : 960;
+    const scale = +(rsunArcsec / SUN_R).toFixed(4);
+    return { source, name: d.name, date, size: SUN_PX, radius: SUN_R, image: `/api/sun-image?source=${source}&date=${encodeURIComponent(date)}&scale=${scale}` };
+  }, { persist: t != null });
+}
+
+/** A full-disk image (north up, disk centered, radius SUN_R px), cached on disk. */
+export async function sunImage(source, date, scale) {
+  if (!SUN_SOURCES.has(source)) throw new BadRequest('unknown solar source');
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(date)) throw new BadRequest('bad date');
+  if (!(scale > 0.3 && scale < 10)) throw new BadRequest('bad scale');
+  const file = path.join(SUN_DIR, `${source}_${date.replace(/\D/g, '')}_${scale}.png`);
+  try { return await fs.readFile(file); } catch { /* not cached */ }
+  const res = await get(`${HV}/takeScreenshot/?date=${date}&imageScale=${scale}&layers=%5B${source},1,100%5D` +
+    `&x0=0&y0=0&width=${SUN_PX}&height=${SUN_PX}&display=true&watermark=false`);
+  if (!(res.headers.get('content-type') || '').startsWith('image/')) throw new Error('Helioviewer returned no image');
+  const buf = Buffer.from(await res.arrayBuffer());
+  await fs.mkdir(SUN_DIR, { recursive: true });
+  await fs.writeFile(file, buf);
+  // Keep the newest SUN_KEEP images.
+  const files = await Promise.all((await fs.readdir(SUN_DIR)).map(async (f) => ({ f, t: (await fs.stat(path.join(SUN_DIR, f))).mtimeMs })));
+  for (const { f } of files.sort((a, b) => b.t - a.t).slice(SUN_KEEP)) await fs.rm(path.join(SUN_DIR, f), { force: true });
+  return buf;
+}
+
+/** Long-wave GOES X-ray flux (W/m²) → flare class, e.g. 3.4e-6 → "C3.4". */
+export function flareClass(flux) {
+  if (!(flux > 0)) return null;
+  const classes = [['X', 1e-4], ['M', 1e-5], ['C', 1e-6], ['B', 1e-7], ['A', 1e-8]];
+  const [c, base] = classes.find(([, b]) => flux >= b) ?? classes[classes.length - 1];
+  return `${c}${(flux / base).toFixed(1)}`;
+}
+
+/**
+ * Where a sunspot group is at time `t`, from NOAA's position at `t0` (Stonyhurst: longitude 0 faces
+ * Earth, west positive). Differential rotation (Snodgrass), minus Earth's orbital motion.
+ */
+export function rotateRegion(lat, lon, t0, t) {
+  const s2 = Math.sin((lat * Math.PI) / 180) ** 2;
+  const rate = 14.713 - 2.396 * s2 - 1.787 * s2 * s2 - 0.9856; // ° per day, as seen from Earth
+  return lon + (rate * (t - t0)) / DAY;
+}
+
+/** Active regions (NOAA, archived daily), GOES X-ray class and F10.7 radio flux at `t` (null = now). */
+export async function sunNow(t) {
+  const now = Date.now(), when = t ?? now;
+  const regions = await cached('swpc:regions', 3 * H, async () => {
+    const rows = await (await get('https://services.swpc.noaa.gov/json/solar_regions.json')).json();
+    // NOAA keeps ~30 days; archive each day's list.
+    const byDay = new Map();
+    for (const r of rows) (byDay.get(r.observed_date) ?? byDay.set(r.observed_date, []).get(r.observed_date)).push(r);
+    for (const [day, list] of byDay) { const t0 = Date.parse(`${day}T00:00:00Z`); if (!store().has('swpc:regions', t0)) store().put('swpc:regions', t0, list); }
+    return rows;
+  });
+  const f107 = await cached('swpc:f107', 6 * H, async () => {
+    const rows = await (await get('https://services.swpc.noaa.gov/json/f107_cm_flux.json')).json();
+    const series = rows.filter((r) => r.flux > 0).map((r) => [Date.parse(r.time_tag + 'Z'), +r.flux]).sort((a, b) => a[0] - b[0]); // NOAA lists newest first
+    store().putSeries('swpc:f107', series);
+    return series;
+  });
+  // Regions: the newest daily list at or before `when` (live file first, then the archive).
+  const day0 = Math.floor(when / DAY) * DAY;
+  let list = null, listT = null;
+  for (let d = day0; d >= day0 - 2 * DAY && !list; d -= DAY) {
+    const iso = new Date(d).toISOString().slice(0, 10);
+    const fromFile = regions.filter((r) => r.observed_date === iso);
+    if (fromFile.length) { list = fromFile; listT = d; }
+    else { const a = store().atOrBefore('swpc:regions', d, 0); if (a) { list = a.value; listT = a.t; } }
+  }
+  const out = {
+    regions: (list ?? []).filter((r) => r.latitude != null && r.longitude != null).map((r) => ({
+      region: r.region, lat: r.latitude,
+      // NOAA's longitude is east-positive; Stonyhurst is west-positive.
+      lon: +rotateRegion(r.latitude, -r.longitude, listT, when).toFixed(1),
+      area: r.area, spots: r.number_spots, spotClass: r.spot_class, magClass: r.mag_class,
+      prob: { c: r.c_flare_probability, m: r.m_flare_probability, x: r.x_flare_probability },
+      flares: { c: r.c_xray_events, m: r.m_xray_events, x: r.x_xray_events },
+    })),
+    regionsDate: listT ? new Date(listT).toISOString().slice(0, 10) : null,
+    xray: null, f107: null,
+  };
+  // X-ray: live from the space weather loader, past from its archive.
+  const xr = t == null ? (await cached('swpc', 5 * 60_000, loadSpaceWeather)).xray : store().series('swpc:xray', when - 2 * H, when);
+  const lastX = xr.filter((r) => r[0] <= when).at(-1);
+  if (lastX && when - lastX[0] < 2 * H) out.xray = { t: lastX[0], flux: lastX[1], class: flareClass(lastX[1]) };
+  const fs107 = (t == null ? f107 : store().series('swpc:f107', when - 3 * DAY, when)).filter((r) => r[0] <= when).at(-1);
+  if (fs107 && when - fs107[0] < 3 * DAY) out.f107 = { t: fs107[0], flux: fs107[1] };
+  return out;
+}
+
+
 // ---------------------------------------------------------------- admin / management page
 const KEY_INFO = [
   { env: ['AISSTREAM_KEY'], service: 'aisstream.io', unlocks: 'Ships layer and ship history', get: 'https://aisstream.io', limit: 'Free; caps not published' },
@@ -954,6 +1066,8 @@ export const routes = {
     if (t !== null && Date.now() - t > 6 * DAY) return [spaceWeatherAt(t), 3600];
     return [await cached('swpc', 5 * 60_000, loadSpaceWeather), 120];
   },
+  '/api/sun': async (q) => { const t = parseTime(q); return [await sunInfo(+q.get('source'), t), t == null ? 300 : 86400]; },
+  '/api/sun-now': async (q) => [await sunNow(parseTime(q)), 300],
   '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes, { persist: true }), 3600],
   '/api/seaice': async (q) => {
     const d = q.get('date') ? Date.parse(q.get('date')) : null;
@@ -995,13 +1109,20 @@ async function handle(req, res) {
   // Binary responses: proxied tiles and planetary textures.
   const tm = url.pathname.match(/^\/api\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.png$/);
   const pm = url.pathname === '/api/planet-texture';
-  if (tm || pm) {
+  const sm = url.pathname === '/api/sun-image';
+  if (tm || pm || sm) {
     try {
       if (tm) {
         if (!TILE_SOURCES[tm[1]]) return send(res, 404, { error: 'unknown tile source' });
         const t = await proxyTile(tm[1], tm[2], tm[3], tm[4]);
         res.writeHead(t.empty ? 204 : 200, { 'Content-Type': t.type, 'Cache-Control': 'public, max-age=86400', 'Access-Control-Allow-Origin': '*' });
         return res.end(t.buf);
+      }
+      if (sm) {
+        const q = url.searchParams;
+        const img = await sunImage(+(q.get('source') ?? ''), q.get('date') ?? '', +(q.get('scale') ?? ''));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' });
+        return res.end(img);
       }
       const buf = await planetTexture(url.searchParams.get('map') || '', url.searchParams.get('layer') || '');
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800', 'Access-Control-Allow-Origin': '*' });

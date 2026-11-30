@@ -23,6 +23,8 @@ export const RETENTION = {
   'swpc:wind': { tier: 'small', days: Infinity },
   'swpc:mag': { tier: 'small', days: Infinity },
   'swpc:xray': { tier: 'small', days: Infinity },
+  'swpc:f107': { tier: 'small', days: Infinity },
+  'swpc:regions': { tier: 'small', days: Infinity },
   'tle:stations': { tier: 'small', days: Infinity },
   'tle:visual': { tier: 'small', days: Infinity },
   'tle:gps-ops': { tier: 'small', days: Infinity },

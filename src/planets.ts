@@ -1,8 +1,10 @@
 // Other worlds: base maps from the USGS Astrogeology planetary WMS, plus a short
-// list of landing sites and landmark features per body.
+// list of landing sites and landmark features per body. The Sun is special (see sun.ts): live
+// images in many channels, wrapped onto its Earth-facing side.
+import { DEFAULT_SUN_CHANNEL, SUN_CHANNELS } from './sun';
 
 export interface PlanetLayer { id: string; label: string }
-export interface Feature { name: string; lat: number; lon: number; kind: 'landing' | 'feature'; note: string }
+export interface Feature { name: string; lat: number; lon: number; kind: 'landing' | 'feature' | 'region'; note: string }
 export interface Body {
   id: string;
   name: string;
@@ -11,6 +13,10 @@ export interface Body {
   /** USGS mapfile path, e.g. "mars/mars_simp_cyl". */
   map: string;
   layers: PlanetLayer[];
+  /** Layer shown first (default: the first one). */
+  defaultLayer?: string;
+  /** The Sun: images from Helioviewer instead of USGS tiles; follows the time control. */
+  sun?: boolean;
   maxzoom: number;
   facts: string;
   features: Feature[];
@@ -21,6 +27,13 @@ const land = (name: string, lat: number, lon: number, note: string): Feature => 
 const feat = (name: string, lat: number, lon: number, note: string): Feature => ({ name, lat, lon, kind: 'feature', note });
 
 export const BODIES: Body[] = [
+  {
+    id: 'sun', name: 'Sun', family: 'Star', map: '', maxzoom: 6, sun: true,
+    layers: SUN_CHANNELS.map((c) => L(String(c.source), c.label)), defaultLayer: String(DEFAULT_SUN_CHANNEL),
+    facts: 'Radius 696,000 km · surface ~5,500 °C, corona 1–3 million °C · the equator turns every ~25 days, the poles every ~35',
+    // Filled with NOAA's numbered active regions when loaded.
+    features: [],
+  },
   {
     id: 'mercury', name: 'Mercury', family: 'Planets', map: 'mercury/mercury_simp_cyl', maxzoom: 7,
     layers: [L('MESSENGER', 'MESSENGER mosaic'), L('MESSENGER_Color', 'MESSENGER enhanced color'), L('MARINER', 'Mariner 10')],

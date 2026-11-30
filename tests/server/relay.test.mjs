@@ -187,3 +187,66 @@ describe('cache', () => {
     expect([a, b, n]).toEqual([1, 1, 1]);
   });
 });
+
+describe('the Sun', () => {
+  const AU = 1.495978707e11;
+  const closest = () => text(JSON.stringify({ date: '2026-11-29 12:00:09', name: 'AIA 171', dsun: AU, rsun: 1621, scale: 0.59 }), 200, { 'content-type': 'application/json' });
+
+  test('only known channels are accepted', async () => {
+    expect((await api('/api/sun?source=7')).status).toBe(400);
+    expect((await api('/api/sun-image?source=10&date=yesterday&scale=2')).status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('image info sizes the disk from the distance to the Sun (radius 480 px)', async () => {
+    upstream = [[/getClosestImage/, closest]];
+    const { body } = await api('/api/sun?source=10');
+    expect(body).toMatchObject({ source: 10, date: '2026-11-29T12:00:09Z', size: 1024, radius: 480 });
+    // 959.2" apparent radius at 1 AU / 480 px
+    expect(body.image).toMatch(/scale=1\.998/);
+  });
+
+  test('images are fetched once and then served from disk', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    upstream = [[/takeScreenshot/, () => text(png, 200, { 'content-type': 'image/png' })]];
+    const p = '/api/sun-image?source=10&date=2026-11-29T12%3A00%3A09Z&scale=1.9993';
+    for (let i = 0; i < 2; i++) {
+      const r = await realFetch(base + p);
+      expect(r.status).toBe(200);
+      expect(Buffer.from(await r.arrayBuffer())).toEqual(png);
+    }
+    expect(calls.filter((u) => /takeScreenshot/.test(u))).toHaveLength(1);
+  });
+
+  test('now: X-ray class, newest radio flux, regions in Stonyhurst longitude', async () => {
+    const iso = (t) => new Date(t).toISOString().slice(0, 19);
+    const now = Date.now(), today = new Date(now).toISOString().slice(0, 10);
+    upstream = [
+      [/solar_regions/, () => text(JSON.stringify([{ observed_date: today, region: 4585, latitude: 10, longitude: 34, area: 100, number_spots: 8, spot_class: 'Dao', mag_class: 'B', c_flare_probability: 30, m_flare_probability: 5, x_flare_probability: 1, c_xray_events: 1, m_xray_events: 0, x_xray_events: 0 }]))],
+      // NOAA lists the newest first
+      [/f107_cm_flux/, () => text(JSON.stringify([{ time_tag: iso(now - 3600_000), flux: 150 }, { time_tag: iso(now - 30 * 3600_000), flux: 99 }]))],
+      [/xrays-7-day/, () => text(JSON.stringify([{ time_tag: iso(now - 60_000) + 'Z', energy: '0.1-0.8nm', flux: 3.4e-6 }]))],
+      [/noaa-scales/, () => text('{}')],
+      [/services\.swpc\.noaa\.gov/, () => text('[]')],
+    ];
+    const { body } = await api('/api/sun-now');
+    expect(body.xray.class).toBe('C3.4');
+    expect(body.f107.flux).toBe(150);
+    expect(body.regionsDate).toBe(today);
+    // NOAA says E34 (east positive); on the map it is 34° east of center, i.e. lon ≈ -34 plus rotation since 00 UT.
+    const r = body.regions[0];
+    expect(r.lon).toBeLessThan(-34 + 14);
+    expect(r.lon).toBeGreaterThanOrEqual(-34);
+    expect(r.prob).toEqual({ c: 30, m: 5, x: 1 });
+  });
+
+  test('flare classes and differential rotation', () => {
+    expect(mod.flareClass(3.4e-6)).toBe('C3.4');
+    expect(mod.flareClass(2.1e-4)).toBe('X2.1');
+    expect(mod.flareClass(5e-9)).toBe('A0.5');
+    expect(mod.flareClass(0)).toBeNull();
+    // ~13.2°/day at the equator as seen from Earth, slower near the poles.
+    expect(mod.rotateRegion(0, 0, 0, 86400_000)).toBeCloseTo(13.73, 1);
+    expect(mod.rotateRegion(60, 0, 0, 86400_000)).toBeLessThan(11);
+  });
+});

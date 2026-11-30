@@ -11,6 +11,7 @@ import { stackFlat } from './depth';
 import { unavailableAt } from './time';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { BODIES, bodyById, usgsTile, type Body } from './planets';
+import { regionNote, solarB0, SUN_CHANNELS, sunMaps, type SunRegion } from './sun';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 
@@ -98,7 +99,7 @@ const overlay = new MapboxOverlay({
   getTooltip: ({ object, layer }) => {
     if (!object || !layer) return null;
     if (layer.id === 'planet-features') {
-      return { html: `<b>${esc(object.name)}</b> <span class="dim">${object.kind === 'landing' ? 'landing site' : 'feature'}</span><br>${esc(object.note)}`, className: 'tip' };
+      return { html: `<b>${esc(object.name)}</b> <span class="dim">${object.kind === 'landing' ? 'landing site' : object.kind === 'region' ? 'active region' : 'feature'}</span><br>${esc(object.note)}`, className: 'tip' };
     }
     const def = byId.get(layer.id);
     const now = (state.time ?? new Date()).getTime();
@@ -744,7 +745,9 @@ function renderCards(c: Ctx) {
 function renderLegend() {
   if (state.body !== 'earth') {
     $('#legend').innerHTML = state.planetFeatures && currentBody()?.features.length
-      ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips"><span><i style="background:#ffc846"></i>landing site</span><span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span></div></div>`
+      ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips">${currentBody()!.sun
+        ? '<span><i style="background:rgb(255,120,60)"></i>numbered active region (sunspot group)</span>'
+        : '<span><i style="background:#ffc846"></i>landing site</span><span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span>'}</div></div>`
       : '';
     return;
   }
@@ -924,7 +927,8 @@ projSel.addEventListener('change', () => { state.atlasProj = projSel.value; atla
 const hiddenEarth = new Map<string, string>();
 let textureToken = 0;
 const currentBody = (): Body | null => (state.body === 'earth' ? null : bodyById(state.body) ?? null);
-const planetLayerId = (b: Body) => (b.layers.some((l) => l.id === state.planetLayer[b.id]) ? state.planetLayer[b.id] : b.layers[0].id);
+const planetLayerId = (b: Body) => (b.layers.some((l) => l.id === state.planetLayer[b.id]) ? state.planetLayer[b.id] : b.defaultLayer ?? b.layers[0].id);
+const featureColor = (kind: string): [number, number, number] => (kind === 'landing' ? [255, 200, 70] : kind === 'region' ? [255, 120, 60] : [200, 230, 255]);
 
 function planetDeckLayers() {
   const b = currentBody();
@@ -933,14 +937,14 @@ function planetDeckLayers() {
   const tr = (map as any).transform;
   const data = map.getProjection()?.type === 'globe' && tr?.isLocationOccluded
     ? b.features.filter((f) => !tr.isLocationOccluded(new maplibregl.LngLat(f.lon, f.lat)))
-    : b.features;
+    : b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90);
   return [
     new ScatterplotLayer({
       id: 'planet-features', data, pickable: true, stroked: true,
       getPosition: (f: any) => [f.lon, f.lat], radiusUnits: 'pixels',
-      getRadius: (f: any) => (f.kind === 'landing' ? 5 : 4),
-      getFillColor: (f: any) => (f.kind === 'landing' ? [255, 200, 70, 255] : [10, 14, 22, 180]),
-      getLineColor: (f: any) => (f.kind === 'landing' ? [40, 20, 0, 255] : [200, 230, 255, 255]), lineWidthMinPixels: 1.5,
+      getRadius: (f: any) => (f.kind === 'feature' ? 4 : 5),
+      getFillColor: (f: any) => (f.kind === 'feature' ? [10, 14, 22, 180] : [...featureColor(f.kind), 255]),
+      getLineColor: (f: any) => (f.kind === 'feature' ? [200, 230, 255, 255] : [40, 20, 0, 255]), lineWidthMinPixels: 1.5,
     }),
     new TextLayer({
       id: 'planet-labels', data,
@@ -961,7 +965,78 @@ function loadPlanetTexture(b: Body, layer: string) {
   img.src = `/api/planet-texture?map=${encodeURIComponent(b.map)}&layer=${encodeURIComponent(layer)}`;
 }
 
+// ---- the Sun: a full-disk image per channel, wrapped onto the Earth-facing hemisphere
+let sunTimer = 0;
+let sunBlobUrl = '';
+let sunNow: { regions: SunRegion[]; regionsDate: string | null; xray: { t: number; class: string } | null; f107: { t: number; flux: number } | null } | null = null;
+let sunInfo: { date: string; name: string } | null = null;
+async function loadSun(b: Body) {
+  const token = ++textureToken;
+  const source = planetLayerId(b);
+  const q = state.time ? `time=${state.time.toISOString()}` : '';
+  const status = (text: string) => { const el = document.getElementById('planet-status'); if (el) el.textContent = text; };
+  status('Loading the solar image…');
+  try {
+    const [info, now] = await Promise.all([
+      json<any>(`/api/sun?source=${source}${q ? `&${q}` : ''}`),
+      json<any>(`/api/sun-now${q ? `?${q}` : ''}`).catch(() => null),
+    ]);
+    if (token !== textureToken || state.body !== b.id) return;
+    const img = new Image();
+    img.src = info.image;
+    await img.decode();
+    if (token !== textureToken || state.body !== b.id) return;
+    // The disk as seen from Earth at the image's own time (its tilt toward us changes through the year).
+    const maps = sunMaps(img, info.size, info.radius, solarB0(new Date(info.date)));
+    const blob = await new Promise<Blob | null>((r) => maps.mercator.toBlob(r, 'image/png'));
+    if (!blob || token !== textureToken || state.body !== b.id) return;
+    if (sunBlobUrl) URL.revokeObjectURL(sunBlobUrl);
+    sunBlobUrl = URL.createObjectURL(blob);
+    const src = map.getSource('planet') as maplibregl.ImageSource | undefined;
+    if (src && src.type === 'image') src.updateImage({ url: sunBlobUrl, coordinates: maps.mercatorBounds });
+    else {
+      if (map.getLayer('planet')) map.removeLayer('planet');
+      if (map.getSource('planet')) map.removeSource('planet');
+      map.addSource('planet', { type: 'image', url: sunBlobUrl, coordinates: maps.mercatorBounds });
+      map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, map.getStyle().layers[0]?.id);
+    }
+    atlas.setTexture(maps.equirect);
+    sunInfo = info;
+    sunNow = now;
+    b.features = (now?.regions ?? []).filter((r: SunRegion) => Math.abs(r.lon) <= 90).map((r: SunRegion) => ({
+      name: `AR ${r.region}`, lat: r.lat, lon: r.lon, kind: 'region' as const, note: regionNote(r),
+    }));
+    setPlanetLabels(b);
+    renderSunStatus(b);
+    rebuild();
+    renderLegend();
+  } catch (err: any) {
+    if (token === textureToken) status(`Could not load the solar image: ${err.message || err}`);
+  }
+}
+function renderSunStatus(b: Body) {
+  const el = document.getElementById('planet-status');
+  if (!el || !sunInfo) return;
+  const when = new Date(sunInfo.date);
+  const asked = state.time ?? new Date();
+  const lagH = Math.abs(asked.getTime() - when.getTime()) / 3600_000;
+  const fmtT = (d: Date) => d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  el.innerHTML = [
+    `Image: ${esc(sunInfo.name)}, ${fmtT(when)}${lagH > 24 ? ` <span class="warn">(nearest available, ${Math.round(lagH / 24)} days from the selected time)</span>` : ''}`,
+    sunNow?.xray ? `X-rays (GOES): <b>${esc(sunNow.xray.class)}</b> class` : 'X-rays: not recorded for this time',
+    sunNow?.f107 ? `Radio (10.7 cm flux): <b>${Math.round(sunNow.f107.flux)}</b> sfu` : '',
+    sunNow?.regionsDate ? `${b.features.length} numbered active regions on the visible side (NOAA, ${sunNow.regionsDate})` : 'Active regions: none archived for this date',
+  ].filter(Boolean).map((t) => `<span>${t}</span>`).join('<br>');
+}
+function setPlanetLabels(b: Body | null) {
+  atlas.labels = b && state.planetFeatures
+    ? b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90)
+      .map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: `rgb(${featureColor(f.kind)})` }))
+    : [];
+}
+
 function setPlanetBase(b: Body) {
+  if (b.sun) { loadSun(b); return; }
   const layer = planetLayerId(b);
   if (map.getLayer('planet')) map.removeLayer('planet');
   if (map.getSource('planet')) map.removeSource('planet');
@@ -977,6 +1052,8 @@ function setPlanetBase(b: Body) {
 function applyBody() {
   const b = currentBody();
   document.body.classList.toggle('planet', !!b);
+  document.body.classList.toggle('sun', !!b?.sun);
+  clearInterval(sunTimer);
   ($('#body') as HTMLSelectElement).value = state.body;
   if (!styleReady) return;
   state.gen++; // drop any Earth responses still in flight
@@ -993,6 +1070,12 @@ function applyBody() {
       map.setLayoutProperty(l.id, 'visibility', 'none');
     }
     setPlanetBase(b);
+    if (b.sun) {
+      // Face the Earth-facing side; refresh live images every 10 minutes.
+      map.jumpTo({ center: [0, 0] });
+      atlas.lookAt(0, 0);
+      if (!state.time) sunTimer = window.setInterval(() => state.body === b.id && loadSun(b), 10 * 60_000);
+    }
   } else {
     if (map.getLayer('planet')) map.removeLayer('planet');
     if (map.getSource('planet')) map.removeSource('planet');
@@ -1001,9 +1084,7 @@ function applyBody() {
     atlas.setTexture(null);
     for (const id of state.enabled) enable(id);
   }
-  atlas.labels = b && state.planetFeatures
-    ? b.features.map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: f.kind === 'landing' ? '#ffc846' : '#c8e6ff' }))
-    : [];
+  setPlanetLabels(b);
   renderPlanetPanel();
   renderLegend();
   rebuild();
@@ -1014,7 +1095,17 @@ function renderPlanetPanel() {
   const el = $('#planet-panel');
   if (!b) { el.innerHTML = ''; return; }
   const cur = planetLayerId(b);
-  el.innerHTML = `
+  const channel = b.sun ? SUN_CHANNELS.find((c) => String(c.source) === cur) : null;
+  el.innerHTML = b.sun ? `
+    <p class="facts">${esc(b.facts)}</p>
+    <h3 class="ph">Channel <span class="dim">(wavelength · filter)</span></h3>
+    ${b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
+    ${channel ? `<p class="hint">${esc(channel.note)}</p>` : ''}
+    <h3 class="ph">Overlays</h3>
+    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''}> Active regions (NOAA)</label>
+    <p class="hint" id="planet-status"></p>
+    <p class="hint">Only the Earth-facing half is ever seen, so the far side is dark. Use the time control for any moment since 2010 (SDO).
+      Images: <a href="https://helioviewer.org" target="_blank" rel="noopener">Helioviewer</a> (NASA SDO, NSO GONG, JAXA/NASA Hinode, ESA PROBA2). Regions, X-ray and radio flux: <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener">NOAA SWPC</a>.</p>` : `
     <p class="facts">${esc(b.facts)}</p>
     <h3 class="ph">Base map</h3>
     ${b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
@@ -1022,10 +1113,12 @@ function renderPlanetPanel() {
     <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landing sites &amp; landmarks <span class="dim">(${b.features.length})</span></label>
     <p class="hint">Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control and Earth layers apply to Earth only.</p>
     <p class="hint" id="planet-status"></p>`;
+  if (b.sun) renderSunStatus(b);
   el.querySelectorAll<HTMLInputElement>('input[name=pl]').forEach((r) => r.addEventListener('change', () => {
     state.planetLayer[b.id] = r.value;
     persist();
     setPlanetBase(b);
+    if (b.sun) renderPlanetPanel(); // channel description
   }));
   el.querySelector<HTMLInputElement>('#pf')?.addEventListener('change', (e) => {
     state.planetFeatures = (e.target as HTMLInputElement).checked;
@@ -1036,7 +1129,7 @@ function renderPlanetPanel() {
 
 const bodySel = $<HTMLSelectElement>('#body');
 {
-  const families = ['Earth', 'Planets', 'Moons of Mars', 'Asteroid belt', 'Moons of Jupiter', 'Moons of Saturn', 'Kuiper belt'];
+  const families = ['Star', 'Earth', 'Planets', 'Moons of Mars', 'Asteroid belt', 'Moons of Jupiter', 'Moons of Saturn', 'Kuiper belt'];
   bodySel.innerHTML = families.map((f) => {
     const items = (f === 'Earth' ? [{ id: 'earth', name: 'Earth' }] : []).concat(BODIES.filter((b) => b.family === f));
     return `<optgroup label="${f}">${items.map((b) => `<option value="${b.id}">${b.name}</option>`).join('')}</optgroup>`;
@@ -1081,6 +1174,13 @@ function setTime(t: Date | null) {
   renderTimeLabel();
   clearTimeout(commitTimer);
   commitTimer = window.setTimeout(() => {
+    const b = currentBody();
+    if (b?.sun) {
+      clearInterval(sunTimer);
+      loadSun(b);
+      if (!state.time) sunTimer = window.setInterval(() => state.body === b.id && loadSun(b), 10 * 60_000);
+      return;
+    }
     for (const id of state.enabled) {
       const def = byId.get(id)!;
       // Satellites and the terminator are recomputed per frame; undated rasters never change.

@@ -67,11 +67,12 @@ export class Atlas {
   labels: { lon: number; lat: number; name: string; color: string }[] = [];
 
   /** Set (or clear) the surface texture from an equirectangular image. */
-  setTexture(img: HTMLImageElement | null) {
+  setTexture(img: HTMLImageElement | HTMLCanvasElement | null) {
     this.textureVersion++;
     if (!img) { this.texture = null; this.redraw(); return; }
     const c = document.createElement('canvas');
-    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.width = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
+    c.height = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
     const g = c.getContext('2d')!;
     g.drawImage(img, 0, 0);
     this.texture = { w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
@@ -136,6 +137,12 @@ export class Atlas {
       this.zoom = Math.max(0.5, Math.min(12, this.zoom * Math.exp(-e.deltaY * 0.0015)));
       this.redraw();
     }, { passive: false });
+  }
+
+  /** Turn the globe so this point faces the viewer. */
+  lookAt(lon: number, lat: number) {
+    this.rot = [-lon, -lat, 0];
+    this.redraw();
   }
 
   setProjection(key: string) {

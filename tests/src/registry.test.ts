@@ -121,7 +121,7 @@ describe('regressions', () => {
 
   test('every planet has maps and sane landmark coordinates', () => {
     for (const b of BODIES) {
-      expect(b.map, b.id).toMatch(/^\w+\/\w+_simp_cyl$/);
+      if (!b.sun) expect(b.map, b.id).toMatch(/^\w+\/\w+_simp_cyl$/); // the Sun comes from Helioviewer
       expect(b.layers.length, b.id).toBeGreaterThan(0);
       for (const f of b.features) {
         expect(Math.abs(f.lat), `${b.id}/${f.name}`).toBeLessThanOrEqual(90);
