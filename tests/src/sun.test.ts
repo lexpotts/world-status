@@ -28,3 +28,40 @@ describe('solar geometry', () => {
     for (const c of SUN_CHANNELS) expect(c.note.length).toBeGreaterThan(20);
   });
 });
+
+describe('the image sheet (off-limb corona)', async () => {
+  const { planePoint, sunPlaneMesh, GLOBE_RADIUS_M } = await import('../../src/sun');
+  const RAD = Math.PI / 180;
+  /** lon/lat/alt back to Stonyhurst cartesian in solar radii (X toward Earth at B0 = 0). */
+  const xyz = ([lon, lat, alt]: number[]) => {
+    const r = 1 + alt / GLOBE_RADIUS_M;
+    return [r * Math.cos(lat * RAD) * Math.cos(lon * RAD), r * Math.cos(lat * RAD) * Math.sin(lon * RAD), r * Math.sin(lat * RAD)];
+  };
+  test('limb points sit on the surface, the center at the core', () => {
+    expect(planePoint(1, 0, 0).map((v) => Math.round(v))).toEqual([90, 0, 0]);
+    expect(planePoint(-1, 0, 0).map((v) => Math.round(v))).toEqual([-90, 0, 0]);
+    expect(planePoint(0, 1, 0)[1]).toBeCloseTo(90);
+    expect(planePoint(0, 0, 3)[2]).toBeCloseTo(-GLOBE_RADIUS_M, -1); // within 10 m (guard against 0/0)
+    expect(planePoint(1.5, 0, 0)[2]).toBeCloseTo(0.5 * GLOBE_RADIUS_M);
+  });
+  test('every vertex lies on the plane facing Earth and maps back to its place on the image', () => {
+    const b0 = 5, b = b0 * RAD;
+    const V = [Math.cos(b), 0, Math.sin(b)], W = [0, 1, 0], N = [-Math.sin(b), 0, Math.cos(b)];
+    const dot = (a: number[], c: number[]) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2];
+    const size = 1536, radius = 480, m = sunPlaneMesh(b0, size, radius, 8);
+    for (let k = 0; k < m.positions.length / 3; k++) {
+      const p = xyz(Array.from(m.positions.slice(k * 3, k * 3 + 3)));
+      const [u, v] = m.texCoords.slice(k * 2, k * 2 + 2);
+      expect(Math.abs(dot(p, V))).toBeLessThan(1e-6);
+      expect(dot(p, W)).toBeCloseTo((u * size - size / 2) / radius, 6);
+      expect(dot(p, N)).toBeCloseTo((size / 2 - v * size) / radius, 6);
+    }
+    expect(m.vertexCount).toBe(8 * 8 * 6);
+  });
+  test('only channels with something above the limb get a sheet', async () => {
+    const { SUN_CHANNELS } = await import('../../src/sun');
+    const off = new Set(SUN_CHANNELS.filter((c) => c.offLimb).map((c) => c.source));
+    for (const s of [18, 19, 15, 16]) expect(off.has(s), String(s)).toBe(false); // HMI, AIA UV: nothing off-disk
+    for (const s of [10, 13, 94, 10001]) expect(off.has(s), String(s)).toBe(true);
+  });
+});

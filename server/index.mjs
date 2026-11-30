@@ -792,9 +792,11 @@ async function planetTexture(map, layer) {
 // kept on disk (a past image never changes). The browser reprojects the disk onto the sphere.
 export const SUN_SOURCES = new Set([8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 32, 94, 10001]);
 const HV = 'https://api.helioviewer.org/v2';
-const SUN_PX = 1024, SUN_R = 480; // the disk is drawn with this radius in a 1024 px square
+// Disk radius 480 px in a 1536 px square: the field reaches 1.6 solar radii, enough for the
+// bright corona and prominences above the limb (drawn on the image sheet in Globe view).
+const SUN_PX = 1536, SUN_R = 480;
 const SUN_DIR = path.join(CACHE_DIR, 'sun');
-const SUN_KEEP = 150; // ~1 MB each
+const SUN_KEEP = 120; // ~1.5 MB each
 const AU = 1.495978707e11, R_SUN = 6.957e8;
 
 /** The image Helioviewer has closest to `t` (null = now) for one channel. */
@@ -802,14 +804,15 @@ export async function sunInfo(source, t) {
   if (!SUN_SOURCES.has(source)) throw new BadRequest('unknown solar source');
   const when = t ?? Date.now();
   const slot = Math.floor(when / (10 * 60_000)) * 10 * 60_000;
-  return cached(`sun:${source}:${slot}`, t == null ? 10 * 60_000 : 30 * DAY, async () => {
+  return cached(`sun:${source}:${slot}:${SUN_PX}`, // size in the key: entries made at another size are stale
+    t == null ? 10 * 60_000 : 30 * DAY, async () => {
     const d = await (await get(`${HV}/getClosestImage/?date=${new Date(slot).toISOString().slice(0, 19)}Z&sourceId=${source}`)).json();
     if (!d?.date) throw new Error('Helioviewer has no image for this channel');
     const date = d.date.replace(' ', 'T') + 'Z';
     // Apparent solar radius from the spacecraft's distance (falls back to the header's own radius).
     const rsunArcsec = d.dsun ? (Math.asin(R_SUN / d.dsun) * 180 / Math.PI) * 3600 : d.rsun && d.scale ? d.rsun * d.scale : 960;
     const scale = +(rsunArcsec / SUN_R).toFixed(4);
-    return { source, name: d.name, date, size: SUN_PX, radius: SUN_R, image: `/api/sun-image?source=${source}&date=${encodeURIComponent(date)}&scale=${scale}` };
+    return { source, name: d.name, date, size: SUN_PX, radius: SUN_R, image: `/api/sun-image?source=${source}&date=${encodeURIComponent(date)}&scale=${scale}&px=${SUN_PX}` };
   }, { persist: t != null });
 }
 
@@ -818,7 +821,7 @@ export async function sunImage(source, date, scale) {
   if (!SUN_SOURCES.has(source)) throw new BadRequest('unknown solar source');
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(date)) throw new BadRequest('bad date');
   if (!(scale > 0.3 && scale < 10)) throw new BadRequest('bad scale');
-  const file = path.join(SUN_DIR, `${source}_${date.replace(/\D/g, '')}_${scale}.png`);
+  const file = path.join(SUN_DIR, `${source}_${date.replace(/\D/g, '')}_${scale}_${SUN_PX}.png`);
   try { return await fs.readFile(file); } catch { /* not cached */ }
   const res = await get(`${HV}/takeScreenshot/?date=${date}&imageScale=${scale}&layers=%5B${source},1,100%5D` +
     `&x0=0&y0=0&width=${SUN_PX}&height=${SUN_PX}&display=true&watermark=false`);

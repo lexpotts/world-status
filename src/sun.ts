@@ -2,7 +2,7 @@
 // coordinates: longitude 0 is the point facing Earth, west (the right-hand limb) positive. Only the
 // Earth-facing half is ever visible, so the far side stays dark.
 
-export interface SunChannel { source: number; label: string; note: string }
+export interface SunChannel { source: number; label: string; note: string; /** Has something to see above the limb (corona, prominences). */ offLimb?: boolean }
 
 /** Helioviewer source ids, surface → outer corona. Temperatures are what each channel mostly sees. */
 export const SUN_CHANNELS: SunChannel[] = [
@@ -10,16 +10,16 @@ export const SUN_CHANNELS: SunChannel[] = [
   { source: 19, label: 'Magnetic field (HMI magnetogram)', note: 'Line-of-sight field at the surface: white = pointing toward us (north), black = away (south).' },
   { source: 16, label: 'UV 1700 Å (AIA)', note: 'Photosphere / temperature minimum, ~4,500 °C.' },
   { source: 15, label: 'UV 1600 Å (AIA)', note: 'Upper photosphere and transition region, ~10,000 °C; flare ribbons glow here.' },
-  { source: 94, label: 'Hydrogen-alpha 6563 Å (GONG)', note: 'Chromosphere, ~10,000 °C: dark filaments, bright plage and flares. Ground telescopes, so gaps happen.' },
-  { source: 13, label: 'EUV 304 Å, helium (AIA)', note: 'Chromosphere and transition region, ~50,000 °C: prominences and filaments.' },
-  { source: 10, label: 'EUV 171 Å, iron IX (AIA)', note: 'Quiet corona and coronal loops, ~600,000 °C.' },
-  { source: 32, label: 'EUV 174 Å (PROBA2 SWAP)', note: 'Corona, ~1 million °C, from ESA’s PROBA2 (wider view than SDO).' },
-  { source: 11, label: 'EUV 193 Å, iron XII (AIA)', note: 'Corona ~1.2 million °C (and 20 million °C flare plasma); coronal holes are dark.' },
-  { source: 12, label: 'EUV 211 Å, iron XIV (AIA)', note: 'Active-region corona, ~2 million °C.' },
-  { source: 14, label: 'EUV 335 Å, iron XVI (AIA)', note: 'Active-region corona, ~2.5 million °C.' },
-  { source: 8, label: 'EUV 94 Å, iron XVIII (AIA)', note: 'Hot flaring plasma, ~6 million °C.' },
-  { source: 9, label: 'EUV 131 Å, iron XXI (AIA)', note: 'Flares, ~10 million °C (and cooler 400,000 °C plasma).' },
-  { source: 10001, label: 'Soft X-rays (Hinode XRT)', note: 'Hot corona, 1–10 million °C. Observed irregularly: the nearest image may be days or weeks old, and some cover only part of the disk.' },
+  { source: 94, offLimb: true, label: 'Hydrogen-alpha 6563 Å (GONG)', note: 'Chromosphere, ~10,000 °C: dark filaments, bright plage and flares. Ground telescopes, so gaps happen.' },
+  { source: 13, offLimb: true, label: 'EUV 304 Å, helium (AIA)', note: 'Chromosphere and transition region, ~50,000 °C: prominences and filaments.' },
+  { source: 10, offLimb: true, label: 'EUV 171 Å, iron IX (AIA)', note: 'Quiet corona and coronal loops, ~600,000 °C.' },
+  { source: 32, offLimb: true, label: 'EUV 174 Å (PROBA2 SWAP)', note: 'Corona, ~1 million °C, from ESA’s PROBA2 (wider view than SDO).' },
+  { source: 11, offLimb: true, label: 'EUV 193 Å, iron XII (AIA)', note: 'Corona ~1.2 million °C (and 20 million °C flare plasma); coronal holes are dark.' },
+  { source: 12, offLimb: true, label: 'EUV 211 Å, iron XIV (AIA)', note: 'Active-region corona, ~2 million °C.' },
+  { source: 14, offLimb: true, label: 'EUV 335 Å, iron XVI (AIA)', note: 'Active-region corona, ~2.5 million °C.' },
+  { source: 8, offLimb: true, label: 'EUV 94 Å, iron XVIII (AIA)', note: 'Hot flaring plasma, ~6 million °C.' },
+  { source: 9, offLimb: true, label: 'EUV 131 Å, iron XXI (AIA)', note: 'Flares, ~10 million °C (and cooler 400,000 °C plasma).' },
+  { source: 10001, offLimb: true, label: 'Soft X-rays (Hinode XRT)', note: 'Hot corona, 1–10 million °C. Observed irregularly: the nearest image may be days or weeks old, and some cover only part of the disk.' },
 ];
 export const DEFAULT_SUN_CHANNEL = 10;
 
@@ -112,4 +112,71 @@ export function regionNote(r: SunRegion): string {
   ].filter(Boolean);
   const f = r.flares.c + r.flares.m + r.flares.x ? ` · flares yesterday: ${r.flares.x ? `${r.flares.x} X ` : ''}${r.flares.m ? `${r.flares.m} M ` : ''}${r.flares.c ? `${r.flares.c} C` : ''}`.trim() : '';
   return `${parts.join(', ')} · flare chance C ${r.prob.c}% M ${r.prob.m}% X ${r.prob.x}%${f}`;
+}
+
+// ---- the image plane: the full-disk picture as a flat sheet through the Sun's center, facing Earth.
+// Off the disk it shows what the sphere can't: the corona, prominences and loops above the limb.
+
+/** deck.gl's globe radius in meters (GlobeViewport); altitudes are relative to it. */
+export const GLOBE_RADIUS_M = 6370972;
+
+/**
+ * Lon/lat/altitude of a point on the image plane at disk coordinates (x right = west, y up = north,
+ * in solar radii). The plane passes through the center, perpendicular to the line to Earth.
+ */
+export function planePoint(x: number, y: number, b0: number): [number, number, number] {
+  const b = b0 * RAD;
+  // Basis (Stonyhurst cartesian: X toward lon 0 / lat 0, Y toward lon 90, Z north pole):
+  // disk x = Y axis; disk y = (-sin B0, 0, cos B0).
+  const px = -y * Math.sin(b), py = x, pz = y * Math.cos(b);
+  const r = Math.hypot(px, py, pz) || 1e-9;
+  return [Math.atan2(py, px) / RAD, Math.asin(pz / r) / RAD, (r - 1) * GLOBE_RADIUS_M];
+}
+
+/**
+ * Triangle mesh for deck's BitmapLayer: a grid over the whole square image, each vertex at its
+ * exact 3D place. Triangles are flat in 3D, so the sheet stays a true plane at any grid size.
+ */
+export function sunPlaneMesh(b0: number, size: number, radius: number, steps = 32) {
+  const n = steps + 1;
+  const positions = new Float64Array(n * n * 3), texCoords = new Float32Array(n * n * 2);
+  const indices = new Uint32Array(steps * steps * 6);
+  const c = size / 2;
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const u = i / steps, v = j / steps; // v = 0 at the image's top
+      const [lon, lat, alt] = planePoint((u * size - c) / radius, (c - v * size) / radius, b0);
+      const o = i * n + j;
+      positions.set([lon, lat, alt], o * 3);
+      texCoords.set([u, v], o * 2);
+      if (i && j) indices.set([o - n, o - n - 1, o - 1, o - n, o - 1, o], (k++) * 6);
+    }
+  }
+  return { vertexCount: indices.length, positions, indices, texCoords };
+}
+
+/**
+ * The off-limb part of a full-disk image: the disk itself is cut out (the sphere shows it) and the
+ * black sky turns transparent, so only glowing plasma remains.
+ */
+export function offLimbImage(img: CanvasImageSource, size: number, radius: number) {
+  const out = document.createElement('canvas');
+  out.width = size; out.height = size;
+  const g = out.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0, size, size);
+  const data = g.getImageData(0, 0, size, size);
+  const d = data.data, c = size / 2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const o = (y * size + x) * 4;
+      const r = Math.hypot(x + 0.5 - c, y + 0.5 - c) / radius;
+      const lum = Math.max(d[o], d[o + 1], d[o + 2]) / 255;
+      // Fade in just outside the limb so the sheet meets the sphere without a seam.
+      const edge = Math.min(1, Math.max(0, (r - 1.002) / 0.01));
+      d[o + 3] = Math.round(255 * edge * Math.min(1, lum * 2.5));
+    }
+  }
+  g.putImageData(data, 0, 0);
+  return out;
 }

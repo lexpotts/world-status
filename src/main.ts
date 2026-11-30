@@ -11,7 +11,8 @@ import { stackFlat } from './depth';
 import { unavailableAt } from './time';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { BODIES, bodyById, usgsTile, type Body } from './planets';
-import { regionNote, solarB0, SUN_CHANNELS, sunMaps, type SunRegion } from './sun';
+import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
+import { MeshBitmapLayer } from './sun-plane';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 
@@ -199,6 +200,8 @@ async function loadWind(def: WindDef) {
 }
 
 let styleReady = false;
+// Dev-only handle for debugging in the browser console (not in production builds).
+if (import.meta.env.DEV) (window as any).__ws = { map, overlay, state, atlas };
 map.on('style.load', () => {
   styleReady = true;
   applyView();
@@ -596,6 +599,7 @@ function applyView() {
   }
   document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
   (document.getElementById('proj') as HTMLSelectElement).disabled = !atlasOn;
+  if (styleReady) rebuild(); // some overlays exist only in one view (the Sun's image sheet)
 }
 
 // ------------------------------------------------------------------ panel
@@ -932,13 +936,21 @@ const featureColor = (kind: string): [number, number, number] => (kind === 'land
 
 function planetDeckLayers() {
   const b = currentBody();
-  if (!b || !state.planetFeatures || !b.features.length) return [];
+  // The Sun's image as a flat sheet through its center (Globe view only: a sheet in 3D has no
+  // meaning on a flat map), showing the corona and prominences beyond the limb.
+  const plane = b?.sun && sunPlane && state.view === 'globe'
+    ? [new MeshBitmapLayer({ id: 'sun-plane', image: sunPlane.image, mesh: sunPlane.mesh, bounds: sunPlane.bounds as any,
+        // Seen from either side (the globe leaves back-face culling on); never hides what's behind it.
+        parameters: { depthWriteEnabled: false, cullMode: 'none' } as any })]
+    : [];
+  if (!b || !state.planetFeatures || !b.features.length) return plane;
   // On the globe, deck draws far-side points too; keep only what faces the camera.
   const tr = (map as any).transform;
   const data = map.getProjection()?.type === 'globe' && tr?.isLocationOccluded
     ? b.features.filter((f) => !tr.isLocationOccluded(new maplibregl.LngLat(f.lon, f.lat)))
     : b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90);
   return [
+    ...plane,
     new ScatterplotLayer({
       id: 'planet-features', data, pickable: true, stroked: true,
       getPosition: (f: any) => [f.lon, f.lat], radiusUnits: 'pixels',
@@ -970,6 +982,7 @@ let sunTimer = 0;
 let sunBlobUrl = '';
 let sunNow: { regions: SunRegion[]; regionsDate: string | null; xray: { t: number; class: string } | null; f107: { t: number; flux: number } | null } | null = null;
 let sunInfo: { date: string; name: string } | null = null;
+let sunPlane: { image: HTMLCanvasElement; mesh: ReturnType<typeof sunPlaneMesh>; bounds: number[][] } | null = null;
 async function loadSun(b: Body) {
   const token = ++textureToken;
   const source = planetLayerId(b);
@@ -1001,6 +1014,10 @@ async function loadSun(b: Body) {
       map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, map.getStyle().layers[0]?.id);
     }
     atlas.setTexture(maps.equirect);
+    const channel = SUN_CHANNELS.find((c) => String(c.source) === source);
+    sunPlane = channel?.offLimb
+      ? { image: offLimbImage(img, info.size, info.radius), mesh: sunPlaneMesh(solarB0(new Date(info.date)), info.size, info.radius), bounds: [[0, 0], [0, 1], [1, 1], [1, 0]] }
+      : null;
     sunInfo = info;
     sunNow = now;
     b.features = (now?.regions ?? []).filter((r: SunRegion) => Math.abs(r.lon) <= 90).map((r: SunRegion) => ({

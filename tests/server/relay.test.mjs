@@ -198,10 +198,10 @@ describe('the Sun', () => {
     expect(calls).toHaveLength(0);
   });
 
-  test('image info sizes the disk from the distance to the Sun (radius 480 px)', async () => {
+  test('image info sizes the disk from the distance to the Sun (radius 480 px in 1536 px)', async () => {
     upstream = [[/getClosestImage/, closest]];
     const { body } = await api('/api/sun?source=10');
-    expect(body).toMatchObject({ source: 10, date: '2026-11-29T12:00:09Z', size: 1024, radius: 480 });
+    expect(body).toMatchObject({ source: 10, date: '2026-11-29T12:00:09Z', size: 1536, radius: 480 });
     // 959.2" apparent radius at 1 AU / 480 px
     expect(body.image).toMatch(/scale=1\.998/);
   });

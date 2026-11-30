@@ -121,6 +121,14 @@ Stonyhurst coordinates (lon 0 faces Earth, west positive) using the disk-center 
 paints a web-mercator canvas for MapLibre plus an equirectangular one for Atlas. The far side is
 never visible, so it stays dark. NOAA region longitudes are east-positive, so they're negated and
 rotated forward from 00 UT with Snodgrass differential rotation.
+In Globe view the same image is also drawn as a flat sheet through the Sun's center facing Earth
+(`MeshBitmapLayer` in `src/sun-plane.ts`, mesh from `sunPlaneMesh`): the disk is cut out and the
+dark sky made transparent (`offLimbImage`), so only the corona and prominences above the limb show,
+and they turn with the Sun. Gotcha: MapLibre's globe leaves back-face culling on, so deck triangles
+wound clockwise vanish; the sheet sets `cullMode: 'none'` so it shows from both sides. Images are
+1536 px with a 480 px disk (field ±1.6 R☉); cache keys and URLs carry the size.
+
+Debugging: in dev, `window.__ws` exposes `{ map, overlay, state, atlas }`.
 
 ## Decisions
 
