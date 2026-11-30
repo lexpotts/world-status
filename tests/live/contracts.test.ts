@@ -131,6 +131,20 @@ describe('hazards', () => {
   });
 });
 
+describe('lightning WMS', () => {
+  const world = '-20037508,-20037508,20037508,20037508';
+  const url = (id: string, t: Date | null) =>
+    ((LAYERS.find((l) => l.id === id) as RasterDef).tiles(ctx(t)) as string[])[0].replace('{bbox-epsg-3857}', world);
+  test.each([
+    ['EUMETSAT MTG LI, live', () => isImage(url('lightning-mtg', null))],
+    ['EUMETSAT MTG LI, archive', () => isImage(url('lightning-mtg', new Date('2025-07-15T14:00:00Z')))],
+    ['NOAA nowCOAST, live', () => isImage(url('lightning-americas', null))],
+    ['NOAA nowCOAST, 2 h ago', () => isImage(url('lightning-americas', new Date(Date.now() - 2 * 3600_000)))],
+  ] as const)('%s', async (_n, check) => {
+    expect(await check()).toBe(true);
+  });
+});
+
 describe('tiles from other providers', () => {
   test.each([
     ['RainViewer index', async () => { const j = await getJson('https://api.rainviewer.com/public/weather-maps.json'); return !!(j.host && j.radar.past.length) || 'bad index'; }],

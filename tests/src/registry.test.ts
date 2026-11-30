@@ -45,7 +45,7 @@ describe('layer registry', () => {
   });
 
   test('layers without full history say what they have', () => {
-    for (const l of LAYERS.filter((x) => x.liveOnly || x.historyLimitMs)) {
+    for (const l of LAYERS.filter((x) => x.liveOnly || x.historyLimitMs || x.historyStart)) {
       expect(l.history, `${l.id} needs a "history" line for the panel`).toBeTruthy();
     }
   });

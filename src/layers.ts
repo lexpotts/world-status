@@ -4,6 +4,7 @@ import type { AtlasPoint, Ctx, DeckDef, FieldDef, FieldGrid, LayerDef, RasterDef
 import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
 import { REFERENCE_LAYERS } from './reference';
+import { LIGHTNING_LAYERS } from './lightning';
 import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, ramp } from './util';
 import { aisTypeLabel, flagFromMmsi } from '../shared/ais.mjs';
 export { esc, fmt, json };
@@ -530,6 +531,7 @@ export const LAYERS: LayerDef[] = [
   events,
   daynight,
   ...REFERENCE_LAYERS,
+  ...LIGHTNING_LAYERS,
   ...winds,
   ...rasters,
   ...EXTRA_LAYERS,

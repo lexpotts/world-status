@@ -61,6 +61,8 @@ moment where its source has history:
 | Sea ice extent card (vs 1981–2010 median, record lows) | NSIDC Sea Ice Index | daily since 1978 |
 | Glacier & ice sheet flow speed | NASA MEaSUREs ITS_LIVE (proxied) | fixed mosaic |
 | Radar | RainViewer | last 2 hours |
+| Lightning (Europe, Africa, Atlantic) | EUMETSAT MTG Lightning Imager | since 30 May 2025 |
+| Lightning (Americas, Pacific) | NOAA nowCOAST | last 4 hours |
 | Geostationary IR / GOES GeoColor | NASA GIBS (GOES-East/West, Himawari) | 10-minute frames, ~3 months |
 | True color (Terra, Aqua, VIIRS), Blue Marble, night lights | NASA GIBS | daily since 2000 / fixed |
 | Sentinel-2 cloudless | EOX (CC BY-NC-SA 4.0) | fixed 2023 mosaic |

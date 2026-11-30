@@ -8,5 +8,6 @@ export function unavailableAt(def: LayerDef, time: Date | null, now = Date.now()
   if (!time) return null;
   if (def.liveOnly) return 'live only';
   if (def.historyLimitMs && now - time.getTime() > def.historyLimitMs) return 'no data this far back';
+  if (def.historyStart && time.getTime() < Date.parse(def.historyStart)) return `no data before ${def.historyStart.slice(0, 10)}`;
   return null;
 }

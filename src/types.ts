@@ -42,6 +42,8 @@ interface BaseDef {
   liveOnly?: boolean;
   /** How far back history goes, in ms from now. Unset = as far as you like. */
   historyLimitMs?: number;
+  /** First moment the archive has (ISO), for archives that started on a fixed date. */
+  historyStart?: string;
   /** One line on what history this layer offers, shown in the panel. */
   history?: string;
 }

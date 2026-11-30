@@ -38,6 +38,8 @@ No key needed: everything else below.
 | **NSIDC** Sea Ice Index v4 CSV | Sea ice card | relay | none | No CORS. ~2 MB per hemisphere. The v3 URL is gone (404) — v4 only. | Cached 12 h; medians computed once per request date (cached 6 h). |
 | **NASA GIBS** WMTS | All daily/sub-daily imagery, temperature, air quality, ocean, sea ice, SO₂ | browser | none | No key or published limit; fair use. Layer names occasionally retire or get renamed. Daily mosaics lag ~1 day; 10-min geostationary layers keep ~3 months. | Live tests check every layer id we use still exists. |
 | **RainViewer** | Radar | browser | none | Free tier for personal/small use, no hard limit published, attribution required, IPs that hammer it get blocked. Only the past ~2 h of frames. RainViewer has announced free-tier changes (zoom caps) — see their transition FAQ. | Source maxzoom 7, index refreshed every 10 min. |
+| **EUMETSAT EUMETView** (WMS) | Lightning: Europe, Africa, Atlantic (MTG Lightning Imager, accumulated flash area) | browser | none | Free, no published rate limit or fees; credit EUMETSAT. 5-minute frames archived since 2025-05-30. | Tiles at maxzoom 8, refresh every 5 min live. |
+| **NOAA nowCOAST** (WMS) | Lightning: Americas, Pacific (NLDN + GLD360 strike density) | browser | none | US government, free. Only the last ~4 h of 15-minute frames. | Tiles at maxzoom 8, refresh every 15 min live. |
 | **USGS Astrogeology** planetary WMS | Other worlds | browser (tiles), relay (Atlas textures) | none | No published limit; WMS renders each tile on request, so first views are slow. | Browser caches tiles; relay keeps whole-body textures on disk (`.cache/`). |
 | **PB2002 plate boundaries** (GitHub raw) | Tectonic plate boundaries | relay | none | Static GeoJSON, ~230 KB. ODC-BY: credit Peter Bird (2003) and Hugo Ahlenius, Nordpil. | Fetched once, kept in the store for a year. |
 | **CARTO** Dark Matter basemap | Earth basemap | browser | **see note** | CARTO now asks for a free API key: **5 M tile requests/month non-commercial**, 1 M commercial; attribution must stay visible; they may rate-limit or cut free access without notice. We currently use the keyless style URL, which still works. | Live test checks the style still loads. If it stops: get a free key at carto.com/basemaps/apikey or swap the style. |
@@ -65,7 +67,7 @@ The relay keeps a SQLite archive (see [NOTES.md](NOTES.md#storage)). Effects on 
 
 The management page (`/admin.html`) shows each relay-side service's requests over the last 24 h
 and usage against the limits above. Browser-direct sources (GIBS, USGS earthquakes, EONET, NCEI,
-RainViewer, CARTO, EOX, terrain, EMAG2, gravity) aren't counted there.
+RainViewer, EUMETView, nowCOAST, CARTO, EOX, terrain, EMAG2, gravity) aren't counted there.
 
 ## If something breaks
 

@@ -152,3 +152,32 @@ describe('reference lines', () => {
     for (const id of ['bm-borders', 'bm-labels', 'bm-roads']) expect(byId(id)).toMatchObject({ kind: 'basemap', defaultOn: true });
   });
 });
+
+describe('lightning', async () => {
+  const { wmsTile, frameParams } = await import('../../src/lightning');
+  const base = { date: '2026-11-29', now: new Date(), selection: null, select: () => {}, layerData: () => undefined };
+  test('WMS tiles keep the bbox placeholder literal for MapLibre', () => {
+    const u = wmsTile('https://x/wms', 'a:b', { time: '2026-01-01T00:00:00Z' });
+    expect(u).toContain('&bbox={bbox-epsg-3857}');
+    expect(u).toContain('crs=EPSG%3A3857');
+    expect(u).toContain('time=2026-01-01T00%3A00%3A00Z');
+  });
+  test('a past time snaps down to the frame cadence', () => {
+    const p = frameParams({ ...base, time: new Date('2026-07-15T14:07:31Z') }, 5 * 60_000);
+    expect(p).toEqual({ time: '2026-07-15T14:05:00Z' });
+  });
+  test('live asks for the latest frame but changes URL each frame so refreshes fetch', () => {
+    const a = frameParams({ ...base, time: null }, 5 * 60_000, Date.UTC(2026, 0, 1, 0, 1));
+    const b = frameParams({ ...base, time: null }, 5 * 60_000, Date.UTC(2026, 0, 1, 0, 6));
+    expect(a.time).toBeUndefined();
+    expect(a._).not.toBe(b._);
+  });
+  test('the EUMETSAT archive starts in May 2025; nowCOAST keeps 4 hours', () => {
+    const now = Date.UTC(2026, 10, 29);
+    const mtg = LAYERS.find((l) => l.id === 'lightning-mtg')!, us = LAYERS.find((l) => l.id === 'lightning-americas')!;
+    expect(unavailableAt(mtg, new Date('2025-07-01T12:00:00Z'), now)).toBeNull();
+    expect(unavailableAt(mtg, new Date('2025-01-01T12:00:00Z'), now)).toMatch(/before 2025-05-30/);
+    expect(unavailableAt(us, new Date(now - 3 * 3600_000), now)).toBeNull();
+    expect(unavailableAt(us, new Date(now - 5 * 3600_000), now)).toMatch(/far back/);
+  });
+});
