@@ -232,9 +232,13 @@ body[data-view='atlas'] #cards, body.planet #cards { right: 12px; top: 12px; }
 .world select { flex: 1; }
 #planet-panel { display: none; overflow-y: auto; padding: 6px 14px 14px; }
 body.planet #planet-panel { display: block; }
-body.planet #layers, body.planet:not(.sun) .time, body.planet #cards, body.planet .atlas-only, body.planet #time-banner, body.planet .maplibregl-ctrl-scale { display: none !important; }
+body.planet #layers, body.planet:not(.sun) .time, body.planet #cards, body.planet .atlas-only, body.planet #time-banner, body.planet .maplibregl-ctrl-scale:not(.body-scale) { display: none !important; }
 body.planet #map { background: #000; }
 #planet-status .warn { color: var(--hist); }
+#craft-list div { display: flex; align-items: center; gap: 6px; line-height: 1.6; }
+#craft-list .cdot { width: 7px; height: 7px; border-radius: 50%; background: rgb(90, 220, 255); flex: none; }
+.body-scale[hidden] { display: none !important; }
+body:not(.planet) .body-scale { display: none !important; }
 body.sun #time-hint { display: none; } /* Earth layer notes */
 #planet-panel .facts { margin: 4px 0 10px; color: var(--text); }
 #planet-panel .ph { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--dim); margin: 12px 0 4px; font-weight: 600; }

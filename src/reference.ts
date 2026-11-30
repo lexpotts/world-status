@@ -2,6 +2,7 @@
 // Earth's axial tilt for the selected date), prime meridian / 180°, tectonic plate boundaries,
 // where the sun is overhead, and switches for the base map's own borders, names and roads.
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { BORDER_SOURCE_LAYER } from './borders';
 import type { AtlasLine, BasemapDef, Ctx, DeckDef, LayerDef, RGBA } from './types';
 import { esc, json } from './util';
 
@@ -169,7 +170,7 @@ const subsolar: DeckDef<null> = {
 const basemap: BasemapDef[] = [
   {
     id: 'bm-borders', name: 'Country & state borders', group: 'Context', kind: 'basemap', defaultOn: true,
-    desc: 'Country, state and county boundary lines from the base map.', sourceLayers: ['boundaries'],
+    desc: 'Country borders, plus state and province borders as you zoom in (from zoom 2–3, where the map has them), drawn above the data layers. County lines appear close up. Globe and Flat only.', sourceLayers: [BORDER_SOURCE_LAYER],
     source: { label: 'CARTO / OpenStreetMap', url: 'https://carto.com/basemaps' }, history: 'Current.',
   },
   {

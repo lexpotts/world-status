@@ -374,6 +374,10 @@ export function antisolar(d: Date): [number, number] {
   const { lat, lon } = subsolar(d);
   return [lon > 0 ? lon - 180 : lon + 180, -lat];
 }
+/** Middle of the night side at the selected time. Live, it moves in 10-minute steps (~2.5°). */
+export function nightCenter(time: Date | null, now = Date.now()): [number, number] {
+  return antisolar(time ?? new Date(Math.floor(now / 600_000) * 600_000));
+}
 /**
  * Sun elevation (degrees) on a 1° grid. Drawn as an image (like the temperature field) rather than
  * a polygon: a hemisphere-sized polygon gets split into a few huge flat triangles that cut through

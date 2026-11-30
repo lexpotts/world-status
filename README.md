@@ -43,10 +43,10 @@ moment where its source has history:
 
 | Layer | Source | History |
 | --- | --- | --- |
-| Aircraft | OpenSky Network | live only |
-| Ships | aisstream.io | live only |
+| Aircraft | OpenSky Network | relay archive: hourly while it runs, kept 7 days |
+| Ships | aisstream.io | relay archive: every 30 min while AIS is connected, kept 7 days |
 | Satellites, orbit trails, past/next path of a selected satellite | CelesTrak TLEs, propagated with satellite.js | last ~2 weeks (computed) |
-| Aurora forecast | NOAA SWPC OVATION | live only |
+| Aurora forecast | NOAA SWPC OVATION | relay archive, recorded while it runs |
 | Space weather card (Kp, solar wind, X-ray flares, storm scales) | NOAA SWPC | 7 days (solar wind 1 day) |
 | Active fires | NASA FIRMS (VIIRS) | that UTC day; 7 days free, older with `FIRMS_MAP_KEY` |
 | Earthquakes | USGS FDSN | 7 days before the selected time, any year |
@@ -74,13 +74,20 @@ moment where its source has history:
 
 ### Other worlds
 
-Pick a **World** at the top of the panel: Mercury, Venus, the Moon, Mars, Phobos,
+Pick a **World** at the top of the panel: the Sun, Mercury, Venus, the Moon, Mars, Phobos,
 Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
 Dione, Rhea, Iapetus, Pluto and Charon. Each has the mission mosaics USGS
 Astrogeology publishes (e.g. Mars: Viking color, MOLA elevation, THEMIS day/night
 infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USGS
 lon/lat maps into web mercator in the browser; Atlas view reprojects a whole-body
 image (cached by the relay in `.cache/`) into any projection.
+
+The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
+
+Every world has an optional 30° grid (equator, prime meridian and poles) and a scale bar in its own
+kilometers. Where [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) has data, you also see spacecraft:
+the point beneath each one now and its path for the hour before and after. Grid and tracks work in
+Globe, Flat and Atlas.
 
 ## Server management page
 
@@ -119,6 +126,7 @@ Run `test:live` when something upstream looks broken; it names the service and w
 ## Docs
 
 - [docs/SERVICES.md](docs/SERVICES.md) — every service, API keys, rate limits and terms
+- [docs/ROADMAP.md](docs/ROADMAP.md) — what's planned, in order
 - [docs/NOTES.md](docs/NOTES.md) — architecture, decisions, bugs we hit and how they're guarded
 
 ## Adding a layer

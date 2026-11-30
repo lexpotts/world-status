@@ -2,18 +2,20 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
 import * as maplibregl from 'maplibre-gl';
 import { MapboxOverlay } from '@deck.gl/mapbox';
-import { Atlas, PROJECTIONS } from './atlas';
-import { antisolar, LAYERS, tooltip } from './layers';
+import { Atlas, PROJECTIONS, type PointSet } from './atlas';
+import { LAYERS, nightCenter, tooltip } from './layers';
 import type { BasemapDef, Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
 import { stackFlat } from './depth';
 import { unavailableAt } from './time';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
+import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
 import { BODIES, bodyById, usgsTile, type Body } from './planets';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
 import { MeshBitmapLayer } from './sun-plane';
-import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLines, groupNearby, RADIUS_KM, scaleBar, trackPaths, type Craft } from './context';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 
 // ------------------------------------------------------------------ state
@@ -51,6 +53,10 @@ const state = {
   /** Chosen base map per body. */
   planetLayer: (saved.planetLayer ?? {}) as Record<string, string>,
   planetFeatures: (saved.planetFeatures ?? true) as boolean,
+  /** Other worlds: lat/lon grid with equator, prime meridian and poles. */
+  planetGrid: (saved.planetGrid ?? true) as boolean,
+  /** Other worlds: the spacecraft mapping them. */
+  planetCraft: (saved.planetCraft ?? true) as boolean,
 };
 function persist() {
   try {
@@ -60,6 +66,7 @@ function persist() {
       order: state.order.length ? state.order : saved.order,
       openGroups: state.openGroups,
       body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
+      planetGrid: state.planetGrid, planetCraft: state.planetCraft,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -99,6 +106,10 @@ const overlay = new MapboxOverlay({
   layers: [],
   getTooltip: ({ object, layer }) => {
     if (!object || !layer) return null;
+    if (layer.id === 'planet-craft') {
+      return { html: object.members.map((m: any) =>
+        `<b>${esc(m.name)}</b> <span class="dim">${fmtDistance(m.altKm)} · over ${Math.abs(m.lat).toFixed(1)}°${m.lat >= 0 ? 'N' : 'S'} ${Math.abs(m.lon).toFixed(1)}°${m.lon >= 0 ? 'E' : 'W'}</span><br>${esc(m.craft.note)}`).join('<hr>'), className: 'tip' };
+    }
     if (layer.id === 'planet-features') {
       return { html: `<b>${esc(object.name)}</b> <span class="dim">${object.kind === 'landing' ? 'landing site' : object.kind === 'region' ? 'active region' : 'feature'}</span><br>${esc(object.note)}`, className: 'tip' };
     }
@@ -122,7 +133,7 @@ const dataVersion = (v: unknown) => {
   return String(dataIds.get(v));
 };
 atlas.points = () => {
-  if (state.body !== 'earth') return [];
+  if (state.body !== 'earth') return planetAtlasSets();
   const now = Date.now();
   // Static layers can still change look over time (quake age colors, volcano status): refresh
   // every 10 minutes when live (a full re-render with fires on is ~300 ms), or when the selected
@@ -172,7 +183,7 @@ map.on('move', () => { wind.viewChanged(); if (state.body !== 'earth') rebuild()
 map.on('resize', () => wind.viewChanged());
 map.on('movestart', () => wind.setPaused(true));
 map.on('moveend', () => wind.setPaused(false));
-atlas.onChange = () => wind.viewChanged();
+atlas.onChange = () => { wind.viewChanged(); updateBodyScale(); };
 // Handy for poking at things from the devtools console during development.
 if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state, overlay, rebuild: () => rebuild() } });
 
@@ -204,6 +215,7 @@ let styleReady = false;
 if (import.meta.env.DEV) (window as any).__ws = { map, overlay, state, atlas };
 map.on('style.load', () => {
   styleReady = true;
+  addBorders();
   applyView();
   if (state.body === 'earth') {
     for (const id of state.enabled) enable(id);
@@ -223,7 +235,7 @@ map.on('click', (e) => {
 const deckDefs = () => LAYERS.filter((l): l is DeckDef =>
   l.kind === 'deck' && state.enabled.has(l.id) && !state.status.get(l.id)?.note)
   .sort((a, b) => rankOf(a.id) - rankOf(b.id));
-// Map (non-deck) layers stack by group, bottom to top; labels stay above all of them.
+// Map (non-deck) layers stack by group, bottom to top; borders and labels stay above all of them.
 type MapDef = RasterDef | FieldDef | DemDef;
 const mapOrder = LAYERS.filter((l): l is MapDef => l.kind === 'raster' || l.kind === 'field' || (l.kind === 'dem' && l.mode === 'relief'))
   .map((l, i) => ({ l, i }))
@@ -254,7 +266,7 @@ function mapLayerAbove(id: string): string | undefined {
 function applyOrder() {
   reindexOrder();
   if (styleReady && state.body === 'earth') {
-    let before = firstLabelLayer();
+    let before = dataLayersTop();
     for (const id of [...state.order].reverse()) {
       const ids = (mapLayerIds.get(id) ?? []).filter((lid) => map.getLayer(lid));
       if (!ids.length) continue;
@@ -302,8 +314,20 @@ async function loadDeck(def: DeckDef) {
 function firstLabelLayer(): string | undefined {
   return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
 }
+/** Data layers stack below this: the borders, or the labels if the base map has no borders. */
+function dataLayersTop(): string | undefined {
+  return map.getLayer(BORDERS_BOTTOM) ? BORDERS_BOTTOM : firstLabelLayer();
+}
+/** Swap the base map's dim borders for ours (see borders.ts), just under the labels. */
+function addBorders() {
+  const base: any = map.getStyle().layers.find((l: any) => l['source-layer'] === BORDER_SOURCE_LAYER);
+  if (!base || map.getLayer(BORDERS_BOTTOM)) return;
+  const before = firstLabelLayer();
+  for (const l of borderLayers(base.source)) map.addLayer(l, before);
+  for (const id of REPLACED_BORDERS) if (map.getLayer(id)) map.removeLayer(id);
+}
 function beforeIdFor(def: MapDef): string | undefined {
-  return mapLayerAbove(def.id) ?? firstLabelLayer();
+  return mapLayerAbove(def.id) ?? dataLayersTop();
 }
 function removeMapLayers(id: string) {
   for (const lid of mapLayerIds.get(id) ?? []) {
@@ -569,12 +593,13 @@ function rebuild() {
     });
     overlay.setProps({ layers: stackFlat(layers) });
     renderCards(c);
-    atlas.night = state.enabled.has('daynight') ? () => antisolar(new Date()) : null;
+    atlas.night = state.enabled.has('daynight') ? () => nightCenter(state.time) : null;
     atlas.redraw();
   });
 }
 // Animated layers (satellites, terminator) re-render on their own cadence.
 const lastTick = new Map<string, number>();
+let lastCraftDraw = 0;
 setInterval(() => {
   const now = Date.now();
   let dirty = false;
@@ -583,6 +608,13 @@ setInterval(() => {
     if (now - (lastTick.get(d.id) ?? 0) >= d.tickMs) { lastTick.set(d.id, now); dirty = true; }
   }
   if (dirty) rebuild();
+  // Spacecraft move along their tracks: redraw other worlds every 20 s.
+  if (state.body !== 'earth' && state.planetCraft && craftData && now - lastCraftDraw > 20_000) {
+    lastCraftDraw = now;
+    const b = currentBody();
+    if (b) { setPlanetLabels(b); renderCraftList(b); atlas.redraw(); }
+    rebuild();
+  }
   renderClock();
 }, 1000);
 
@@ -600,6 +632,7 @@ function applyView() {
   document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
   (document.getElementById('proj') as HTMLSelectElement).disabled = !atlasOn;
   if (styleReady) rebuild(); // some overlays exist only in one view (the Sun's image sheet)
+  updateBodyScale();
 }
 
 // ------------------------------------------------------------------ panel
@@ -748,11 +781,14 @@ function renderCards(c: Ctx) {
 }
 function renderLegend() {
   if (state.body !== 'earth') {
-    $('#legend').innerHTML = state.planetFeatures && currentBody()?.features.length
+    const craftChip = state.planetCraft && craftData?.craft.length
+      ? `<div class="legend-item"><b>Spacecraft</b><div class="chips"><span><i style="background:rgb(${CRAFT_RGB})"></i>point beneath it now</span><span><i style="background:rgb(${CRAFT_RGB});border-radius:0;height:2px;width:12px"></i>last hour</span><span><i style="background:#fff;opacity:.5;border-radius:0;height:2px;width:12px"></i>next hour</span></div></div>`
+      : '';
+    $('#legend').innerHTML = craftChip + (state.planetFeatures && currentBody()?.features.length
       ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips">${currentBody()!.sun
         ? '<span><i style="background:rgb(255,120,60)"></i>numbered active region (sunspot group)</span>'
         : '<span><i style="background:#ffc846"></i>landing site</span><span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span>'}</div></div>`
-      : '';
+      : '');
     return;
   }
   if (legendDrag) { legendStale = true; return; } // don't rebuild the list under a drag
@@ -927,6 +963,80 @@ projSel.addEventListener('change', () => { state.atlasProj = projSel.value; atla
 
 
 // ------------------------------------------------------------------ other worlds
+const PLANET_GRID = gridLines(30);
+const PLANET_GRID_LABELS = gridLabels(30);
+/** Spacecraft positions for the current world (JPL Horizons via the relay). */
+let craftData: { body: string; craft: Craft[] } | null = null;
+let craftTimer = 0;
+let craftNote = '';
+let craftToken = 0;
+/** The moment other worlds are shown at: only the Sun follows the time control. */
+const bodyTime = (b: Body) => (b.sun && state.time ? state.time : new Date()).getTime();
+/** Load positions for the moment shown, dropping any from another world or time; live ones refresh. */
+function startCraft(b: Body) {
+  clearInterval(craftTimer);
+  craftData = null;
+  setPlanetLabels(b);
+  loadCraft(b);
+  if (!b.sun || !state.time) craftTimer = window.setInterval(() => loadCraft(b), 10 * 60_000);
+}
+async function loadCraft(b: Body) {
+  const token = ++craftToken; // a newer request (another world or time) wins
+  craftNote = 'Loading spacecraft positions…';
+  renderCraftList(b);
+  try {
+    const q = b.sun && state.time ? `&time=${state.time.toISOString()}` : '';
+    const d = await json<any>(`/api/craft?body=${b.id}${q}`);
+    if (token !== craftToken || state.body !== b.id) return;
+    craftData = d;
+    craftNote = '';
+  } catch (err: any) {
+    if (token !== craftToken || state.body !== b.id) return;
+    craftData = null;
+    craftNote = `Spacecraft positions unavailable (${err.message || err}).`;
+  }
+  setPlanetLabels(b);
+  renderCraftList(b);
+  renderLegend();
+  rebuild();
+}
+function renderCraftList(b: Body) {
+  const el = document.getElementById('craft-list');
+  if (!el) return;
+  if (craftNote) { el.textContent = craftNote; return; }
+  if (!craftData || craftData.body !== b.id) { el.textContent = ''; return; }
+  const t = bodyTime(b);
+  el.innerHTML = craftData.craft.map((c) => {
+    const at = c.track ? craftAt(c.track, t) : null;
+    return `<div><span class="cdot"></span><b>${esc(c.name)}</b> <span class="dim">${at ? fmtDistance(at[2]) : esc(c.error ?? 'no position')}</span></div>`;
+  }).join('');
+}
+/** Scale bar in the current world's own kilometers (MapLibre's assumes Earth). */
+const bodyScale = document.createElement('div');
+bodyScale.className = 'maplibregl-ctrl maplibregl-ctrl-scale body-scale';
+function updateBodyScale() {
+  const b = currentBody();
+  if (!b) { bodyScale.hidden = true; return; }
+  if (!bodyScale.isConnected) document.querySelector('.maplibregl-ctrl-top-right')?.appendChild(bodyScale);
+  const R = RADIUS_KM[b.id] ?? 1000;
+  let kmPerPx: number | null = null;
+  if (state.view === 'atlas') kmPerPx = (atlas.degPerPx() * Math.PI / 180) * R;
+  else {
+    // Distance across 100 px at the middle of the map, on this world's sphere.
+    const c = map.getContainer(), y = c.clientHeight / 2, x = c.clientWidth / 2;
+    const a = map.unproject([x - 50, y]), z = map.unproject([x + 50, y]);
+    const ang = angleBetween([a.lng, a.lat], [z.lng, z.lat]);
+    if (ang > 0 && ang < Math.PI) kmPerPx = (ang * R) / 100;
+  }
+  bodyScale.hidden = !kmPerPx;
+  if (!kmPerPx) return;
+  const s = scaleBar(kmPerPx, 100);
+  bodyScale.style.width = `${Math.round(s.px)}px`;
+  bodyScale.textContent = s.label;
+  bodyScale.title = `${b.name}: radius ${R.toLocaleString('en-US')} km (${(R / EARTH_RADIUS_KM).toFixed(R < 100 ? 4 : 2)} × Earth)`;
+}
+map.on('move', updateBodyScale);
+
 /** Earth style layers hidden while another world is shown, with their previous visibility. */
 const hiddenEarth = new Map<string, string>();
 let textureToken = 0;
@@ -934,38 +1044,121 @@ const currentBody = (): Body | null => (state.body === 'earth' ? null : bodyById
 const planetLayerId = (b: Body) => (b.layers.some((l) => l.id === state.planetLayer[b.id]) ? state.planetLayer[b.id] : b.defaultLayer ?? b.layers[0].id);
 const featureColor = (kind: string): [number, number, number] => (kind === 'landing' ? [255, 200, 70] : kind === 'region' ? [255, 120, 60] : [200, 230, 255]);
 
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const CRAFT_RGB: [number, number, number] = [90, 220, 255];
+/** Spacecraft over the current world at the moment shown, grouped where they overlap. */
+function craftMarkers(b: Body) {
+  if (!craftData || craftData.body !== b.id) return [];
+  const t = bodyTime(b);
+  const pts = craftData.craft.flatMap((c) => {
+    const at = c.track ? craftAt(c.track, t) : null;
+    return at ? [{ lon: at[0], lat: at[1], altKm: at[2], name: c.name, craft: c }] : [];
+  });
+  return groupNearby(pts, 1.5);
+}
+
+/** Spacecraft ground tracks at the moment shown, for both renderers. */
+function craftPaths(b: Body) {
+  if (!state.planetCraft || craftData?.body !== b.id) return [];
+  const t = bodyTime(b);
+  return craftData.craft.flatMap((c) => {
+    if (!c.track?.length) return [];
+    const { past, future } = trackPaths(c.track, t);
+    return [...past.map((path) => ({ path, past: true })), ...future.map((path) => ({ path, past: false }))];
+  });
+}
+const gridColor = (main: boolean): RGBA => (main ? [255, 255, 255, 120] : [255, 255, 255, 45]);
+const trackColor = (past: boolean): RGBA => (past ? [...CRAFT_RGB, 200] : [255, 255, 255, 90]);
+/** The same grid and tracks for the Atlas view (labels go through setPlanetLabels). */
+function planetAtlasSets(): PointSet[] {
+  const b = currentBody();
+  if (!b) return [];
+  const points = () => [];
+  const sets: PointSet[] = [];
+  if (state.planetGrid) {
+    sets.push({ id: 'planet-grid', version: '1', points,
+      lines: () => PLANET_GRID.map((l) => ({ coords: l.path, color: gridColor(l.main), width: l.main ? 1.4 : 0.8 })) });
+  }
+  if (state.planetCraft && craftData?.body === b.id) {
+    sets.push({ id: 'planet-craft', version: `${dataVersion(craftData)}:${Math.floor(bodyTime(b) / 20_000)}`, points,
+      lines: () => craftPaths(b).map((l) => ({ coords: l.path, color: trackColor(l.past), width: 1.6 })) });
+  }
+  return sets;
+}
+
 function planetDeckLayers() {
   const b = currentBody();
-  // The Sun's image as a flat sheet through its center (Globe view only: a sheet in 3D has no
-  // meaning on a flat map), showing the corona and prominences beyond the limb.
-  const plane = b?.sun && sunPlane && state.view === 'globe'
-    ? [new MeshBitmapLayer({ id: 'sun-plane', image: sunPlane.image, mesh: sunPlane.mesh, bounds: sunPlane.bounds as any,
-        // Seen from either side (the globe leaves back-face culling on); never hides what's behind it.
-        parameters: { depthWriteEnabled: false, cullMode: 'none' } as any })]
-    : [];
-  if (!b || !state.planetFeatures || !b.features.length) return plane;
+  if (!b) return [];
   // On the globe, deck draws far-side points too; keep only what faces the camera.
   const tr = (map as any).transform;
-  const data = map.getProjection()?.type === 'globe' && tr?.isLocationOccluded
-    ? b.features.filter((f) => !tr.isLocationOccluded(new maplibregl.LngLat(f.lon, f.lat)))
-    : b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90);
-  return [
-    ...plane,
-    new ScatterplotLayer({
-      id: 'planet-features', data, pickable: true, stroked: true,
-      getPosition: (f: any) => [f.lon, f.lat], radiusUnits: 'pixels',
-      getRadius: (f: any) => (f.kind === 'feature' ? 4 : 5),
-      getFillColor: (f: any) => (f.kind === 'feature' ? [10, 14, 22, 180] : [...featureColor(f.kind), 255]),
-      getLineColor: (f: any) => (f.kind === 'feature' ? [200, 230, 255, 255] : [40, 20, 0, 255]), lineWidthMinPixels: 1.5,
-    }),
-    new TextLayer({
-      id: 'planet-labels', data,
-      getPosition: (f: any) => [f.lon, f.lat], getText: (f: any) => f.name,
-      getSize: 12, getColor: [255, 255, 255, 235], getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
-      outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto',
-      fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
-    }),
-  ];
+  const globe = state.view === 'globe' && map.getProjection()?.type === 'globe' && tr?.isLocationOccluded;
+  const facing = <T extends { lon: number; lat: number }>(arr: T[]) =>
+    (globe ? arr.filter((f) => !tr.isLocationOccluded(new maplibregl.LngLat(f.lon, f.lat))) : arr);
+  const out: any[] = [];
+  // The Sun's image as a flat sheet through its center (Globe view only: a sheet in 3D has no
+  // meaning on a flat map), showing the corona and prominences beyond the limb.
+  if (b.sun && sunPlane && state.view === 'globe') {
+    out.push(new MeshBitmapLayer({ id: 'sun-plane', image: sunPlane.image, mesh: sunPlane.mesh, bounds: sunPlane.bounds as any,
+      // Seen from either side (the globe leaves back-face culling on); never hides what's behind it.
+      parameters: { depthWriteEnabled: false, cullMode: 'none' } as any }));
+  }
+  // Orientation: 30° grid, brighter equator and prime meridian, labelled; poles marked.
+  if (state.planetGrid) {
+    out.push(
+      new PathLayer({
+        id: 'planet-grid', data: PLANET_GRID, getPath: (d: any) => d.path, widthUnits: 'pixels',
+        getWidth: (d: any) => (d.main ? 1.4 : 0.8), getColor: (d: any) => gridColor(d.main),
+      }),
+      new TextLayer({
+        id: 'planet-grid-labels', data: facing(PLANET_GRID_LABELS),
+        getPosition: (d: any) => [d.lon, d.lat], getText: (d: any) => d.text, getSize: 10,
+        getColor: [220, 230, 245, 170], getPixelOffset: [3, -7], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+        outlineWidth: 2, outlineColor: [0, 0, 0, 180], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+      }),
+    );
+  }
+  if (state.planetFeatures && b.features.length) {
+    const data = facing(b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90));
+    out.push(
+      new ScatterplotLayer({
+        id: 'planet-features', data, pickable: true, stroked: true,
+        getPosition: (f: any) => [f.lon, f.lat], radiusUnits: 'pixels',
+        getRadius: (f: any) => (f.kind === 'feature' ? 4 : 5),
+        getFillColor: (f: any) => (f.kind === 'feature' ? [10, 14, 22, 180] : [...featureColor(f.kind), 255]),
+        getLineColor: (f: any) => (f.kind === 'feature' ? [200, 230, 255, 255] : [40, 20, 0, 255]), lineWidthMinPixels: 1.5,
+      }),
+      new TextLayer({
+        id: 'planet-labels', data,
+        getPosition: (f: any) => [f.lon, f.lat], getText: (f: any) => f.name,
+        getSize: 12, getColor: [255, 255, 255, 235], getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+        outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+      }),
+    );
+  }
+  // Spacecraft: ground track for ±1 h (past solid, future faint), the point beneath each one now.
+  if (state.planetCraft && craftData?.body === b.id) {
+    const paths = craftPaths(b);
+    const marks = facing(craftMarkers(b));
+    out.push(
+      new PathLayer({
+        id: 'planet-craft-tracks', data: paths, getPath: (d: any) => d.path, widthUnits: 'pixels', getWidth: 1.6,
+        getColor: (d: any) => trackColor(d.past),
+      }),
+      new ScatterplotLayer({
+        id: 'planet-craft', data: marks, pickable: true, stroked: true,
+        getPosition: (d: any) => [d.lon, d.lat], radiusUnits: 'pixels', getRadius: 5,
+        getFillColor: [...CRAFT_RGB, 255], getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 1.5,
+      }),
+      new TextLayer({
+        id: 'planet-craft-labels', data: marks,
+        getPosition: (d: any) => [d.lon, d.lat],
+        getText: (d: any) => (d.members.length > 1 ? d.name : `${d.name} · ${fmtDistance(d.members[0].altKm)}`),
+        getSize: 12, getColor: [...CRAFT_RGB, 255], getPixelOffset: [9, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+        outlineWidth: 3, outlineColor: [0, 0, 0, 220], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+      }),
+    );
+  }
+  return out;
 }
 
 function loadPlanetTexture(b: Body, layer: string) {
@@ -1046,10 +1239,14 @@ function renderSunStatus(b: Body) {
   ].filter(Boolean).map((t) => `<span>${t}</span>`).join('<br>');
 }
 function setPlanetLabels(b: Body | null) {
-  atlas.labels = b && state.planetFeatures
-    ? b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90)
-      .map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: `rgb(${featureColor(f.kind)})` }))
-    : [];
+  atlas.labels = [
+    ...(b && state.planetGrid ? PLANET_GRID_LABELS.map((l) => ({ lon: l.lon, lat: l.lat, name: l.text, color: 'rgba(220,230,245,0.7)', plain: true })) : []),
+    ...(b && state.planetFeatures
+      ? b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90)
+        .map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: `rgb(${featureColor(f.kind)})` }))
+      : []),
+    ...(b && state.planetCraft ? craftMarkers(b).map((m) => ({ lon: m.lon, lat: m.lat, name: m.name, color: `rgb(${CRAFT_RGB})` })) : []),
+  ];
 }
 
 function setPlanetBase(b: Body) {
@@ -1071,6 +1268,8 @@ function applyBody() {
   document.body.classList.toggle('planet', !!b);
   document.body.classList.toggle('sun', !!b?.sun);
   clearInterval(sunTimer);
+  clearInterval(craftTimer);
+  craftData = null;
   ($('#body') as HTMLSelectElement).value = state.body;
   if (!styleReady) return;
   state.gen++; // drop any Earth responses still in flight
@@ -1087,6 +1286,7 @@ function applyBody() {
       map.setLayoutProperty(l.id, 'visibility', 'none');
     }
     setPlanetBase(b);
+    startCraft(b);
     if (b.sun) {
       // Face the Earth-facing side; refresh live images every 10 minutes.
       map.jumpTo({ center: [0, 0] });
@@ -1103,8 +1303,17 @@ function applyBody() {
   }
   setPlanetLabels(b);
   renderPlanetPanel();
+  updateBodyScale();
   renderLegend();
   rebuild();
+}
+
+/** Grid and spacecraft toggles, shared by every world's panel. */
+function contextControls(b: Body) {
+  return `<label class="pl"><input type="checkbox" id="pg" ${state.planetGrid ? 'checked' : ''}> Grid, equator, prime meridian &amp; poles</label>
+    <label class="pl"><input type="checkbox" id="pc" ${state.planetCraft ? 'checked' : ''}> Spacecraft and their ground tracks (±1 h)</label>
+    <div class="hint" id="craft-list"></div>
+    <p class="hint">Positions: <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">JPL Horizons</a>${b.sun ? ' (longitude 0 faces Earth)' : ''}. The scale bar (top right) is in ${esc(b.name)}’s own kilometers.</p>`;
 }
 
 function renderPlanetPanel() {
@@ -1120,6 +1329,7 @@ function renderPlanetPanel() {
     ${channel ? `<p class="hint">${esc(channel.note)}</p>` : ''}
     <h3 class="ph">Overlays</h3>
     <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''}> Active regions (NOAA)</label>
+    ${contextControls(b)}
     <p class="hint" id="planet-status"></p>
     <p class="hint">Only the Earth-facing half is ever seen, so the far side is dark. Use the time control for any moment since 2010 (SDO).
       Images: <a href="https://helioviewer.org" target="_blank" rel="noopener">Helioviewer</a> (NASA SDO, NSO GONG, JAXA/NASA Hinode, ESA PROBA2). Regions, X-ray and radio flux: <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener">NOAA SWPC</a>.</p>` : `
@@ -1128,9 +1338,17 @@ function renderPlanetPanel() {
     ${b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
     <h3 class="ph">Overlays</h3>
     <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landing sites &amp; landmarks <span class="dim">(${b.features.length})</span></label>
+    ${contextControls(b)}
     <p class="hint">Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control and Earth layers apply to Earth only.</p>
     <p class="hint" id="planet-status"></p>`;
   if (b.sun) renderSunStatus(b);
+  renderCraftList(b);
+  el.querySelector<HTMLInputElement>('#pg')?.addEventListener('change', (e) => {
+    state.planetGrid = (e.target as HTMLInputElement).checked; persist(); setPlanetLabels(b); rebuild();
+  });
+  el.querySelector<HTMLInputElement>('#pc')?.addEventListener('change', (e) => {
+    state.planetCraft = (e.target as HTMLInputElement).checked; persist(); setPlanetLabels(b); rebuild(); renderLegend();
+  });
   el.querySelectorAll<HTMLInputElement>('input[name=pl]').forEach((r) => r.addEventListener('change', () => {
     state.planetLayer[b.id] = r.value;
     persist();
@@ -1195,6 +1413,7 @@ function setTime(t: Date | null) {
     if (b?.sun) {
       clearInterval(sunTimer);
       loadSun(b);
+      startCraft(b);
       if (!state.time) sunTimer = window.setInterval(() => state.body === b.id && loadSun(b), 10 * 60_000);
       return;
     }

@@ -250,3 +250,47 @@ describe('the Sun', () => {
     expect(mod.rotateRegion(60, 0, 0, 86400_000)).toBeLessThan(11);
   });
 });
+
+describe('spacecraft over other worlds (JPL Horizons)', () => {
+  const table = (pole, rows) => `Target pole/equ : IAU_MARS                        {${pole}-longitude positive}
+Target radii    : 3396.19, 3396.19, 3376.2 km     {Equator_a, b, pole_c}
+ Date__(UT)__HR:MN, , , ObsSub-LON, ObsSub-LAT,             delta,     deldot,
+$$SOE
+${rows.join('\n')}
+$$EOE
+`;
+  test('parses sub-points as east longitude and altitude above the mean radius', () => {
+    const out = mod.parseHorizons(table('West', [' 2026-Nov-30 04:00, , , 236.723342,  16.651238,  0.00002454492414,  0.0270079,']));
+    expect(out.track[0][0]).toBe(Date.UTC(2026, 10, 30, 4, 0));
+    expect(out.track[0][1]).toBeCloseTo(123.277, 3); // 236.7°W = 123.3°E
+    expect(out.track[0][2]).toBeCloseTo(16.651, 3);
+    expect(out.track[0][3]).toBe(Math.round(0.00002454492414 * 149597870.7 - (3396.19 * 2 + 3376.2) / 3));
+    const east = mod.parseHorizons(table('East', [' 2026-Nov-30 04:00, , , 241.795032, -27.469570,  0.00001234318807,  0.0006278,']));
+    expect(east.track[0][1]).toBeCloseTo(-118.205, 3);
+  });
+  test('a missing ephemeris is reported, not thrown', () => {
+    expect(mod.parseHorizons('No ephemeris for center "MAVEN (spacecraft)" after A.D. 2026-MAR-01\n')).toEqual({ error: 'No ephemeris for center "MAVEN (spacecraft)" after A.D. 2026-MAR-01' });
+  });
+  test('unknown worlds are a 400; worlds without spacecraft make no requests', async () => {
+    expect((await api('/api/craft?body=atlantis')).status).toBe(400);
+    const { body } = await api('/api/craft?body=venus');
+    expect(body.craft).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+  test('Sun positions are relative to Earth (longitude 0 faces Earth)', async () => {
+    const row = (lon) => ` 2026-Nov-30 04:00, , , ${lon},  1.0,  0.98,  0.1,`;
+    upstream = [[/horizons\.api/, (url) => {
+      const center = new URL(url).searchParams.get('CENTER');
+      const lon = { "'@399'": 220, "'@-234'": 292, "'@-96'": 187 }[center] ?? 220.5;
+      return text(table('East', [row(lon)]).replace('IAU_MARS', 'IAU_SUN'));
+    }]];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 10, 30, 4, 0));
+    const { body } = await api('/api/craft?body=sun');
+    vi.useRealTimers();
+    const lon = Object.fromEntries(body.craft.map((c) => [c.name, c.track?.[0]?.[1]]));
+    expect(lon.Earth).toBe(0);
+    expect(lon['STEREO-A']).toBe(72);
+    expect(lon['Parker Solar Probe']).toBe(-33);
+  });
+});

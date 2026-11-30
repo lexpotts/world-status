@@ -4,6 +4,7 @@
 // rate-limit). Deliberately NOT tested here: OpenSky (costs daily credits) and CelesTrak
 // (blocks IPs that re-download within 2 h; the relay keeps a disk copy instead).
 import { beforeAll, describe, expect, test } from 'vitest';
+import { BORDER_SOURCE_LAYER, REPLACED_BORDERS } from '../../src/borders';
 import { LAYERS } from '../../src/layers';
 import { BODIES } from '../../src/planets';
 import type { Ctx, RasterDef } from '../../src/types';
@@ -170,7 +171,7 @@ describe('tiles from other providers', () => {
     ['Sentinel-2 cloudless (EOX)', () => isImage('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/g/2/1/1.jpg')],
     ['Gravity (Sandwell, ArcGIS Online)', () => isImage('https://tiles.arcgis.com/tiles/88mIwDZh83jRAEnx/arcgis/rest/services/Sandwell_Free_Air_Gravity_Anomalies2/MapServer/tile/2/1/1')],
     ['Ice flow (ITS_LIVE)', () => isImage('https://glacierflow.nyc3.digitaloceanspaces.com/webmaps/vel_map/3/2/0.png')],
-    ['CARTO dark basemap style', async () => { const j = await getJson('https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'); return j.version === 8 || 'bad style'; }],
+    ['CARTO dark basemap style', async () => { const j = await getJson('https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'); if (j.version !== 8) return 'bad style'; const ids = j.layers.filter((l: any) => l['source-layer'] === BORDER_SOURCE_LAYER).map((l: any) => l.id); return REPLACED_BORDERS.every((id) => ids.includes(id)) || `border layers changed: ${ids}`; }],
   ] as const)('%s', async (_n, check) => {
     expect(await check()).toBe(true);
   });

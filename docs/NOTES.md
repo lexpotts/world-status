@@ -18,6 +18,8 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
+src/context.ts       Other worlds: grid, scale bar, body radii, spacecraft track math (no DOM)
+src/borders.ts       Country and state border style (replaces the base map's)
 src/atlas.ts         Canvas renderer for d3 projections (points, labels, planet textures)
 src/wind.ts          Wind particle animation (host-agnostic: MapLibre or Atlas)
 src/depth.ts         Depth settings that stop z-fighting (see below)
@@ -114,6 +116,14 @@ never resize. Rasters drawn in a provider's palette get their legend from `src/l
 generated from GIBS colormaps and RainViewer's color table by `node scripts/gen-legends.mjs`; a
 registry test fails if a non-imagery raster or field has no legend.
 
+**Borders** (`src/borders.ts`). CARTO's country and state borders were dark grey and under every data
+layer, and most states were hidden until zoom 6. On load we replace them with light lines with a dark
+edge. Map data layers go below `BORDERS_BOTTOM` (`dataLayersTop()`), including after reordering;
+place names stay above. States start at zoom 2, but the tiles don't have them everywhere until about
+zoom 3. County lines are still CARTO's. Keep our layers on the `boundaries` source-layer: the panel
+switch uses it to find them. If CARTO renames that source-layer, we keep its borders; a live test
+checks the names. Atlas doesn't draw country or state borders.
+
 **The Sun** (`src/sun.ts`, relay `/api/sun`, `/api/sun-image`, `/api/sun-now`) is a world like
 the planets but follows the time control. Helioviewer renders a 1024 px full-disk image (north up,
 disk radius 480 px, scale from the spacecraft's distance); the browser wraps it onto the sphere in
@@ -127,6 +137,18 @@ dark sky made transparent (`offLimbImage`), so only the corona and prominences a
 and they turn with the Sun. Gotcha: MapLibre's globe leaves back-face culling on, so deck triangles
 wound clockwise vanish; the sheet sets `cullMode: 'none'` so it shows from both sides. Images are
 1536 px with a 480 px disk (field ±1.6 R☉); cache keys and URLs carry the size.
+
+**Grid, scale and spacecraft on other worlds** (`src/context.ts`, relay `/api/craft`). JPL Horizons
+gives the point beneath each spacecraft and its height: ±1 h in 4-minute steps, converted to
+east-positive longitudes. On the Sun they're relative to Earth (longitude 0 faces Earth) and follow
+the time control; other worlds always show now. The browser interpolates positions and redraws every
+20 s. Paths crossing ±180° end and restart exactly on the line, so there's no gap. `startCraft`
+clears old positions and restarts the live refresh; `craftToken` drops late replies. The scale bar
+uses the world's own radius, because MapLibre's assumes Earth.
+The grid and tracks share their data and colors between deck.gl and Atlas (`planetAtlasSets`).
+
+**Atlas cache.** Atlas skips drawing when its cache key is unchanged, so **everything it draws must be
+in that key**: labels with their positions (`labelsKey`) and the night-side center (`nightCenter`).
 
 Debugging: in dev, `window.__ws` exposes `{ map, overlay, state, atlas }`.
 
@@ -164,6 +186,10 @@ Debugging: in dev, `window.__ws` exposes `{ map, overlay, state, atlas }`.
 | Ships only near some coasts (none around India/Hormuz) | aisstream is terrestrial (shore receivers, ~40-60 nm), and has few receivers there | Added a worldwide weekly vessel-traffic layer from Global Fishing Watch (satellite AIS, ~4 days delayed); live open-ocean positions need a paid satellite-AIS feed | `gfw.test.mjs` |
 | Ships never appeared even with a valid key | aisstream accepted TLS but never finished the WebSocket handshake; with no timeout the socket hung and never retried | 30 s handshake timeout, backoff, silence watchdog; layer shows "connecting"/"feed down" | `ais.test.mjs` |
 | Re-downloading the same data after restarts; history limited to what upstreams keep | No persistence | SQLite archive + persistent kv cache | `store.test.mjs`, `archive.test.mjs` |
+| Spacecraft tracks stopped short of ±180° | A lone point after the crossing was dropped | Add a point at ±180° on both sides | `context.test.ts` |
+| Atlas night shading ignored the selected time | Both the shading and its cache key used the current time | `nightCenter(state.time)` is drawn and used in the key | `atlas.test.ts` |
+| Moving labels could stay put in Atlas | The cache key only had the label count and first name | `labelsKey` includes positions | `atlas.test.ts` |
+| Spacecraft shown for the wrong time, or never refreshed after going live | Late replies weren't dropped; the refresh timer only started when a world was opened | `craftToken` and `startCraft` | Checked by hand with simulated replies (2026-11-30); no automated test |
 | Legends for blank layers | Legend ignored "unavailable" notes | Filter by note | — |
 
 ### Z-fighting, in detail
@@ -190,8 +216,8 @@ Satellites keep normal depth (they're at altitude). Don't remove any of this wit
   A machine that's always on (or a small server) would give continuous history.
 - No air-temperature *anomaly map* (no free source found); global anomaly is a card.
 - Satellite history only ~2 weeks (current TLEs). Space-Track has historical elements (account needed).
-- Wind trails smear while rotating the globe (from the original notes; would need trails baked to a
-  texture in geographic space).
+- Wind trails are cleared and paused while the view moves, then start again. Keeping them fixed to the
+  globe is roadmap item 6.3.
 - 3D terrain: deck points stay at sea level and can hide behind mountains.
 - `main.ts` is large and DOM-bound; most logic worth testing has been pulled into small modules.
   A browser smoke test (Playwright) would cover the rest.

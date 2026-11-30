@@ -42,6 +42,7 @@ export const SERVICES = {
   nsidc: { label: 'NSIDC', match: /nsidc\.org/ },
   usgs_planetary: { label: 'USGS Astrogeology', match: /planetarymaps\.usgs\.gov/ },
   helioviewer: { label: 'Helioviewer (solar images)', match: /api\.helioviewer\.org/ },
+  horizons: { label: 'JPL Horizons (spacecraft positions)', match: /ssd\.jpl\.nasa\.gov\/api\/horizons/ },
   itslive: { label: 'ITS_LIVE tiles', match: /glacierflow/ },
 };
 export function classify(url) {

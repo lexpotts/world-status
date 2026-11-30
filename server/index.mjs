@@ -901,6 +901,119 @@ export async function sunNow(t) {
 }
 
 
+// ---------------------------------------------------------------- spacecraft over other worlds (JPL Horizons)
+// For each world: its Horizons id and the spacecraft that map it (or watch it). Horizons gives the
+// point under each spacecraft ("observer sub-longitude/latitude") and its distance; we ask for a
+// two-hour window so the browser can draw the ground track.
+const JUPITER_CRAFT = [
+  ['-61', 'Juno', 'NASA Jupiter orbiter (2016–): JunoCam, microwave and gravity maps.'],
+  ['-159', 'Europa Clipper', 'NASA, in cruise: arrives at Jupiter in 2030 for ~50 Europa flybys.'],
+  ['-28', 'JUICE', 'ESA, in cruise: arrives in 2031, then orbits Ganymede.'],
+];
+const MARS_CRAFT = [
+  ['-74', 'MRO', 'Mars Reconnaissance Orbiter (NASA): HiRISE and CTX imagery, ~300 km up.'],
+  ['-53', 'Mars Odyssey', 'NASA (2001–): THEMIS infrared mapping.'],
+  ['-41', 'Mars Express', 'ESA (2003–): HRSC stereo color mosaics; flies past Phobos.'],
+  ['-143', 'TGO', 'ExoMars Trace Gas Orbiter (ESA/Roscosmos): CaSSIS color imaging.'],
+  ['-62', 'Hope', 'Emirates Mars Mission (UAE): whole-planet weather views from high orbit.'],
+  ['-202', 'MAVEN', 'NASA upper-atmosphere orbiter (2014–).'],
+];
+export const BODY_CRAFT = {
+  sun: { target: '10', relativeTo: '399', craft: [
+    ['399', 'Earth', 'Our viewpoint: longitude 0 on the Sun map. SDO and SOHO see the Sun from here too.'],
+    ['-136395', 'SDO', 'Solar Dynamics Observatory (NASA), geosynchronous orbit: the AIA and HMI images.'],
+    ['-21', 'SOHO', 'ESA/NASA, at the L1 point 1.5 million km sunward: LASCO coronagraphs.'],
+    ['-234', 'STEREO-A', 'NASA: sees the Sun from a different angle as it drifts ahead of Earth.'],
+    ['-96', 'Parker Solar Probe', 'NASA: dives through the corona, closest of any spacecraft.'],
+    ['-144', 'Solar Orbiter', 'ESA/NASA: close-up imaging and, from 2025, views of the poles.'],
+  ] },
+  mercury: { target: '199', craft: [['-121', 'BepiColombo', 'ESA/JAXA: two orbiters arriving at Mercury in late 2026.']] },
+  venus: { target: '299', craft: [] },
+  moon: { target: '301', craft: [
+    ['-85', 'LRO', 'Lunar Reconnaissance Orbiter (NASA, 2009–): LROC images and LOLA altimetry behind these maps.'],
+    ['-152', 'Chandrayaan-2', 'ISRO orbiter (2019–): high-resolution and radar mapping.'],
+    ['-155', 'Danuri', 'Korea Pathfinder Lunar Orbiter (KARI, 2022–).'],
+    ['399', 'Earth', 'The point facing Earth (the Moon keeps one side toward us).'],
+  ] },
+  mars: { target: '499', craft: MARS_CRAFT },
+  phobos: { target: '401', craft: MARS_CRAFT.filter(([id]) => id === '-41' || id === '-74') },
+  ceres: { target: '1;', craft: [] },
+  vesta: { target: '4;', craft: [] },
+  io: { target: '501', craft: JUPITER_CRAFT },
+  europa: { target: '502', craft: JUPITER_CRAFT },
+  ganymede: { target: '503', craft: JUPITER_CRAFT },
+  callisto: { target: '504', craft: JUPITER_CRAFT },
+  titan: { target: '606', craft: [] }, enceladus: { target: '602', craft: [] }, mimas: { target: '601', craft: [] },
+  tethys: { target: '603', craft: [] }, dione: { target: '604', craft: [] }, rhea: { target: '605', craft: [] },
+  iapetus: { target: '608', craft: [] },
+  pluto: { target: '999', craft: [['-98', 'New Horizons', 'NASA: flew past Pluto and Charon in July 2015; now in the Kuiper belt.']] },
+  charon: { target: '901', craft: [['-98', 'New Horizons', 'NASA: flew past Pluto and Charon in July 2015; now in the Kuiper belt.']] },
+};
+const AU_KM = 149597870.7;
+const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+const lon180 = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+
+/**
+ * Parse a Horizons observer table of quantities 14 (sub-observer lon/lat) and 20 (range) in CSV.
+ * Longitudes come back east-positive whatever the body's own convention.
+ */
+export function parseHorizons(text) {
+  const soe = text.indexOf('$$SOE'), eoe = text.indexOf('$$EOE');
+  if (soe < 0 || eoe < 0) {
+    const why = /No ephemeris[^\n]*|Cannot [^\n]*|No such[^\n]*|Unknown[^\n]*/i.exec(text)?.[0];
+    return { error: (why ?? 'no ephemeris').trim().replace(/\s+/g, ' ') };
+  }
+  const west = /Target pole\/equ\s*:\s*\S+\s*\{West-longitude positive\}/.test(text);
+  const radii = /Target radii\s*:\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*km/.exec(text);
+  const radiusKm = radii ? (+radii[1] + +radii[2] + +radii[3]) / 3 : null;
+  const track = [];
+  for (const line of text.slice(soe + 5, eoe).trim().split('\n')) {
+    const c = line.split(',').map((s) => s.trim());
+    const m = /^(\d{4})-(\w{3})-(\d\d) (\d\d):(\d\d)/.exec(c[0]);
+    if (!m || c.length < 6) continue;
+    const t = Date.UTC(+m[1], MONTHS[m[2]], +m[3], +m[4], +m[5]);
+    const lon = +c[3], lat = +c[4], km = +c[5] * AU_KM;
+    if (![lon, lat, km].every(Number.isFinite)) continue;
+    track.push([t, +lon180(west ? -lon : lon).toFixed(3), +lat.toFixed(3), Math.round(km - (radiusKm ?? 0))]);
+  }
+  return { radiusKm, track };
+}
+
+async function horizonsTrack(target, craft, from, to, stepMin) {
+  const fmt = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
+  const q = new URLSearchParams({
+    format: 'text', COMMAND: `'${target}'`, OBJ_DATA: "'NO'", MAKE_EPHEM: "'YES'", EPHEM_TYPE: "'OBSERVER'",
+    CENTER: `'@${craft}'`, START_TIME: `'${fmt(from)}'`, STOP_TIME: `'${fmt(to)}'`, STEP_SIZE: `'${stepMin} m'`,
+    QUANTITIES: "'14,20'", CSV_FORMAT: "'YES'",
+  });
+  return parseHorizons(await (await get(`https://ssd.jpl.nasa.gov/api/horizons.api?${q}`)).text());
+}
+
+/** Spacecraft sub-points over a world around `t` (null = now): ±1 h track every 4 min. */
+export async function craftFor(bodyId, t) {
+  const cfg = BODY_CRAFT[bodyId];
+  if (!cfg) throw new BadRequest('unknown body');
+  const when = t ?? Date.now();
+  const slot = Math.floor(when / (10 * 60_000)) * 10 * 60_000;
+  return cached(`craft:${bodyId}:${slot}`, t == null ? 10 * 60_000 : 30 * DAY, async () => {
+    // Two at a time: Horizons is a shared public service.
+    const results = [];
+    for (let i = 0; i < cfg.craft.length; i += 2) {
+      results.push(...await Promise.all(cfg.craft.slice(i, i + 2).map(([id]) =>
+        horizonsTrack(cfg.target, id, slot - H, slot + H, 4).catch((e) => ({ error: e.message })))));
+    }
+    const craft = cfg.craft.map(([id, name, note], i) => ({ id, name, note, ...results[i] }));
+    // The Sun map's longitude 0 faces Earth: make positions relative to Earth's sub-point.
+    if (cfg.relativeTo) {
+      const ref = craft.find((c) => c.id === cfg.relativeTo);
+      const refLon = new Map((ref?.track ?? []).map(([tt, lon]) => [tt, lon]));
+      for (const c of craft) c.track = c.track?.filter(([tt]) => refLon.has(tt)).map(([tt, lon, lat, alt]) => [tt, +lon180(lon - refLon.get(tt)).toFixed(3), lat, alt]);
+    }
+    return { body: bodyId, at: slot, craft };
+  }, { persist: t != null });
+}
+
+
 // ---------------------------------------------------------------- admin / management page
 const KEY_INFO = [
   { env: ['AISSTREAM_KEY'], service: 'aisstream.io', unlocks: 'Ships layer and ship history', get: 'https://aisstream.io', limit: 'Free; caps not published' },
@@ -1071,6 +1184,7 @@ export const routes = {
   },
   '/api/sun': async (q) => { const t = parseTime(q); return [await sunInfo(+q.get('source'), t), t == null ? 300 : 86400]; },
   '/api/sun-now': async (q) => [await sunNow(parseTime(q)), 300],
+  '/api/craft': async (q) => [await craftFor(q.get('body') ?? '', parseTime(q)), 300],
   '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes, { persist: true }), 3600],
   '/api/seaice': async (q) => {
     const d = q.get('date') ? Date.parse(q.get('date')) : null;

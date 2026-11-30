@@ -36,6 +36,11 @@ const LAND_HI = feature(land50 as any, (land50 as any).objects.land);
 const GRATICULE = geoGraticule10();
 const SPHERE = { type: 'Sphere' } as const;
 
+/** A named point; `plain` ones (grid labels) are small, dim text without a dot. */
+export interface AtlasLabel { lon: number; lat: number; name: string; color: string; plain?: boolean }
+/** Changes whenever any label would draw differently, including when one only moves (spacecraft). */
+export const labelsKey = (labels: AtlasLabel[]) => JSON.stringify(labels.map((l) => [l.lon, l.lat, l.name, l.color, !!l.plain]));
+
 export class Atlas {
   private ctx: CanvasRenderingContext2D;
   private proj!: GeoProjection;
@@ -63,8 +68,8 @@ export class Atlas {
   /** Equirectangular surface image (other planets); replaces Earth's land outlines. */
   private texture: { w: number; h: number; data: Uint8ClampedArray } | null = null;
   private texCanvas = document.createElement('canvas');
-  /** Named points drawn with labels (planet landing sites and features). */
-  labels: { lon: number; lat: number; name: string; color: string }[] = [];
+  /** Named points drawn with labels (grid, landing sites, features, spacecraft). */
+  labels: AtlasLabel[] = [];
 
   /** Set (or clear) the surface texture from an equirectangular image. */
   setTexture(img: HTMLImageElement | HTMLCanvasElement | null) {
@@ -184,12 +189,13 @@ export class Atlas {
     const limit = (this.limit = clipped ? (this.key === 'orthographic' ? Math.PI / 2 : Math.PI * 0.98) : Math.PI);
 
     const viewSig = `${this.key}|${this.rot}|${this.zoom}|${w}|${h}|${panelOpen}|${dpr}`;
+    const night = this.night?.() ?? null;
     const sets = this.points();
     const staticSets = sets.filter((s) => !s.dynamic), dynamicSets = sets.filter((s) => s.dynamic);
     const staticKey = [
       viewSig, this.dragging, this.textureVersion,
-      this.night ? Math.floor(Date.now() / 600_000) : '-', // the terminator moves ~2.5° per 10 min
-      this.labels.length ? `${this.labels.length}:${this.labels[0].name}` : '-',
+      night ?? '-',
+      labelsKey(this.labels),
       staticSets.map((s) => `${s.id}:${s.version}`).join(','),
     ].join('|');
     const fullKey = `${staticKey}|${dynamicSets.map((s) => `${s.id}:${s.version}`).join(',')}`;
@@ -201,7 +207,7 @@ export class Atlas {
         const g = cache.getContext('2d')!;
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         g.clearRect(0, 0, w, h);
-        this.drawBase(g, proj, w, h, clipped, center, limit);
+        this.drawBase(g, proj, w, h, clipped, center, limit, night);
         this.drawLines(g, staticSets, proj);
         this.drawPoints(g, staticSets, proj, clipped, center, limit);
         this.drawLabels(g, proj, clipped, center, limit);
@@ -221,7 +227,7 @@ export class Atlas {
     if (viewSig !== this.viewSig) { this.viewSig = viewSig; this.onChange?.(); }
   }
 
-  private drawBase(g: CanvasRenderingContext2D, proj: GeoProjection, w: number, h: number, clipped: boolean | undefined, center: [number, number], limit: number) {
+  private drawBase(g: CanvasRenderingContext2D, proj: GeoProjection, w: number, h: number, clipped: boolean | undefined, center: [number, number], limit: number, night: [number, number] | null) {
     const path = geoPath(proj, g);
     const css = getComputedStyle(document.documentElement);
     g.beginPath(); path(SPHERE as any);
@@ -237,8 +243,8 @@ export class Atlas {
       g.fillStyle = css.getPropertyValue('--land').trim() || '#1c2633'; g.fill();
       g.strokeStyle = 'rgba(170,190,220,0.35)'; g.lineWidth = 0.5; g.stroke();
     }
-    if (this.night) {
-      g.beginPath(); path(geoCircle().center(this.night()).radius(90)());
+    if (night) {
+      g.beginPath(); path(geoCircle().center(night).radius(90)());
       g.fillStyle = 'rgba(0,0,20,0.35)'; g.fill();
     }
   }
@@ -289,12 +295,17 @@ export class Atlas {
 
   private drawLabels(g: CanvasRenderingContext2D, proj: GeoProjection, clipped: boolean | undefined, center: [number, number], limit: number) {
     if (!this.labels.length) return;
-    g.font = '11px ui-sans-serif, system-ui, sans-serif';
     g.textBaseline = 'middle';
     for (const l of this.labels) {
       if (clipped && geoDistance([l.lon, l.lat], center) > limit) continue;
       const xy = proj([l.lon, l.lat]);
       if (!xy) continue;
+      g.font = `${l.plain ? 10 : 11}px ui-sans-serif, system-ui, sans-serif`;
+      if (l.plain) {
+        g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 2; g.strokeText(l.name, xy[0] + 3, xy[1] - 7);
+        g.fillStyle = l.color; g.fillText(l.name, xy[0] + 3, xy[1] - 7);
+        continue;
+      }
       g.fillStyle = l.color;
       g.beginPath(); g.arc(xy[0], xy[1], 3.5, 0, Math.PI * 2); g.fill();
       g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 3; g.strokeText(l.name, xy[0] + 6, xy[1]);
