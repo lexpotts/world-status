@@ -895,6 +895,9 @@ export const routes = {
     return [await cached('aurora', 10 * 60_000, loadAurora), 120];
   },
   '/api/store': async () => [store().stats(), 0],
+  // PB2002 plate boundaries (Bird 2003, GeoJSON by Ahlenius/Nordpil, ODC-BY): static, ~230 KB, kept.
+  '/api/plates': async () => [await cached('plates:pb2002', 365 * DAY, async () =>
+    (await get('https://raw.githubusercontent.com/fraxen/tectonicplates/master/GeoJSON/PB2002_boundaries.json')).json(), { persist: true }), 86400],
   '/api/gfw': async (q) => [await gfwInfo(q.get('date')), 3600],
   '/api/vessel': async (q) => [await vesselDetails(q.get('mmsi')), 0],
   '/api/aircraft-id': async (q) => {

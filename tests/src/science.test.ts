@@ -138,3 +138,17 @@ describe('history availability', () => {
     expect(unavailableAt(byId('quakes'), new Date('1995-01-17T00:00:00Z'), now)).toBeNull();
   });
 });
+
+describe('reference lines', () => {
+  test('axial tilt (obliquity) matches published values and shrinks slowly', async () => {
+    const { obliquity } = await import('../../src/reference');
+    expect(obliquity(new Date('2000-01-01T12:00:00Z'))).toBeCloseTo(23.4393, 3); // J2000
+    expect(obliquity(new Date('2026-06-21T00:00:00Z'))).toBeCloseTo(23.4359, 3);
+    expect(obliquity(new Date('2100-01-01T00:00:00Z'))).toBeLessThan(obliquity(new Date('2000-01-01T00:00:00Z')));
+  });
+  test('Context layers exist and base map toggles default on', () => {
+    const byId = (id: string) => LAYERS.find((l) => l.id === id);
+    for (const id of ['graticule', 'parallels', 'meridians', 'plates', 'subsolar']) expect(byId(id)?.group).toBe('Context');
+    for (const id of ['bm-borders', 'bm-labels', 'bm-roads']) expect(byId(id)).toMatchObject({ kind: 'basemap', defaultOn: true });
+  });
+});

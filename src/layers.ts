@@ -3,6 +3,7 @@ import * as sat from 'satellite.js';
 import type { AtlasPoint, Ctx, DeckDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
+import { REFERENCE_LAYERS } from './reference';
 import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, ramp } from './util';
 import { aisTypeLabel, flagFromMmsi } from '../shared/ais.mjs';
 export { esc, fmt, json };
@@ -528,6 +529,7 @@ export const LAYERS: LayerDef[] = [
   quakes,
   events,
   daynight,
+  ...REFERENCE_LAYERS,
   ...winds,
   ...rasters,
   ...EXTRA_LAYERS,

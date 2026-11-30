@@ -17,6 +17,9 @@ export interface Ctx {
   layerData: (id: string) => unknown;
 }
 
+/** A line for the Atlas renderer (drawn as a geographic LineString, so it follows the projection). */
+export interface AtlasLine { coords: [number, number][]; color: RGBA; width: number }
+
 /** A single dot, for the d3 "atlas" renderer. */
 export interface AtlasPoint {
   lon: number;
@@ -70,6 +73,8 @@ export interface DeckDef<T = any> extends BaseDef {
   render: (data: T, ctx: Ctx) => Layer | Layer[] | null;
   /** Point summary used by the atlas (alternate projection) view. */
   atlas?: (data: T, ctx: Ctx) => Iterable<AtlasPoint>;
+  /** Lines for the atlas view (grid, plate boundaries). */
+  atlasLines?: (data: T, ctx: Ctx) => AtlasLine[];
   /** Short status text, e.g. "8,412 aircraft". */
   count?: (data: T) => string;
   /** Hover text for picked objects (HTML). */
@@ -107,4 +112,12 @@ export interface WindDef extends BaseDef {
   refreshMs?: number;
 }
 
-export type LayerDef = RasterDef | DeckDef | WindDef | FieldDef | DemDef;
+/** Shows/hides part of the base map style itself (borders, names, roads). */
+export interface BasemapDef extends BaseDef {
+  kind: 'basemap';
+  /** Style layers to toggle: matched by vector source-layer and/or layer type. */
+  sourceLayers?: string[];
+  types?: string[];
+}
+
+export type LayerDef = RasterDef | DeckDef | WindDef | FieldDef | DemDef | BasemapDef;

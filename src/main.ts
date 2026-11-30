@@ -4,7 +4,7 @@ import * as maplibregl from 'maplibre-gl';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { Atlas, PROJECTIONS } from './atlas';
 import { antisolar, LAYERS, tooltip } from './layers';
-import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
+import type { BasemapDef, Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
 import { stackFlat } from './depth';
@@ -20,8 +20,14 @@ interface Status { loading: boolean; error: string | null; at: number | null; no
 const todayUTC = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86400_000).toISOString().slice(0, 10);
 const saved = (() => { try { return JSON.parse(localStorage.getItem('ws:state') || '{}'); } catch { return {}; } })();
 
+// Layers added in later versions start with their default on/off, not "off because the saved
+// list predates them" (otherwise e.g. the base map's place names would vanish after an update).
+const knownIds = new Set<string>(saved.known ?? (saved.enabled ? LAYERS.filter((l) => l.kind !== 'basemap').map((l) => l.id) : []));
 const state = {
-  enabled: new Set<string>(saved.enabled ?? LAYERS.filter((l) => l.defaultOn).map((l) => l.id)),
+  enabled: new Set<string>([
+    ...(saved.enabled ?? LAYERS.filter((l) => l.defaultOn).map((l) => l.id)),
+    ...LAYERS.filter((l) => l.defaultOn && saved.enabled && !knownIds.has(l.id)).map((l) => l.id),
+  ]),
   opacity: new Map<string, number>(Object.entries(saved.opacity ?? {})),
   data: new Map<string, unknown>(),
   status: new Map<string, Status>(),
@@ -44,7 +50,7 @@ const state = {
 function persist() {
   try {
     localStorage.setItem('ws:state', JSON.stringify({
-      enabled: [...state.enabled], view: state.view, atlasProj: state.atlasProj,
+      enabled: [...state.enabled], known: LAYERS.map((l) => l.id), view: state.view, atlasProj: state.atlasProj,
       opacity: Object.fromEntries(state.opacity),
       openGroups: state.openGroups,
       body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
@@ -116,14 +122,15 @@ atlas.points = () => {
   // time changes. New data always refreshes immediately.
   const when = state.time ? `t${state.time.getTime()}` : `m${Math.floor(now / 600_000)}`;
   return deckDefs().flatMap((d) => {
-    if (!d.atlas || !state.data.has(d.id)) return [];
+    if ((!d.atlas && !d.atlasLines) || !state.data.has(d.id)) return [];
     const data = state.data.get(d.id);
     const dynamic = !!d.tickMs && d.tickMs < 60_000; // satellites: positions change every tick
     return [{
       id: d.id,
       version: `${dataVersion(data)}:${dynamic ? (state.time ? when : Math.floor(now / d.tickMs!)) : when}`,
       dynamic,
-      points: () => d.atlas!(data, ctx()),
+      points: () => (d.atlas ? d.atlas(data, ctx()) : []),
+      lines: d.atlasLines ? () => d.atlasLines!(data, ctx()) : undefined,
     }];
   });
 };
@@ -189,8 +196,11 @@ let styleReady = false;
 map.on('style.load', () => {
   styleReady = true;
   applyView();
-  if (state.body === 'earth') for (const id of state.enabled) enable(id);
-  else applyBody();
+  if (state.body === 'earth') {
+    for (const id of state.enabled) enable(id);
+    // Base map parts the user switched off start hidden.
+    for (const d of LAYERS) if (d.kind === 'basemap' && !state.enabled.has(d.id)) setBasemap(d, false);
+  } else applyBody();
   rebuild();
 });
 map.on('click', (e) => {
@@ -369,6 +379,17 @@ async function loadField(def: FieldDef) {
   }
 }
 
+// ---- base map parts (borders, names, roads): toggle the style's own layers
+function basemapLayers(def: BasemapDef) {
+  return map.getStyle().layers.filter((l: any) =>
+    (!def.sourceLayers || def.sourceLayers.includes(l['source-layer'])) && (!def.types || def.types.includes(l.type)) && (def.sourceLayers || def.types));
+}
+function setBasemap(def: BasemapDef, on: boolean) {
+  if (!styleReady || state.body !== 'earth') return;
+  for (const l of basemapLayers(def)) map.setLayoutProperty(l.id, 'visibility', on ? 'visible' : 'none');
+  setStatus(def.id, { loading: false, error: null, at: on ? Date.now() : null });
+}
+
 // ---- terrain: shaded color relief, or real 3D terrain
 const TERRARIUM = ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'];
 function demSource(id: string) {
@@ -435,7 +456,8 @@ function enable(id: string) {
       : def.kind === 'wind' ? loadWind(def)
         : def.kind === 'field' ? loadField(def)
           : def.kind === 'dem' ? loadDem(def)
-            : loadRaster(def);
+            : def.kind === 'basemap' ? setBasemap(def, true)
+              : loadRaster(def);
   load();
   clearInterval(state.timers.get(id));
   // A past moment doesn't change, so only live data refreshes on a timer.
@@ -449,6 +471,8 @@ function disable(id: string) {
   if (def.kind === 'raster' || def.kind === 'field' || def.kind === 'dem') {
     removeMapLayers(id);
     state.data.delete(id);
+  } else if (def.kind === 'basemap') {
+    setBasemap(def, false);
   } else if (def.kind === 'wind') {
     state.data.delete(id);
     wind.setGrid(null);
@@ -954,7 +978,7 @@ function setTime(t: Date | null) {
     for (const id of state.enabled) {
       const def = byId.get(id)!;
       // Satellites and the terminator are recomputed per frame; undated rasters never change.
-      const timeless = (def.kind === 'deck' && def.tickMs && !def.timeAware) || (def.kind === 'raster' && !def.dated && !def.historyLimitMs) || def.kind === 'dem';
+      const timeless = (def.kind === 'deck' && def.tickMs && !def.timeAware) || (def.kind === 'raster' && !def.dated && !def.historyLimitMs) || def.kind === 'dem' || def.kind === 'basemap';
       if (!timeless) enable(id);
       else setStatus(id, { note: unavailable(def) });
     }

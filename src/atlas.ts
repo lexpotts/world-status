@@ -9,14 +9,14 @@ import { geoMollweide, geoPolyhedralWaterman, geoRobinson, geoWinkel3 } from 'd3
 import { feature } from 'topojson-client';
 import land110 from 'world-atlas/land-110m.json';
 import land50 from 'world-atlas/land-50m.json';
-import type { AtlasPoint } from './types';
+import type { AtlasLine, AtlasPoint } from './types';
 
 /**
  * One layer's points for the Atlas. `version` changes whenever its points would draw differently
  * (new data, a new minute, a different selected time); `dynamic` sets (satellites) change every
  * tick and are painted over a cached image of everything else.
  */
-export interface PointSet { id: string; version: string; dynamic?: boolean; points: () => Iterable<AtlasPoint> }
+export interface PointSet { id: string; version: string; dynamic?: boolean; points: () => Iterable<AtlasPoint>; lines?: () => AtlasLine[] }
 
 export const PROJECTIONS: Record<string, { label: string; make: () => GeoProjection; tilt?: boolean; rotate?: [number, number, number] }> = {
   orthographic: { label: 'Orthographic (globe)', make: geoOrthographic, tilt: true },
@@ -195,6 +195,7 @@ export class Atlas {
         g.setTransform(dpr, 0, 0, dpr, 0, 0);
         g.clearRect(0, 0, w, h);
         this.drawBase(g, proj, w, h, clipped, center, limit);
+        this.drawLines(g, staticSets, proj);
         this.drawPoints(g, staticSets, proj, clipped, center, limit);
         this.drawLabels(g, proj, clipped, center, limit);
         g.beginPath(); geoPath(proj, g)(SPHERE as any);
@@ -263,6 +264,19 @@ export class Atlas {
         g.rect(xy[0] - s / 2, xy[1] - s / 2, s, s);
       }
       g.fill();
+    }
+  }
+
+  /** Reference lines as geographic LineStrings: d3 handles projection, clipping and the antimeridian. */
+  private drawLines(g: CanvasRenderingContext2D, sets: PointSet[], proj: GeoProjection) {
+    const path = geoPath(proj, g);
+    for (const set of sets) {
+      if (!set.lines) continue;
+      for (const l of set.lines()) {
+        g.beginPath(); path({ type: 'LineString', coordinates: l.coords } as any);
+        g.strokeStyle = `rgba(${l.color[0]},${l.color[1]},${l.color[2]},${(l.color[3] / 255).toFixed(2)})`;
+        g.lineWidth = l.width; g.stroke();
+      }
     }
   }
 
