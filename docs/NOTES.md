@@ -103,6 +103,13 @@ The time control reloads every time-aware layer; `state.gen` drops late response
 
 New group? Add it to `GROUP_ORDER` (and `MAP_Z` if map-drawn) in `src/config.ts` — tests fail otherwise.
 
+**Draw order.** `MAP_Z` is only the default. Users drag legend items (handle on hover, or arrow keys
+on the focused handle) and the result is saved as `order` (bottom → top, `src/order.ts`). Map
+layers are re-stacked with `moveLayer`; deck layers get a `beforeId` of the nearest map layer above
+them (none = on top, above labels). Layers added later slot in at their default place
+(`mergeOrder`). Wind particles and base-map parts aren't orderable. Opacity sliders sit on the
+legend items too (deck layers use the layer `opacity` prop).
+
 ## Decisions
 
 - **deck.gl + MapLibre, not Google Maps** — Google only does Web Mercator + its 3D globe, needs billing.

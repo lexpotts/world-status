@@ -9,6 +9,7 @@ import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
 import { stackFlat } from './depth';
 import { unavailableAt } from './time';
+import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { BODIES, bodyById, usgsTile, type Body } from './planets';
 import { ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
@@ -29,6 +30,8 @@ const state = {
     ...LAYERS.filter((l) => l.defaultOn && saved.enabled && !knownIds.has(l.id)).map((l) => l.id),
   ]),
   opacity: new Map<string, number>(Object.entries(saved.opacity ?? {})),
+  /** Draw order of map + overlay layers, bottom → top (filled in once the defaults are known). */
+  order: [] as string[],
   data: new Map<string, unknown>(),
   status: new Map<string, Status>(),
   timers: new Map<string, number>(),
@@ -52,6 +55,7 @@ function persist() {
     localStorage.setItem('ws:state', JSON.stringify({
       enabled: [...state.enabled], known: LAYERS.map((l) => l.id), view: state.view, atlasProj: state.atlasProj,
       opacity: Object.fromEntries(state.opacity),
+      order: state.order.length ? state.order : saved.order,
       openGroups: state.openGroups,
       body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
     }));
@@ -212,7 +216,8 @@ map.on('click', (e) => {
 // ------------------------------------------------------------------ layers
 // Layers flagged unavailable for the selected time are skipped even if they hold data.
 const deckDefs = () => LAYERS.filter((l): l is DeckDef =>
-  l.kind === 'deck' && state.enabled.has(l.id) && !state.status.get(l.id)?.note);
+  l.kind === 'deck' && state.enabled.has(l.id) && !state.status.get(l.id)?.note)
+  .sort((a, b) => rankOf(a.id) - rankOf(b.id));
 // Map (non-deck) layers stack by group, bottom to top; labels stay above all of them.
 type MapDef = RasterDef | FieldDef | DemDef;
 const mapOrder = LAYERS.filter((l): l is MapDef => l.kind === 'raster' || l.kind === 'field' || (l.kind === 'dem' && l.mode === 'relief'))
@@ -221,6 +226,41 @@ const mapOrder = LAYERS.filter((l): l is MapDef => l.kind === 'raster' || l.kind
   .map((x) => x.l);
 /** Style layer ids each def has added (bottom → top). */
 const mapLayerIds = new Map<string, string[]>();
+
+// ---- user draw order: map layers by group, then overlays (deck) on top, until the user drags
+// legends around. Wind particles (own canvas) and base map parts aren't part of it.
+type OrderDef = MapDef | DeckDef;
+const isMapDef = (l: LayerDef): l is MapDef => l.kind === 'raster' || l.kind === 'field' || (l.kind === 'dem' && l.mode === 'relief');
+const isOrderable = (l: LayerDef): l is OrderDef => isMapDef(l) || l.kind === 'deck';
+state.order = mergeOrder(saved.order, [...mapOrder.map((l) => l.id), ...LAYERS.filter((l) => l.kind === 'deck').map((l) => l.id)]);
+let orderRank = new Map<string, number>();
+const rankOf = (id: string) => orderRank.get(id) ?? -1;
+const reindexOrder = () => { orderRank = new Map(state.order.map((id, i) => [id, i])); };
+reindexOrder();
+/** First style layer of the nearest map layer drawn above this one (undefined: nothing above). */
+function mapLayerAbove(id: string): string | undefined {
+  for (const above of state.order.slice(rankOf(id) + 1)) {
+    const ids = mapLayerIds.get(above);
+    if (ids?.length && map.getLayer(ids[0])) return ids[0];
+  }
+  return undefined;
+}
+/** Re-stack everything after the order changed. */
+function applyOrder() {
+  reindexOrder();
+  if (styleReady && state.body === 'earth') {
+    let before = firstLabelLayer();
+    for (const id of [...state.order].reverse()) {
+      const ids = (mapLayerIds.get(id) ?? []).filter((lid) => map.getLayer(lid));
+      if (!ids.length) continue;
+      for (const lid of ids) map.moveLayer(lid, before);
+      before = ids[0];
+    }
+  }
+  persist();
+  rebuild();
+  atlas.redraw();
+}
 
 function setStatus(id: string, s: Partial<Status>) {
   const prev = state.status.get(id) ?? { loading: false, error: null, at: null };
@@ -258,12 +298,7 @@ function firstLabelLayer(): string | undefined {
   return map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
 }
 function beforeIdFor(def: MapDef): string | undefined {
-  const i = mapOrder.indexOf(def);
-  for (const above of mapOrder.slice(i + 1)) {
-    const ids = mapLayerIds.get(above.id);
-    if (ids?.length && map.getLayer(ids[0])) return ids[0];
-  }
-  return firstLabelLayer();
+  return mapLayerAbove(def.id) ?? firstLabelLayer();
 }
 function removeMapLayers(id: string) {
   for (const lid of mapLayerIds.get(id) ?? []) {
@@ -272,6 +307,7 @@ function removeMapLayers(id: string) {
   }
   mapLayerIds.delete(id);
   if (id === 'terrain3d') map.setTerrain(null);
+  rebuild(); // overlays that sat under this layer re-resolve their place
 }
 function setMapOpacity(id: string, v: number) {
   for (const lid of mapLayerIds.get(id) ?? []) {
@@ -312,6 +348,7 @@ async function loadRaster(def: RasterDef) {
         map.addLayer({ id: lid, type: 'raster', source: lid, paint: { 'raster-opacity': opacityOf(def), 'raster-fade-duration': 200 } }, before);
       });
       mapLayerIds.set(def.id, ids);
+      rebuild();
     }
     if (def.history) { const hist = document.querySelector(`.layer[data-id="${def.id}"] .hist`); if (hist) hist.textContent = `⏱ ${def.history}`; }
     setStatus(def.id, { loading: false, at: Date.now(), note: null });
@@ -372,6 +409,7 @@ async function loadField(def: FieldDef) {
       map.addSource(def.id, { type: 'image', url, coordinates });
       map.addLayer({ id: def.id, type: 'raster', source: def.id, paint: { 'raster-opacity': opacityOf(def), 'raster-resampling': 'linear', 'raster-fade-duration': 0 } }, beforeIdFor(def));
       mapLayerIds.set(def.id, [def.id]);
+      rebuild();
     }
     setStatus(def.id, { loading: false, at: Date.now(), note: null });
   } catch (err: any) {
@@ -518,7 +556,11 @@ function rebuild() {
     const layers = deckDefs().flatMap((d) => {
       if (!state.data.has(d.id)) return [];
       const out = d.render(state.data.get(d.id), c);
-      return out == null ? [] : Array.isArray(out) ? out : [out];
+      const list = out == null ? [] : Array.isArray(out) ? out : [out];
+      // Under whichever map layer the user put above it; on top of everything otherwise.
+      const beforeId = mapLayerAbove(d.id);
+      const opacity = state.opacity.get(d.id);
+      return beforeId || opacity != null ? list.map((l) => l.clone({ beforeId, ...(opacity != null ? { opacity } : {}) } as any)) : list;
     });
     overlay.setProps({ layers: stackFlat(layers) });
     renderCards(c);
@@ -600,15 +642,8 @@ for (const g of groups) {
       <div class="more">
         <p>${def.desc} <a href="${def.source.url}" target="_blank" rel="noopener">${def.source.label}</a></p>
         <p class="hist">⏱ ${def.history ?? ((def as RasterDef).dated ? 'Daily, any past date.' : 'Fixed dataset.')}</p>
-        ${def.kind === 'raster' || def.kind === 'field' || (def.kind === 'dem' && def.mode === 'relief') ? `<input class="opacity" type="range" min="0" max="1" step="0.05" value="${opacityOf(def as MapDef)}" aria-label="${def.name} opacity">` : ''}
       </div>`;
     row.querySelector<HTMLInputElement>('input[type=checkbox]')!.addEventListener('change', (e) => toggle(def.id, (e.target as HTMLInputElement).checked));
-    row.querySelector<HTMLInputElement>('.opacity')?.addEventListener('input', (e) => {
-      const v = +(e.target as HTMLInputElement).value;
-      state.opacity.set(def.id, v);
-      setMapOpacity(def.id, v);
-      persist();
-    });
     sec.appendChild(row);
   }
   panel.appendChild(sec);
@@ -712,9 +747,78 @@ function renderLegend() {
       : '';
     return;
   }
-  const items = LAYERS.filter((l) => state.enabled.has(l.id) && l.legend && !state.status.get(l.id)?.note);
-  $('#legend').innerHTML = items.map((l) => `<div class="legend-item"><b>${l.name}</b>${l.legend}</div>`).join('');
+  if (legendDrag) { legendStale = true; return; } // don't rebuild the list under a drag
+  const on = (l: LayerDef) => state.enabled.has(l.id) && !state.status.get(l.id)?.note;
+  // Unordered extras (wind particles draw above everything), then orderable layers top → bottom.
+  const fixed = LAYERS.filter((l) => on(l) && l.legend && !isOrderable(l));
+  const ordered = LAYERS.filter((l): l is OrderDef => on(l) && isOrderable(l)).sort((a, b) => rankOf(b.id) - rankOf(a.id));
+  $('#legend').innerHTML =
+    fixed.map((l) => `<div class="legend-item"><div class="lg-head"><b>${l.name}</b></div>${l.legend}</div>`).join('') +
+    ordered.map((l) => `<div class="legend-item ordered" data-id="${l.id}">
+      <div class="lg-head">
+        <button class="grip" type="button" title="Drag to reorder (or focus and use the arrow keys)" aria-label="Reorder ${esc(l.name)}: arrow keys move it up or down">⠿</button>
+        <b>${l.name}</b>
+        <input class="opacity" type="range" min="0" max="1" step="0.05" value="${layerOpacity(l)}" aria-label="${esc(l.name)} opacity" title="Opacity">
+      </div>${l.legend ?? ''}</div>`).join('');
 }
+const layerOpacity = (l: OrderDef) => (l.kind === 'deck' ? state.opacity.get(l.id) ?? 1 : opacityOf(l));
+let legendDrag: { item: HTMLElement; pointer: number } | null = null;
+let legendStale = false;
+const legendIds = () => [...document.querySelectorAll<HTMLElement>('#legend .legend-item.ordered')].map((e) => e.dataset.id!);
+function commitLegendOrder(topToBottom: string[]) {
+  state.order = applyVisibleOrder(state.order, topToBottom);
+  applyOrder();
+}
+$('#legend').addEventListener('input', (e) => {
+  const input = e.target as HTMLInputElement;
+  if (!input.classList.contains('opacity')) return;
+  const id = input.closest<HTMLElement>('.legend-item')!.dataset.id!;
+  const v = +input.value;
+  state.opacity.set(id, v);
+  if (byId.get(id)?.kind === 'deck') rebuild(); else setMapOpacity(id, v);
+  persist();
+});
+$('#legend').addEventListener('keydown', (e) => {
+  const grip = (e.target as HTMLElement).closest<HTMLElement>('.grip');
+  if (!grip || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const id = grip.closest<HTMLElement>('.legend-item')!.dataset.id!;
+  commitLegendOrder(nudge(legendIds(), id, e.key === 'ArrowUp' ? 1 : -1));
+  renderLegend();
+  document.querySelector<HTMLElement>(`#legend .legend-item[data-id="${id}"] .grip`)?.focus();
+});
+// Drag by the handle: the item moves through the list as you go and the map follows live.
+$('#legend').addEventListener('pointerdown', (e) => {
+  const grip = (e.target as HTMLElement).closest<HTMLElement>('.grip');
+  if (!grip || e.button !== 0) return;
+  e.preventDefault();
+  const item = grip.closest<HTMLElement>('.legend-item')!;
+  legendDrag = { item, pointer: e.pointerId };
+  grip.setPointerCapture(e.pointerId);
+  item.classList.add('dragging');
+});
+$('#legend').addEventListener('pointermove', (e) => {
+  if (!legendDrag || e.pointerId !== legendDrag.pointer) return;
+  const { item } = legendDrag;
+  const box = $('#legend');
+  const r = box.getBoundingClientRect();
+  if (e.clientY < r.top + 20) box.scrollTop -= 8; else if (e.clientY > r.bottom - 20) box.scrollTop += 8;
+  // Goes before the first other item whose middle is below the pointer (works for fast drags too).
+  const others = [...box.querySelectorAll<HTMLElement>('.legend-item.ordered')].filter((o) => o !== item);
+  const next = others.find((o) => { const b = o.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; }) ?? null;
+  if (next !== item.nextElementSibling) {
+    box.insertBefore(item, next); // null: to the end (ordered items come last in the legend)
+    commitLegendOrder(legendIds());
+  }
+});
+const endLegendDrag = (e: PointerEvent) => {
+  if (!legendDrag || e.pointerId !== legendDrag.pointer) return;
+  legendDrag.item.classList.remove('dragging');
+  legendDrag = null;
+  if (legendStale) { legendStale = false; renderLegend(); }
+};
+$('#legend').addEventListener('pointerup', endLegendDrag);
+$('#legend').addEventListener('pointercancel', endLegendDrag);
 function renderClock() {
   const d = new Date();
   $('#clock').textContent = d.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
