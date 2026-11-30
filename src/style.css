@@ -182,6 +182,9 @@ body.historical .time input[type='date'], body.historical .hour { color: var(--h
 .maplibregl-ctrl-attrib { background: rgba(10, 14, 22, 0.7) !important; color: var(--dim); }
 .maplibregl-ctrl-attrib a { color: var(--dim); }
 .maplibregl-ctrl-scale { background: rgba(10, 14, 22, 0.6); color: var(--dim); border-color: var(--dim); }
+/* Top right: zoom buttons at the edge, the scale bar to their left, both top-aligned. */
+.maplibregl-ctrl-top-right { display: flex; flex-direction: row-reverse; align-items: flex-start; }
+.maplibregl-ctrl-top-right .maplibregl-ctrl-scale { margin: 10px 8px 0 0; }
 
 /* ---------------------------------------------------------------- collapsed / mobile */
 body.panel-collapsed #panel { bottom: auto; width: auto; }
@@ -202,7 +205,7 @@ body.panel-collapsed #selection { left: 12px; }
 
 /* ---------------------------------------------------------------- dashboard cards */
 #cards {
-  position: absolute; top: 12px; right: 52px; z-index: 2; width: 270px;
+  position: absolute; top: 40px; right: 52px; z-index: 2; width: 270px; /* below the scale bar */
   display: grid; gap: 8px; max-height: calc(58vh - 24px); min-height: 0; overflow-y: auto; scrollbar-width: thin;
 }
 #cards:empty { display: none; }
@@ -221,7 +224,7 @@ body.panel-collapsed #selection { left: 12px; }
 .sc1 { background: rgba(255, 209, 102, 0.2); color: #ffd166; }
 .sc2, .sc3 { background: rgba(255, 159, 67, 0.22); color: #ff9f43; }
 .sc4, .sc5 { background: rgba(255, 77, 109, 0.25); color: #ff4d6d; }
-body[data-view='atlas'] #cards { right: 12px; }
+body[data-view='atlas'] #cards, body.planet #cards { right: 12px; top: 12px; }
 @media (max-width: 700px) { #cards { display: none; } }
 
 /* ---------------------------------------------------------------- other worlds */

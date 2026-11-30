@@ -89,7 +89,8 @@ const map = new maplibregl.Map({
 // Planet base maps come from USGS in lon/lat; this protocol re-tiles them into web mercator.
 maplibregl.addProtocol('usgs', async (params, abort) => ({ data: await usgsTile(params.url, abort.signal) }));
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
-map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+// Scale sits beside the zoom buttons (top right; see .maplibregl-ctrl-top-right in style.css).
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'top-right');
 
 const overlay = new MapboxOverlay({
   interleaved: true,
