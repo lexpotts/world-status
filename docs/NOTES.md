@@ -9,6 +9,7 @@ Services, keys and rate limits are in [SERVICES.md](SERVICES.md).
 server/index.mjs     Relay (Node, no deps): proxies + caches upstreams, AIS socket, GFS decoding
 server/vessels.mjs   AIS vessel identity parsing (types 5, 19, 24) with write-through to the identity tables
 server/identities.mjs  Identity tables: vessels, vessel_changes, aircraft, aircraft_callsigns (kept forever)
+shared/missions.mjs  Every probe at each other world: dated orbits, flybys, landing/impact sites, Horizons ids (relay and app)
 shared/ais.mjs       MMSI → flag (ITU MID table in shared/mid.json), station kind, AIS type labels (used by relay and app)
 server/usage.mjs     Per-service upstream request counting vs provider limits (management page)
 server/store.mjs     SQLite archive + persistent cache (tiers, retention, size cap)
@@ -18,6 +19,7 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
+src/missions.ts      Other worlds: mission timeline, jump-to times, rover position at a time (no DOM)
 src/context.ts       Other worlds: grid, scale bar, body radii, spacecraft track math (no DOM)
 src/borders.ts       Country and state border style (replaces the base map's)
 src/atlas.ts         Canvas renderer for d3 projections (points, labels, planet textures)
@@ -140,12 +142,25 @@ wound clockwise vanish; the sheet sets `cullMode: 'none'` so it shows from both 
 
 **Grid, scale and spacecraft on other worlds** (`src/context.ts`, relay `/api/craft`). JPL Horizons
 gives the point beneath each spacecraft and its height: ±1 h in 4-minute steps, converted to
-east-positive longitudes. On the Sun they're relative to Earth (longitude 0 faces Earth) and follow
-the time control; other worlds always show now. The browser interpolates positions and redraws every
+east-positive longitudes. On the Sun they're relative to Earth (longitude 0 faces Earth). Every world follows the time control
+(the maps themselves don't change). The browser interpolates positions and redraws every
 20 s. Paths crossing ±180° end and restart exactly on the line, so there's no gap. `startCraft`
 clears old positions and restarts the live refresh; `craftToken` drops late replies. The scale bar
 uses the world's own radius, because MapLibre's assumes Earth.
 The grid and tracks share their data and colors between deck.gl and Atlas (`planetAtlasSets`).
+
+**Mission history** (`shared/missions.mjs`, `src/missions.ts`). One catalog of every probe that
+orbited, flew past, landed on, drove across or hit each world (126 missions, 1959 →), with dated
+periods and surface sites. The relay asks Horizons only about missions there at the requested time
+(`craftList`); the Sun and Moon add fixed viewpoints (Earth, the solar observatories). Landers,
+rovers and impact sites are drawn from the catalog from their landing on; "working" until last
+contact. Curiosity and Perseverance are placed along their drives (`/api/traverse`, NASA MMGIS
+waypoints by sol; sol → time with `SOL0`/`SOL_MS`). The panel shows every mission on one time axis;
+clicking one sets the time control to its landing, closest approach, descent or first day in orbit.
+Horizons coverage was checked for every window on 2026-12-14; IDs Horizons can't use as an observer
+are left out (see SERVICES.md). Gotcha: an observer **on the ground** is inside the reference
+ellipsoid, and Horizons then gives the sub-observer point on the far side; `parseHorizons` flips it
+back. Horizons keeps rovers at their landing site, which is why drives come from MMGIS.
 
 **Atlas cache.** Atlas skips drawing when its cache key is unchanged, so **everything it draws must be
 in that key**: labels with their positions (`labelsKey`) and the night-side center (`nightCenter`).

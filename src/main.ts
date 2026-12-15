@@ -17,6 +17,8 @@ import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLines, groupNearby, RADIUS_KM, scaleBar, trackPaths, type Craft } from './context';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
+import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
+import { axis, fmtYears, KIND_LABEL, KIND_RGB, timeline, traverseAt, type TraverseRow } from './missions';
 
 // ------------------------------------------------------------------ state
 type View = 'globe' | 'mercator' | 'atlas';
@@ -109,6 +111,12 @@ const overlay = new MapboxOverlay({
     if (layer.id === 'planet-craft') {
       return { html: object.members.map((m: any) =>
         `<b>${esc(m.name)}</b> <span class="dim">${fmtDistance(m.altKm)} · over ${Math.abs(m.lat).toFixed(1)}°${m.lat >= 0 ? 'N' : 'S'} ${Math.abs(m.lon).toFixed(1)}°${m.lon >= 0 ? 'E' : 'W'}</span><br>${esc(m.craft.note)}`).join('<hr>'), className: 'tip' };
+    }
+    if (layer.id === 'planet-sites') {
+      const s = object.site, when = (iso: string) => iso.slice(0, 10);
+      const what = s.kind === 'impact' ? `impact ${when(s.at)}` : `landed ${when(s.at)}${s.end ? ` · last contact ${when(s.end)}` : ' · still working'}`;
+      const drove = object.km != null ? ` · ${object.km.toFixed(1)} km driven by then` : '';
+      return { html: `<b>${esc(object.name)}</b> <span class="dim">${esc(object.mission.agency)} · ${what}${drove}</span><br>${esc(object.mission.note)}`, className: 'tip' };
     }
     if (layer.id === 'planet-features') {
       return { html: `<b>${esc(object.name)}</b> <span class="dim">${object.kind === 'landing' ? 'landing site' : object.kind === 'region' ? 'active region' : 'feature'}</span><br>${esc(object.note)}`, className: 'tip' };
@@ -781,13 +789,18 @@ function renderCards(c: Ctx) {
 }
 function renderLegend() {
   if (state.body !== 'earth') {
+    const b = currentBody();
+    const when = state.time ? 'then' : 'now';
     const craftChip = state.planetCraft && craftData?.craft.length
-      ? `<div class="legend-item"><b>Spacecraft</b><div class="chips"><span><i style="background:rgb(${CRAFT_RGB})"></i>point beneath it now</span><span><i style="background:rgb(${CRAFT_RGB});border-radius:0;height:2px;width:12px"></i>last hour</span><span><i style="background:#fff;opacity:.5;border-radius:0;height:2px;width:12px"></i>next hour</span></div></div>`
+      ? `<div class="legend-item"><b>Spacecraft</b><div class="chips"><span><i style="background:rgb(${CRAFT_RGB})"></i>point beneath it ${when}</span><span><i style="background:rgb(${CRAFT_RGB});border-radius:0;height:2px;width:12px"></i>hour before</span><span><i style="background:#fff;opacity:.5;border-radius:0;height:2px;width:12px"></i>hour after</span></div></div>`
       : '';
-    $('#legend').innerHTML = craftChip + (state.planetFeatures && currentBody()?.features.length
+    const surfaceChip = state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
+      ? `<div class="legend-item"><b>On the surface</b><div class="chips"><span><i style="background:rgb(${KIND_RGB.lander});border:1.5px solid #fff"></i>lander working ${when}</span><span><i style="background:rgba(${KIND_RGB.lander},.6);border:1.5px solid #1e1400"></i>silent</span><span><i style="background:rgb(${KIND_RGB.rover})"></i>rover</span><span><i style="background:rgb(${TRAVERSE_RGB});border-radius:0;height:2px;width:12px"></i>drive so far</span><span><i style="background:rgb(255,95,95)"></i>impact</span></div></div>`
+      : '';
+    $('#legend').innerHTML = craftChip + surfaceChip + (state.planetFeatures && currentBody()?.features.length
       ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips">${currentBody()!.sun
         ? '<span><i style="background:rgb(255,120,60)"></i>numbered active region (sunspot group)</span>'
-        : '<span><i style="background:#ffc846"></i>landing site</span><span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span>'}</div></div>`
+        : '<span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span>'}</div></div>`
       : '');
     return;
   }
@@ -970,22 +983,36 @@ let craftData: { body: string; craft: Craft[] } | null = null;
 let craftTimer = 0;
 let craftNote = '';
 let craftToken = 0;
-/** The moment other worlds are shown at: only the Sun follows the time control. */
-const bodyTime = (b: Body) => (b.sun && state.time ? state.time : new Date()).getTime();
+/** The moment other worlds are shown at (the time control, or now). Base maps don't change with it. */
+const bodyTime = (_b: Body) => (state.time ?? new Date()).getTime();
 /** Load positions for the moment shown, dropping any from another world or time; live ones refresh. */
 function startCraft(b: Body) {
   clearInterval(craftTimer);
   craftData = null;
   setPlanetLabels(b);
   loadCraft(b);
-  if (!b.sun || !state.time) craftTimer = window.setInterval(() => loadCraft(b), 10 * 60_000);
+  loadTraverses(b);
+  if (!state.time) craftTimer = window.setInterval(() => loadCraft(b), 10 * 60_000);
+}
+/** Rover drive histories (NASA MMGIS waypoints via the relay), loaded once per session. */
+const traverses = new Map<string, TraverseRow[] | 'loading' | 'error'>();
+function loadTraverses(b: Body) {
+  for (const m of MISSIONS) {
+    if (!m.traverse || !m.sites?.some((x) => x.body === b.id) || traverses.has(m.traverse)) continue;
+    const rover = m.traverse;
+    traverses.set(rover, 'loading');
+    json<{ rows: TraverseRow[] }>(`/api/traverse?rover=${rover}`)
+      .then((d) => traverses.set(rover, d.rows))
+      .catch(() => traverses.set(rover, 'error'))
+      .finally(() => { const cur = currentBody(); if (cur?.id === b.id) { setPlanetLabels(cur); renderCraftList(cur); atlas.redraw(); rebuild(); } });
+  }
 }
 async function loadCraft(b: Body) {
   const token = ++craftToken; // a newer request (another world or time) wins
   craftNote = 'Loading spacecraft positions…';
   renderCraftList(b);
   try {
-    const q = b.sun && state.time ? `&time=${state.time.toISOString()}` : '';
+    const q = state.time ? `&time=${state.time.toISOString()}` : '';
     const d = await json<any>(`/api/craft?body=${b.id}${q}`);
     if (token !== craftToken || state.body !== b.id) return;
     craftData = d;
@@ -1006,10 +1033,26 @@ function renderCraftList(b: Body) {
   if (craftNote) { el.textContent = craftNote; return; }
   if (!craftData || craftData.body !== b.id) { el.textContent = ''; return; }
   const t = bodyTime(b);
-  el.innerHTML = craftData.craft.map((c) => {
+  const dot = (rgb: number[]) => `<span class="cdot" style="background:rgb(${rgb})"></span>`;
+  const row = (rgb: number[], name: string, status: string, title = '') => `<div title="${esc(title)}">${dot(rgb)}<b>${esc(name)}</b> <span class="dim">${status}</span></div>`;
+  const rows: string[] = [];
+  // Fixed viewpoints (Earth, the Sun's observatories) and everything with a trajectory.
+  for (const c of craftData.craft) {
+    if (c.mission) continue;
     const at = c.track ? craftAt(c.track, t) : null;
-    return `<div><span class="cdot"></span><b>${esc(c.name)}</b> <span class="dim">${at ? fmtDistance(at[2]) : esc(c.error ?? 'no position')}</span></div>`;
-  }).join('');
+    rows.push(row(CRAFT_RGB, c.name, at ? fmtDistance(at[2]) : esc(c.error ?? 'no position')));
+  }
+  const PERIOD: Record<string, string> = { orbit: 'in orbit', flyby: 'flying past', cruise: 'on the way / far away', descent: 'descending' };
+  for (const { mission: m, period } of presentAt(b.id, t)) {
+    const c = craftData.craft.find((x) => x.mission === m.id);
+    const at = c?.track ? craftAt(c.track, t) : null;
+    const status = at ? fmtDistance(at[2]) : m.horizons ? esc(c?.error ? 'no position at this time' : 'no position') : 'no trajectory on record';
+    rows.push(row(KIND_RGB[m.kind], m.name, `${PERIOD[period.kind]}${period.label ? ` (${esc(period.label)})` : ''} · ${status}`, m.note));
+  }
+  for (const s of surfaceSites(b).filter((x) => x.active)) {
+    rows.push(row(KIND_RGB[s.mission.kind], s.name, `on the surface${s.km != null ? ` · ${s.km.toFixed(1)} km driven` : ''}`, s.mission.note));
+  }
+  el.innerHTML = rows.join('') || '<div class="dim">No spacecraft here at this time.</div>';
 }
 /** Scale bar in the current world's own kilometers (MapLibre's assumes Earth). */
 const bodyScale = document.createElement('div');
@@ -1057,6 +1100,20 @@ function craftMarkers(b: Body) {
   return groupNearby(pts, 1.5);
 }
 
+/** Landers, rovers and impact sites reached by the moment shown; rovers at their position then. */
+function surfaceSites(b: Body) {
+  const t = bodyTime(b);
+  return sitesAt(b.id, t).map(({ mission, site, active }) => {
+    const rows = mission.traverse ? traverses.get(mission.traverse) : undefined;
+    const tr = Array.isArray(rows) ? traverseAt(rows, Math.min(t, Date.parse(site.end ?? '9999-01-01'))) : null;
+    const [lon, lat] = tr?.at ?? [site.lon, site.lat];
+    return { lon, lat, name: site.label ?? mission.name, mission, site, active, km: tr?.km ?? null, path: tr?.path ?? null };
+  });
+}
+const siteColor = (s: { site: { kind: string }; active: boolean; mission: { kind: keyof typeof KIND_RGB } }): RGBA =>
+  (s.site.kind === 'impact' ? [255, 95, 95, 200] : [...KIND_RGB[s.mission.kind], s.active ? 255 : 150]);
+const TRAVERSE_RGB: [number, number, number] = [255, 150, 60];
+
 /** Spacecraft ground tracks at the moment shown, for both renderers. */
 function craftPaths(b: Body) {
   if (!state.planetCraft || craftData?.body !== b.id) return [];
@@ -1078,6 +1135,11 @@ function planetAtlasSets(): PointSet[] {
   if (state.planetGrid) {
     sets.push({ id: 'planet-grid', version: '1', points,
       lines: () => PLANET_GRID.map((l) => ({ coords: l.path, color: gridColor(l.main), width: l.main ? 1.4 : 0.8 })) });
+  }
+  if (state.planetCraft) {
+    const paths = surfaceSites(b).filter((s) => s.path && s.path.length > 1);
+    if (paths.length) sets.push({ id: 'planet-traverse', version: `${traverses.size}:${bodyTime(b)}`, points,
+      lines: () => paths.map((s) => ({ coords: s.path!, color: [...TRAVERSE_RGB, 230] as RGBA, width: 2 })) });
   }
   if (state.planetCraft && craftData?.body === b.id) {
     sets.push({ id: 'planet-craft', version: `${dataVersion(craftData)}:${Math.floor(bodyTime(b) / 20_000)}`, points,
@@ -1131,6 +1193,28 @@ function planetDeckLayers() {
         id: 'planet-labels', data,
         getPosition: (f: any) => [f.lon, f.lat], getText: (f: any) => f.name,
         getSize: 12, getColor: [255, 255, 255, 235], getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+        outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+      }),
+    );
+  }
+  // Landers, rovers (with the path driven so far) and impact sites.
+  if (state.planetCraft) {
+    const sites = surfaceSites(b);
+    const shown = facing(sites);
+    out.push(
+      new PathLayer({
+        id: 'planet-traverse', data: sites.filter((s) => s.path && s.path.length > 1), getPath: (d: any) => d.path,
+        widthUnits: 'pixels', getWidth: 2, getColor: [...TRAVERSE_RGB, 230],
+      }),
+      new ScatterplotLayer({
+        id: 'planet-sites', data: shown, pickable: true, stroked: true,
+        getPosition: (d: any) => [d.lon, d.lat], radiusUnits: 'pixels', getRadius: (d: any) => (d.site.kind === 'impact' ? 3.5 : 5),
+        getFillColor: (d: any) => siteColor(d), getLineColor: (d: any) => (d.active ? [255, 255, 255, 255] : [30, 20, 0, 230]), lineWidthMinPixels: 1.2,
+      }),
+      new TextLayer({
+        id: 'planet-site-labels', data: shown.filter((d) => d.site.kind === 'landed'),
+        getPosition: (d: any) => [d.lon, d.lat], getText: (d: any) => d.name,
+        getSize: 12, getColor: (d: any) => (d.active ? [255, 235, 190, 255] : [255, 235, 190, 170]), getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
         outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
       }),
     );
@@ -1245,6 +1329,7 @@ function setPlanetLabels(b: Body | null) {
       ? b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90)
         .map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: `rgb(${featureColor(f.kind)})` }))
       : []),
+    ...(b && state.planetCraft ? surfaceSites(b).map((s) => ({ lon: s.lon, lat: s.lat, name: s.name, color: `rgba(${siteColor(s).slice(0, 3)},${s.active ? 1 : 0.65})` })) : []),
     ...(b && state.planetCraft ? craftMarkers(b).map((m) => ({ lon: m.lon, lat: m.lat, name: m.name, color: `rgb(${CRAFT_RGB})` })) : []),
   ];
 }
@@ -1311,9 +1396,43 @@ function applyBody() {
 /** Grid and spacecraft toggles, shared by every world's panel. */
 function contextControls(b: Body) {
   return `<label class="pl"><input type="checkbox" id="pg" ${state.planetGrid ? 'checked' : ''}> Grid, equator, prime meridian &amp; poles</label>
-    <label class="pl"><input type="checkbox" id="pc" ${state.planetCraft ? 'checked' : ''}> Spacecraft and their ground tracks (±1 h)</label>
+    <label class="pl"><input type="checkbox" id="pc" ${state.planetCraft ? 'checked' : ''}> Spacecraft (ground tracks ±1 h)${b.sun ? '' : ', landers &amp; rovers'}</label>
     <div class="hint" id="craft-list"></div>
+    ${b.sun ? '' : '<div id="missions"></div>'}
     <p class="hint">Positions: <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">JPL Horizons</a>${b.sun ? ' (longitude 0 faces Earth)' : ''}. The scale bar (top right) is in ${esc(b.name)}’s own kilometers.</p>`;
+}
+
+/** Every mission to this world on one time axis; click one to go to that moment. */
+function renderMissions(b: Body) {
+  const el = document.getElementById('missions');
+  if (!el) return;
+  const rows = timeline(b.id);
+  if (!rows.length) { el.innerHTML = ''; return; }
+  const t = bodyTime(b);
+  const ax = axis(rows);
+  const pct = (x: number) => `${(ax.pos(x) * 100).toFixed(2)}%`;
+  const here = new Set([...presentAt(b.id, t).map((p) => p.mission.id), ...sitesAt(b.id, t).filter((s) => s.active).map((s) => s.mission.id)]);
+  const moments = MOMENTS[b.id] ?? [];
+  el.innerHTML = `
+    <h3 class="ph">Missions <span class="dim">(${rows.length} · click one to go there)</span></h3>
+    <div class="tl">
+      <div class="tl-axis"><span></span><span class="tl-bar">${ax.ticks.map((k) => `<i style="left:${pct(k.t)}">${k.label}</i>`).join('')}</span></div>
+      ${rows.map((r) => `<button class="tl-row${here.has(r.mission.id) ? ' here' : ''}" data-jump="${r.jump}" data-id="${r.mission.id}"
+          title="${esc(`${r.mission.name} (${r.mission.agency}, ${KIND_LABEL[r.mission.kind]}): ${r.mission.note}`)}">
+        <span class="tl-name"><i style="background:rgb(${KIND_RGB[r.mission.kind]})"></i>${esc(r.mission.name)} <span class="dim">${fmtYears(r.from, r.to)}</span></span>
+        <span class="tl-bar">${r.segments.map((s) => `<b class="seg ${s.kind}" style="left:${pct(s.from)};width:max(3px, ${((ax.pos(s.to) - ax.pos(s.from)) * 100).toFixed(2)}%)"></b>`).join('')}<i class="cur" style="left:${pct(t)}"></i></span>
+      </button>`).join('')}
+    </div>
+    <div class="chips tl-key"><span><b class="seg orbit"></b>orbit</span><span><b class="seg flyby"></b>flyby</span><span><b class="seg landed"></b>on the surface</span><span><b class="seg impact"></b>impact</span><span><b class="seg cruise"></b>en route</span></div>
+    ${moments.length ? `<h3 class="ph">Moments</h3>${moments.map(([iso, label]) => `<button class="moment" data-jump="${Date.parse(iso)}">${iso.slice(0, 10)} · ${esc(label)}</button>`).join('')}` : ''}
+    <p class="hint">Dates and sites: mission records. Trajectories: JPL Horizons, where it has them; rover drives: NASA MMGIS.</p>`;
+  el.querySelectorAll<HTMLButtonElement>('[data-jump]').forEach((btn) => btn.addEventListener('click', () => {
+    const jump = +btn.dataset.jump!;
+    setTime(jump >= Date.now() ? null : new Date(jump));
+    // Center a landing or impact site, if the mission has one here.
+    const site = MISSIONS.find((m) => m.id === btn.dataset.id)?.sites?.find((x) => x.body === b.id);
+    if (site) { map.easeTo({ center: [site.lon, site.lat], duration: 800 }); atlas.lookAt(site.lon, site.lat); }
+  }));
 }
 
 function renderPlanetPanel() {
@@ -1337,12 +1456,13 @@ function renderPlanetPanel() {
     <h3 class="ph">Base map</h3>
     ${b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
     <h3 class="ph">Overlays</h3>
-    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landing sites &amp; landmarks <span class="dim">(${b.features.length})</span></label>
+    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landmarks <span class="dim">(${b.features.length})</span></label>
     ${contextControls(b)}
-    <p class="hint">Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control and Earth layers apply to Earth only.</p>
+    <p class="hint">Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control moves the spacecraft, not the maps; Earth layers apply to Earth only.</p>
     <p class="hint" id="planet-status"></p>`;
   if (b.sun) renderSunStatus(b);
   renderCraftList(b);
+  renderMissions(b);
   el.querySelector<HTMLInputElement>('#pg')?.addEventListener('change', (e) => {
     state.planetGrid = (e.target as HTMLInputElement).checked; persist(); setPlanetLabels(b); rebuild();
   });
@@ -1393,7 +1513,9 @@ function renderTimeLabel() {
   const live = !state.time;
   document.body.classList.toggle('historical', !live);
   $('#live-btn').setAttribute('aria-pressed', String(live));
-  $('#time-hint').textContent = live
+  $('#time-hint').textContent = state.body !== 'earth'
+    ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : 'Spacecraft, landers and rovers as they were at this time. The maps don’t change.')
+    : live
     ? 'Live. Daily imagery shows the latest complete day (yesterday). Pick a date or hour to look back.'
     : 'Radar: last 2 h · wind/temperature: ~10 days from NOAA · aircraft, ships, aurora, space weather, older wind and fires: from the relay archive (grows while it runs).';
   $('#time-banner').textContent = live ? '' : `Viewing ${t.toISOString().slice(0, 10)} ${pad(t.getUTCHours())}:00 UTC`;
@@ -1415,6 +1537,14 @@ function setTime(t: Date | null) {
       loadSun(b);
       startCraft(b);
       if (!state.time) sunTimer = window.setInterval(() => state.body === b.id && loadSun(b), 10 * 60_000);
+      return;
+    }
+    if (b) { // other worlds: only the spacecraft move
+      startCraft(b);
+      renderMissions(b);
+      renderLegend();
+      atlas.redraw();
+      rebuild();
       return;
     }
     for (const id of state.enabled) {

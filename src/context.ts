@@ -2,7 +2,8 @@
 // bar in the body's own kilometers, and the spacecraft that map it (positions from JPL Horizons).
 
 export type TrackRow = [t: number, lon: number, lat: number, altKm: number];
-export interface Craft { id: string; name: string; note: string; track?: TrackRow[]; error?: string }
+/** `mission` and `period` are set for spacecraft from the mission catalog (not for fixed viewpoints such as Earth). */
+export interface Craft { id: string; name: string; note: string; mission?: string; period?: string; track?: TrackRow[]; error?: string }
 
 const AU_KM = 149597870.7;
 const lon180 = (x: number) => ((((x + 180) % 360) + 360) % 360) - 180;

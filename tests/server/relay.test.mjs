@@ -265,7 +265,8 @@ $$EOE
     expect(out.track[0][1]).toBeCloseTo(123.277, 3); // 236.7°W = 123.3°E
     expect(out.track[0][2]).toBeCloseTo(16.651, 3);
     expect(out.track[0][3]).toBe(Math.round(0.00002454492414 * 149597870.7 - (3396.19 * 2 + 3376.2) / 3));
-    const east = mod.parseHorizons(table('East', [' 2026-Nov-30 04:00, , , 241.795032, -27.469570,  0.00001234318807,  0.0006278,']));
+    // LRO over the Moon (1,846 km from its center): Moon radii, or it would count as underground.
+    const east = mod.parseHorizons(table('East', [' 2026-Nov-30 04:00, , , 241.795032, -27.469570,  0.00001234318807,  0.0006278,']).replace('3396.19, 3396.19, 3376.2', '1737.4, 1737.4, 1737.4'));
     expect(east.track[0][1]).toBeCloseTo(-118.205, 3);
   });
   test('a missing ephemeris is reported, not thrown', () => {
@@ -273,9 +274,45 @@ $$EOE
   });
   test('unknown worlds are a 400; worlds without spacecraft make no requests', async () => {
     expect((await api('/api/craft?body=atlantis')).status).toBe(400);
-    const { body } = await api('/api/craft?body=venus');
+    const { body } = await api('/api/craft?body=ceres'); // Dawn left in 2018
     expect(body.craft).toEqual([]);
     expect(calls).toHaveLength(0);
+  });
+  test('a lander inside the reference ellipsoid gets its own point back, not the antipode', () => {
+    // Curiosity in Gale crater (4.59°S 137.44°E, 4.5 km below the datum): Horizons says 42.56°W 4.64°N.
+    const out = mod.parseHorizons(table('West', [' 2020-Jan-01 00:00, , ,  42.554667,   4.642290,  0.00002266914447,  0.0000151,']));
+    expect(out.track[0][1]).toBeCloseTo(137.445, 2);
+    expect(out.track[0][2]).toBeCloseTo(-4.642, 3);
+    expect(out.track[0][3]).toBeLessThan(5);
+  });
+  test('which spacecraft to ask about follows the mission catalog and the time', () => {
+    const names = (body, iso) => mod.craftList(body, Date.parse(iso)).map((c) => c[1]);
+    expect(names('mars', '1980-01-01T00:00Z')).toEqual([]); // Vikings: no Horizons trajectory
+    expect(names('mars', '2010-01-01T00:00Z')).toEqual(['Mars Odyssey', 'Mars Express', 'MRO']);
+    expect(names('venus', '2018-10-03T08:45Z')).toEqual(['Akatsuki', 'Parker Solar Probe']);
+    expect(names('titan', '2005-01-14T10:00Z')).toEqual(['Cassini', 'Huygens']);
+    expect(names('moon', '1969-07-20T20:00Z')).toEqual(['Earth']); // Apollo: no trajectory, but Earth always
+    expect(mod.craftList('mars', Date.parse('2010-01-01T00:00Z'))[0].slice(3)).toEqual(['odyssey', 'orbit']);
+  });
+  test('a past moment asks Horizons for the spacecraft there then, once', async () => {
+    upstream = [[/horizons\.api/, () => text(table('West', [' 2005-Jan-14 10:00, , , 100.0,  -10.0,  0.00002,  0.0,']).replace('IAU_MARS', 'IAU_TITAN'))]];
+    const first = await api('/api/craft?body=titan&time=2005-01-14T10:00:00Z');
+    expect(first.body.craft.map((c) => [c.name, c.mission, c.period])).toEqual([['Cassini', 'cassini', 'orbit'], ['Huygens', 'huygens', 'descent']]);
+    expect(calls.filter((u) => u.includes('horizons'))).toHaveLength(2);
+    mod.cache.clear(); // the store still has it
+    await api('/api/craft?body=titan&time=2005-01-14T10:05:00Z');
+    expect(calls.filter((u) => u.includes('horizons'))).toHaveLength(2);
+  });
+  test('rover drives: waypoints by sol become times; bad rovers are a 400', async () => {
+    const wp = (sol, lon, lat, km) => ({ type: 'Feature', properties: { sol, dist_km: km }, geometry: { type: 'Point', coordinates: [lon, lat, -4500] } });
+    upstream = [[/MSL_waypoints\.json/, () => text(JSON.stringify({ features: [wp(100, 137.4, -4.6, 0.5), wp(3, 137.44, -4.59, 0), { properties: {} }] }))]];
+    const { body } = await api('/api/traverse?rover=MSL');
+    expect(body.rows).toHaveLength(2);
+    expect(body.rows[0][1]).toBe(137.44);
+    // Sol 3 of Curiosity was 2012-08-09; sol 100 was 2012-11-16.
+    expect(new Date(body.rows[0][0]).toISOString().slice(0, 10)).toBe('2012-08-09');
+    expect(new Date(body.rows[1][0]).toISOString().slice(0, 10)).toBe('2012-11-16');
+    expect((await api('/api/traverse?rover=x')).status).toBe(400);
   });
   test('Sun positions are relative to Earth (longitude 0 faces Earth)', async () => {
     const row = (lon) => ` 2026-Nov-30 04:00, , , ${lon},  1.0,  0.98,  0.1,`;
