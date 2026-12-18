@@ -19,6 +19,7 @@ import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLi
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
 import { axis, fmtYears, KIND_LABEL, KIND_RGB, timeline, traverseAt, type TraverseRow } from './missions';
+import { tagSummary } from './marine';
 
 // ------------------------------------------------------------------ state
 type View = 'globe' | 'mercator' | 'atlas';
@@ -121,10 +122,10 @@ const overlay = new MapboxOverlay({
     if (layer.id === 'planet-features') {
       return { html: `<b>${esc(object.name)}</b> <span class="dim">${object.kind === 'landing' ? 'landing site' : object.kind === 'region' ? 'active region' : 'feature'}</span><br>${esc(object.note)}`, className: 'tip' };
     }
-    const def = byId.get(layer.id);
+    const def = byId.get(layer.id.split(':')[0]); // "tags:all" is a second drawing of layer "tags"
     const now = (state.time ?? new Date()).getTime();
     const html = def?.kind === 'deck' && def.tooltip
-      ? def.tooltip(object, state.data.get(layer.id), now)
+      ? def.tooltip(object, state.data.get(def.id), now)
       : tooltip(layer.id, object, state.data.get(layer.id), now);
     return html ? { html, className: 'tip' } : null;
   },
@@ -553,7 +554,7 @@ function disable(id: string) {
     wind.setGrid(null);
   } else {
     state.data.delete(id);
-    if (state.selection?.layer === id) state.selection = null;
+    if (state.selection?.layer === id) { state.selection = null; renderSelection(); }
   }
   setStatus(id, { loading: false, error: null, at: null, note: null });
   rebuild();
@@ -957,6 +958,9 @@ function renderSelection() {
       links = [['MarineTraffic', `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${s[0]}`]];
       loadVesselDetails(String(s[0]));
     }
+  } else if (sel.layer === 'tags') {
+    const a = data?.animals.find((x: any) => x.id === sel.id);
+    if (a) html = `${tagSummary(a)}<br><span class="dim">white line = whole track</span>`;
   } else if (sel.layer.startsWith('sat-')) {
     const r = data?.recs.find((x: any) => x.norad === sel.id);
     if (r) { html = `<b>${r.name}</b><br><span class="dim">NORAD ${r.norad} · white line = next 100 min</span>`; links = [['N2YO', `https://www.n2yo.com/satellite/?s=${r.norad}`]]; }

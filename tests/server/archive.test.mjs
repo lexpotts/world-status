@@ -188,6 +188,40 @@ describe('persistent cache', () => {
   });
 });
 
+describe('marine life', () => {
+  const D = 86400_000;
+  const report = (id, t) => ({ entry_id: id, created: new Date(t).toISOString().slice(0, 19).replace('T', ' '), latitude: 48, longitude: -123, type: 'Orca', no_sighted: 3, trusted: 1, data_source_comments: '[Orca Network] north (Jane Doe)' });
+  test('whale reports are merged per day and outlive the upstream week', async () => {
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    upstream = [[/acartia/, () => json([report('old', now - 6 * D), report('new', now - 60_000)])]];
+    expect((await api('/api/whale-reports')).rows).toHaveLength(2);
+    mod.cache.clear();
+    upstream = [[/acartia/, () => json([report('new2', now - 30_000)])]]; // upstream forgot the others
+    await api('/api/whale-reports');
+    const past = await api(`/api/whale-reports?time=${iso(now)}`);
+    expect(past.rows.map((r) => r[0]).sort()).toEqual(['new', 'new2', 'old']);
+    expect(JSON.stringify(past)).not.toContain('Jane');
+    expect((await api(`/api/whale-reports?time=${iso(now - 60 * D)}`)).unavailable).toBeTruthy();
+  });
+  test('sightings page through results and stop at the selected time', async () => {
+    mod.setInatGap(0);
+    const t = Date.UTC(2026, 5, 15, 12);
+    const obs = (id, at) => ({ id, location: '1,2', time_observed_at: iso(at), quality_grade: 'research', taxon: { name: 'x' } });
+    upstream = [[/inaturalist/, (u) => json({ total_results: 201, results: u.includes('id_below=801') ? [obs(5, t + 3600_000)] : Array.from({ length: 200 }, (_, i) => obs(1000 - i, t - D)) })]];
+    const d = await api(`/api/sightings?kind=sharks&time=${iso(t)}`);
+    expect(calls).toHaveLength(2);
+    expect([d.rows.length, d.truncated]).toEqual([200, false]); // the one after `t` is left out
+    expect((await api('/api/sightings?kind=constructor')).error).toBeTruthy();
+  });
+  test('tag tracks are downloaded once', async () => {
+    upstream = [[/gtoppAT/, () => new Response('Blue Whale,1,0,2005-01-01T00:00:00Z,200,10,1\nBlue Whale,1,0,2005-01-02T00:00:00Z,201,10,1')]];
+    expect((await api('/api/tags')).animals).toHaveLength(1);
+    mod.cache.clear();
+    await api('/api/tags');
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe('recorder', () => {
   test('jobs stay inside upstream budgets', () => {
     const job = (n) => mod.RECORDER_JOBS.find((j) => j.name === n);

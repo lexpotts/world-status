@@ -9,6 +9,7 @@ import { LAYERS } from '../../src/layers';
 import { BODIES } from '../../src/planets';
 import type { Ctx, RasterDef } from '../../src/types';
 import { decodeGrib2 } from '../../server/grib2.mjs';
+import { ACARTIA_URL, inatUrl, parseReports, parseSightings, parseTags, SIGHTING_TAXA } from '../../server/marine.mjs';
 
 const UA = { headers: { 'User-Agent': 'world-status contract tests' } };
 const getText = async (u: string) => { const r = await fetch(u, UA); expect(r.ok, `${r.status} ${u}`).toBe(true); return r.text(); };
@@ -162,6 +163,26 @@ describe('lightning WMS', () => {
   ] as const)('%s', async (_n, check) => {
     expect(await check()).toBe(true);
   });
+});
+
+describe('marine life', () => {
+  test('TOPP tags: columns and 0-360 longitudes still parse', async () => {
+    const csv = await getText('https://coastwatch.pfeg.noaa.gov/erddap/tabledap/gtoppAT.csv0?commonName,toppID,isDrifter,time,longitude,latitude,LC&commonName=%22Whale%20Shark%22');
+    const animals = parseTags(csv);
+    expect(animals.length).toBeGreaterThan(0);
+    expect(animals[0].group).toBe('shark');
+  }, 60_000);
+  test('iNaturalist: taxon ids and sighting fields', async () => {
+    const taxa = await getJson(`https://api.inaturalist.org/v1/taxa/${SIGHTING_TAXA.whales},${SIGHTING_TAXA.sharks}`);
+    expect(taxa.results.map((t: any) => t.name).sort()).toEqual(['Cetacea', 'Selachii']);
+    const rows = parseSightings((await getJson(inatUrl('whales', '2026-06-01', '2026-06-03'))).results);
+    expect(rows.length).toBeGreaterThan(0);
+  }, 30_000);
+  test('Acartia: open endpoint still lists positions', async () => {
+    const list = await getJson(ACARTIA_URL);
+    expect(Array.isArray(list)).toBe(true);
+    if (list.length) expect(parseReports(list).length).toBeGreaterThan(0);
+  }, 30_000);
 });
 
 describe('tiles from other providers', () => {

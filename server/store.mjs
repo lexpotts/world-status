@@ -28,6 +28,7 @@ export const RETENTION = {
   'tle:stations': { tier: 'small', days: Infinity },
   'tle:visual': { tier: 'small', days: Infinity },
   'tle:gps-ops': { tier: 'small', days: Infinity },
+  'whales:acartia': { tier: 'small', days: Infinity }, // upstream keeps 7 days
   // medium: ~0.5-1.5 MB per day
   'fires:viirs': { tier: 'medium', days: 90 },
   'gfs:surface': { tier: 'medium', days: 60 },

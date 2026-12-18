@@ -12,6 +12,7 @@ server/identities.mjs  Identity tables: vessels, vessel_changes, aircraft, aircr
 shared/missions.mjs  Every probe at each other world: dated orbits, flybys, landing/impact sites, Horizons ids (relay and app)
 shared/ais.mjs       MMSI → flag (ITU MID table in shared/mid.json), station kind, AIS type labels (used by relay and app)
 server/usage.mjs     Per-service upstream request counting vs provider limits (management page)
+server/marine.mjs    Marine life parsing: tag tracks, iNaturalist sightings, Acartia whale reports (no network)
 server/store.mjs     SQLite archive + persistent cache (tiers, retention, size cap)
 server/grib2.mjs     Minimal GRIB2 decoder (lat/lon grid, simple + complex/spatial-diff packing)
 admin.html, src/admin.ts  Server management page (reads /api/admin)
@@ -19,6 +20,7 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
+src/marine.ts        Marine life layers: tagged animals, sightings, whale pods
 src/missions.ts      Other worlds: mission timeline, jump-to times, rover position at a time (no DOM)
 src/context.ts       Other worlds: grid, scale bar, body radii, spacecraft track math (no DOM)
 src/borders.ts       Country and state border style (replaces the base map's)
@@ -148,6 +150,18 @@ east-positive longitudes. On the Sun they're relative to Earth (longitude 0 face
 clears old positions and restarts the live refresh; `craftToken` drops late replies. The scale bar
 uses the world's own radius, because MapLibre's assumes Earth.
 The grid and tracks share their data and colors between deck.gl and Atlas (`planetAtlasSets`).
+
+**Marine life** (`server/marine.mjs`, `src/marine.ts`). Three different kinds of data, kept apart:
+tag *tracks* (TOPP, ended 2021), worldwide *sightings* by people (iNaturalist) and *reports* of pods
+around the Salish Sea (Acartia). The tag layer shows animals reporting at the selected time with a
+30-day trail; outside 2002–2021 it draws every track. Parsing drops tags that had come off and were
+drifting, and fixes an animal could only reach faster than 15 km/h (birds 100). Nothing is drawn or
+interpolated across a silence over 10 days. Tracks are cut at ±180°: `wrapLongitude` works on the
+flat map, but the globe draws that step the long way round. A layer may draw under `<id>:<suffix>`
+(tooltips still resolve); never reuse one deck.gl id for two layer types.
+Not used: **OCEARCH** (its data-sharing page requires written permission), **Movebank** (rate-limited
+us on the first request; not tried further), the **US Animal Telemetry Network** portal (no open live
+feed found; NCEI holds finished deployments as files, which could extend the tag layer).
 
 **Mission history** (`shared/missions.mjs`, `src/missions.ts`). One catalog of every probe that
 orbited, flew past, landed on, drove across or hit each world (126 missions, 1959 →), with dated

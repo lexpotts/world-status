@@ -8,6 +8,7 @@ import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
 import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from './vessels.mjs';
 import { IdentityStore } from './identities.mjs';
 import { presentAt, SOL0, SOL_MS } from '../shared/missions.mjs';
+import { ACARTIA_URL, byDay, inatUrl, mergeReports, parseReports, parseSightings, parseTags, REPORT_DAYS, SIGHTING_DAYS, SIGHTING_TAXA, TOPP_URL } from './marine.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1031,6 +1032,64 @@ export async function craftFor(bodyId, t) {
 }
 
 
+// ---------------------------------------------------------------- marine life
+/** Tagged animals (TOPP, 1995-2021). A finished archive: fetched once, kept in the store. */
+const tagTracks = () => cached('tags:topp', 365 * DAY, async () => {
+  const animals = parseTags(await (await get(TOPP_URL)).text());
+  if (!animals.length) throw new Error('no tag tracks in the TOPP reply');
+  return { animals };
+}, { persist: true });
+
+/** iNaturalist asks for about one request a second; all sightings requests share this queue. */
+let inatQueue = Promise.resolve();
+let inatGapMs = 1000;
+export const setInatGap = (ms) => { inatGapMs = ms; };
+function inatGet(url) {
+  const run = inatQueue.then(() => get(url)).then((r) => r.json());
+  inatQueue = run.catch(() => {}).then(() => new Promise((r) => setTimeout(r, inatGapMs)));
+  return run;
+}
+const INAT_MAX_PAGES = 25;
+/** Whale/dolphin or shark sightings in the two weeks up to `t` (null = now). */
+async function sightings(kind, t) {
+  if (!Object.hasOwn(SIGHTING_TAXA, kind)) throw new BadRequest('unknown kind');
+  const day = (x) => new Date(x).toISOString().slice(0, 10);
+  const end = t ?? Date.now();
+  const to = day(end);
+  const d = await cached(`inat:${kind}:${t == null ? 'live' : to}`, t == null ? H : 7 * DAY, async () => {
+    const rows = [];
+    let below = null, total = 0, truncated = true;
+    for (let page = 0; page < INAT_MAX_PAGES; page++) {
+      const j = await inatGet(inatUrl(kind, day(end - SIGHTING_DAYS * DAY), to, below));
+      if (!page) total = j.total_results ?? 0;
+      rows.push(...parseSightings(j.results));
+      if ((j.results?.length ?? 0) < 200) { truncated = false; break; }
+      below = j.results[j.results.length - 1].id;
+    }
+    return { rows, total, truncated };
+  }, { persist: true });
+  return { ...d, rows: d.rows.filter((r) => r[3] <= end && r[3] >= end - SIGHTING_DAYS * DAY) };
+}
+
+/** Whale reports: upstream keeps only 7 days, so each day's are merged into the archive for good. */
+const loadReports = () => cached('acartia', 15 * 60_000, async () => {
+  const list = await (await get(ACARTIA_URL)).json();
+  if (!Array.isArray(list)) throw new Error('unexpected reply from Acartia');
+  const rows = parseReports(list);
+  for (const [d, fresh] of byDay(rows)) store().put('whales:acartia', d, mergeReports(store().nearest('whales:acartia', d, 0)?.value ?? [], fresh));
+  return { rows };
+});
+async function whaleReports(t) {
+  if (t == null) return loadReports();
+  const rows = [];
+  let found = false;
+  for (let d = Math.floor((t - REPORT_DAYS * DAY) / DAY) * DAY; d <= t; d += DAY) {
+    const s = store().nearest('whales:acartia', d, 0);
+    if (s) { found = true; rows.push(...s.value); }
+  }
+  return found ? { rows: rows.filter((r) => r[3] <= t && r[3] >= t - REPORT_DAYS * DAY), recorded: true } : notRecorded('whale reports', 'whales:acartia');
+}
+
 // ---------------------------------------------------------------- admin / management page
 const KEY_INFO = [
   { env: ['AISSTREAM_KEY'], service: 'aisstream.io', unlocks: 'Ships layer and ship history', get: 'https://aisstream.io', limit: 'Free; caps not published' },
@@ -1202,6 +1261,9 @@ export const routes = {
   '/api/sun': async (q) => { const t = parseTime(q); return [await sunInfo(+q.get('source'), t), t == null ? 300 : 86400]; },
   '/api/sun-now': async (q) => [await sunNow(parseTime(q)), 300],
   '/api/craft': async (q) => { const t = parseTime(q); return [await craftFor(q.get('body') ?? '', t), t == null ? 300 : 86400]; },
+  '/api/tags': async () => [await tagTracks(), 86400],
+  '/api/sightings': async (q) => { const t = parseTime(q); return [await sightings(q.get('kind') ?? '', t), t == null ? 300 : 3600]; },
+  '/api/whale-reports': async (q) => [await whaleReports(parseTime(q)), 60],
   '/api/traverse': async (q) => [await traverse(q.get('rover') ?? ''), 3600],
   '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes, { persist: true }), 3600],
   '/api/seaice': async (q) => {
@@ -1292,6 +1354,7 @@ export const RECORDER_JOBS = [
   { name: 'gfs', everyMs: 3 * H, run: () => recordGfs() },
   { name: 'fires', everyMs: 6 * H, run: () => load7dFires() },
   { name: 'tle', everyMs: 6 * H, run: async () => { for (const g of TLE_ARCHIVED) await cached(`sats:${g}`, 2 * H, () => loadSats(g)); } },
+  { name: 'whale reports', everyMs: 6 * H, run: () => loadReports() },
   { name: 'prune', everyMs: H, run: async () => store().prune() },
 ];
 /** name -> { lastRun, lastOk, lastError, durationMs, running, runs } */

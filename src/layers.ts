@@ -5,6 +5,7 @@ import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
 import { REFERENCE_LAYERS } from './reference';
 import { LIGHTNING_LAYERS } from './lightning';
+import { MARINE_LAYERS } from './marine';
 import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, paletteLegend, ramp } from './util';
 import { aisTypeLabel, flagFromMmsi } from '../shared/ais.mjs';
 export { esc, fmt, json };
@@ -543,6 +544,7 @@ export const LAYERS: LayerDef[] = [
   quakes,
   events,
   daynight,
+  ...MARINE_LAYERS,
   ...REFERENCE_LAYERS,
   ...LIGHTNING_LAYERS,
   ...winds,

@@ -1,0 +1,231 @@
+import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
+import type { Ctx, DeckDef, RGBA } from './types';
+import { esc, fmt, json } from './util';
+
+// Marine life: satellite-tag tracks (a finished research archive) and sightings by people.
+// No open feed of live tag positions was found; OCEARCH's needs written permission to reuse.
+
+const HOUR = 3600_000, DAY = 24 * HOUR;
+const rgba = (hex: string, a: number): RGBA => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(a) as RGBA;
+const chip = (color: string, label: string) => `<span><i style="background:${color}"></i>${label}</span>`;
+const ring = (label: string) => `<span><i style="box-shadow:inset 0 0 0 1.5px #cfd8dc"></i>${label}</span>`;
+const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+const ago = (ms: number) => (ms < HOUR ? `${Math.max(0, Math.round(ms / 60_000))} min ago` : ms < 2 * DAY ? `${Math.round(ms / HOUR)} h ago` : `${Math.round(ms / DAY)} d ago`);
+
+// ============================================================== tagged animals
+export interface Tagged { id: string; name: string; group: string; t0: number; /** [hours since t0, lon, lat, …] */ pts: number[] }
+interface TagData { animals: Tagged[] }
+type XY = [number, number];
+
+const GROUPS: Record<string, [string, string]> = {
+  shark: ['#ff7a59', 'sharks & rays'], whale: ['#5ab4ff', 'whales'], seal: ['#e8c46a', 'seals & sea lions'], turtle: ['#63d68b', 'turtles'],
+  bird: ['#f3f3f3', 'seabirds'], fish: ['#c39bff', 'fish'], squid: ['#ff8ad1', 'squid'],
+};
+const groupColor = (g: string) => (GROUPS[g] ?? GROUPS.fish)[0];
+
+const TRAIL_DAYS = 30;
+/** A longer silence than this is a gap: no position is claimed inside it and no line is drawn across it. */
+const MAX_GAP_H = 10 * 24;
+
+export const endOf = (a: Tagged) => a.t0 + a.pts[a.pts.length - 3] * HOUR;
+/** The whole track, broken at long gaps and cut at ±180° (the globe would draw that step the long way round). */
+export function trackPieces(a: Tagged, fromH = -Infinity, toH = Infinity): XY[][] {
+  const out: XY[][] = [];
+  let cur: XY[] = [], last = NaN;
+  for (let i = 0; i < a.pts.length; i += 3) {
+    const h = a.pts[i];
+    if (h < fromH || h > toH) continue;
+    if (h - last > MAX_GAP_H) { out.push(cur); cur = []; }
+    const p: XY = [a.pts[i + 1], a.pts[i + 2]], prev = cur[cur.length - 1];
+    if (prev && Math.abs(p[0] - prev[0]) > 180) {
+      const side = Math.sign(prev[0]) * 180, step = 360 - Math.abs(p[0] - prev[0]);
+      const lat = prev[1] + (p[1] - prev[1]) * (step ? (180 - Math.abs(prev[0])) / step : 0);
+      cur.push([side, lat]);
+      out.push(cur);
+      cur = [[-side, lat]];
+    }
+    cur.push(p);
+    last = h;
+  }
+  out.push(cur);
+  return out.filter((p) => p.length > 1);
+}
+/** Where the animal was at `t` (straight line between fixes), or null if the tag wasn't reporting. */
+export function tagAt(a: Tagged, t: number): XY | null {
+  const h = (t - a.t0) / HOUR, p = a.pts;
+  if (h < 0 || h > p[p.length - 3]) return null;
+  let i = 0;
+  while (i + 3 < p.length && p[i + 3] <= h) i += 3;
+  if (i + 3 >= p.length) return [p[i + 1], p[i + 2]];
+  const gap = p[i + 3] - p[i];
+  if (gap > MAX_GAP_H) return null;
+  const f = gap ? (h - p[i]) / gap : 0;
+  const dLon = ((p[i + 4] - p[i + 1] + 540) % 360) - 180; // the short way, also across the antimeridian
+  return [((p[i + 1] + dLon * f + 540) % 360) - 180, p[i + 2] + (p[i + 5] - p[i + 2]) * f];
+}
+
+let tagCache: Promise<TagData> | null = null;
+let spanCache: { d: TagData; span: [number, number] } | null = null;
+/** First and last moment any tag reported. */
+function span(d: TagData): [number, number] {
+  if (spanCache?.d !== d) spanCache = { d, span: d.animals.reduce<[number, number]>(([a, b], x) => [Math.min(a, x.t0), Math.max(b, endOf(x))], [Infinity, -Infinity]) };
+  return spanCache!.span;
+}
+/** The selected time if the archive covers it; otherwise null, and every track is shown at once. */
+const tagTime = (d: TagData, ctx: Ctx) => {
+  const t = ctx.time?.getTime(), [a, b] = span(d);
+  return t != null && t >= a && t <= b ? t : null;
+};
+interface Piece { a: Tagged; path: XY[] }
+let allCache: { d: TagData; pieces: Piece[] } | null = null;
+function allPieces(d: TagData) {
+  if (allCache?.d !== d) allCache = { d, pieces: d.animals.flatMap((a) => trackPieces(a).map((path) => ({ a, path }))) };
+  return allCache!.pieces;
+}
+/** Animals reporting at `t`, with the trail behind each one. */
+export function activeTags(animals: Tagged[], t: number) {
+  return animals.flatMap((a) => {
+    const at = tagAt(a, t);
+    if (!at) return [];
+    // The current position counts as one more fix, so the trail ends at the animal.
+    const h = (t - a.t0) / HOUR, before: number[] = [];
+    for (let i = 0; i < a.pts.length && a.pts[i] < h; i += 3) before.push(a.pts[i], a.pts[i + 1], a.pts[i + 2]);
+    const trail = trackPieces({ ...a, pts: [...before, h, ...at] }, h - TRAIL_DAYS * 24, h);
+    return [{ a, at, trail }];
+  });
+}
+let activeCache: { d: TagData; t: number; rows: ReturnType<typeof activeTags> } | null = null;
+function active(d: TagData, t: number) {
+  if (activeCache?.d !== d || activeCache.t !== t) activeCache = { d, t, rows: activeTags(d.animals, t) };
+  return activeCache!.rows;
+}
+export const tagSummary = (a: Tagged) => `<b>${esc(a.name)}</b> <span class="dim">tag ${esc(a.id)}</span><br>tracked ${day(a.t0)} to ${day(endOf(a))}<br>` +
+  `<span class="dim">${fmt(a.pts.length / 3)} positions, about one a day</span>`;
+
+const tags: DeckDef<TagData> = {
+  id: 'tags', name: 'Tagged animals (2002–2021)', group: 'Marine life', kind: 'deck',
+  desc: 'Satellite-tag tracks of sharks, whales, seals, turtles, seabirds and fish, mostly in the Pacific. Not live: the archive ends in 2021. ' +
+    'Pick a date from mid-2002 to early 2021 to see who was reporting then, with a 30-day trail; on any other date all tracks are drawn together. Positions can be off by several km.',
+  source: { label: 'TOPP / Stanford, via NOAA CoastWatch', url: 'https://coastwatch.pfeg.noaa.gov/erddap/tabledap/gtoppAT.html' },
+  history: 'June 2002 to February 2021; most tags 2003–2017.',
+  legend: `<div class="chips">${Object.values(GROUPS).map(([c, l]) => chip(c, l)).join('')}</div>`,
+  load: () => (tagCache ??= json<TagData>('/api/tags').catch((e) => { tagCache = null; throw e; })),
+  count: (d) => `${fmt(d.animals.length)} animals in the archive`,
+  render: (d, ctx) => {
+    const t = tagTime(d, ctx);
+    const chosen = ctx.selection?.layer === 'tags' ? d.animals.find((a) => a.id === ctx.selection!.id) : undefined;
+    const click = ({ object }: any) => { if (object) ctx.select('tags', object.a.id); return true; };
+    const line = { getPath: (p: Piece) => p.path, widthUnits: 'pixels' as const };
+    const highlight = chosen && new PathLayer<Piece>({
+      id: 'tags-selected', data: trackPieces(chosen).map((path) => ({ a: chosen, path })), ...line, getColor: [255, 255, 255, 230], getWidth: 2.5,
+    });
+    if (t == null) {
+      return [
+        new PathLayer<Piece>({ id: 'tags:all', data: allPieces(d), ...line, pickable: true, onClick: click, getColor: (p) => rgba(groupColor(p.a.group), 90), getWidth: 1.2 }),
+        ...(highlight ? [highlight] : []),
+      ];
+    }
+    const rows = active(d, t);
+    return [
+      ...(highlight ? [highlight] : []),
+      new PathLayer<Piece>({
+        id: 'tags-trail', data: rows.flatMap((r) => r.trail.map((path) => ({ a: r.a, path }))), ...line,
+        getColor: (p) => rgba(groupColor(p.a.group), 170), getWidth: 1.8,
+      }),
+      new ScatterplotLayer<(typeof rows)[number]>({
+        id: 'tags', data: rows, pickable: true, stroked: true, onClick: click,
+        getPosition: (r) => r.at, getRadius: 4.5, radiusUnits: 'pixels',
+        getFillColor: (r) => rgba(groupColor(r.a.group), 255), getLineColor: [10, 15, 25, 255], lineWidthMinPixels: 1,
+      }),
+    ];
+  },
+  atlas: function* (d, ctx) {
+    const t = tagTime(d, ctx);
+    if (t != null) for (const r of active(d, t)) yield { lon: r.at[0], lat: r.at[1], color: rgba(groupColor(r.a.group), 255), size: 3 };
+  },
+  atlasLines: (d, ctx) => {
+    const t = tagTime(d, ctx);
+    return t == null
+      ? allPieces(d).map((p) => ({ coords: p.path, color: rgba(groupColor(p.a.group), 90), width: 0.8 }))
+      : active(d, t).flatMap((r) => r.trail.map((coords) => ({ coords, color: rgba(groupColor(r.a.group), 170), width: 1.3 })));
+  },
+  tooltip: (o) => (o?.a ? `${tagSummary(o.a)}<br><span class="dim">click for the whole track</span>` : null),
+};
+
+// ============================================================== sightings (iNaturalist)
+/** [id, lon, lat, time, common name, scientific name, blur km (0 = exact), observer, confirmed, dead, place] */
+export type Sighting = [number, number, number, number, string | null, string | null, number, string | null, boolean, boolean, string | null];
+interface Sightings { rows: Sighting[]; total: number; truncated: boolean }
+const DEAD = '#8d99a6';
+
+export function sightingTip(s: Sighting, now: number) {
+  const name = s[4] ?? s[5] ?? 'Unidentified';
+  return `<b>${esc(name)}</b>${s[5] && s[5] !== name ? ` <i class="dim">${esc(s[5])}</i>` : ''}<br>${s[9] ? 'found dead · ' : ''}${ago(now - s[3])}${s[10] ? ` · ${esc(s[10])}` : ''}<br>` +
+    `<span class="dim">${s[8] ? 'identification confirmed by others' : 'identification not confirmed yet'}` +
+    `${s[6] ? `<br>position hidden on purpose, within about ${fmt(s[6])} km` : ''}${s[7] ? `<br>seen by ${esc(s[7])}` : ''} · click for the record</span>`;
+}
+function sightingLayer(kind: 'whales' | 'sharks', color: string, name: string, desc: string): DeckDef<Sightings> {
+  const id = `sightings-${kind}`;
+  const tint = (s: Sighting, now: number) => rgba(s[9] ? DEAD : color, now - s[3] < 3 * DAY ? 255 : 150);
+  return {
+    id, name, group: 'Marine life', kind: 'deck',
+    desc: `${desc} Photographed and reported by people in the 14 days up to the selected time, so dots show where people look as much as where animals are. These are single sightings, not tracks.`,
+    source: { label: 'iNaturalist', url: 'https://www.inaturalist.org/' },
+    history: 'Any past date; recent weeks keep filling in as people upload.',
+    legend: `<div class="chips">${chip(color, 'seen alive or not stated')}${chip(DEAD, 'found dead')}${ring('position blurred to protect the species')}<span>faint = over 3 days old</span></div>`,
+    refreshMs: HOUR,
+    load: (ctx) => json(`/api/sightings?kind=${kind}${ctx.time ? `&time=${ctx.time.toISOString()}` : ''}`),
+    count: (d) => `${fmt(d.rows.length)} sightings${d.truncated ? ` (newest of ${fmt(d.total)})` : ''}`,
+    render: (d, ctx) => {
+      const now = ctx.now.getTime(), trigger = Math.floor(now / HOUR);
+      return new ScatterplotLayer<Sighting>({
+        id, data: d.rows, pickable: true, stroked: true,
+        getPosition: (s) => [s[1], s[2]], getRadius: 5, radiusUnits: 'pixels', lineWidthMinPixels: 1.5,
+        getFillColor: (s) => { const c = tint(s, now); return [c[0], c[1], c[2], s[6] ? 25 : c[3] * 0.7]; },
+        getLineColor: (s) => tint(s, now), updateTriggers: { getFillColor: trigger, getLineColor: trigger },
+        onClick: ({ object }) => object && window.open(`https://www.inaturalist.org/observations/${object[0]}`, '_blank', 'noopener'),
+      });
+    },
+    atlas: function* (d, ctx) { for (const s of d.rows) yield { lon: s[1], lat: s[2], color: tint(s, ctx.now.getTime()), size: 2.5 }; },
+    tooltip: (s, _d, now) => (s ? sightingTip(s, now) : null),
+  };
+}
+
+// ============================================================== whale reports (Acartia)
+/** [id, lon, lat, time, type, group size, trusted, network, comment] */
+export type Report = [string, number, number, number, string, number | null, boolean, string | null, string];
+const REPORT_COLORS: [RegExp, string, string][] = [
+  [/southern resident/i, '#ff5fa2', 'Southern Resident orcas'], [/orca|killer/i, '#ffffff', 'other orcas'], [/gr[ae]y/i, '#b0bec5', 'gray whales'],
+  [/humpback/i, '#5ab4ff', 'humpbacks'], [/./, '#ffd166', 'other or not stated'],
+];
+export const reportColor = (type: string) => REPORT_COLORS.find(([re]) => re.test(type))?.[1] ?? '#ffd166';
+const reports: DeckDef<{ rows: Report[] }> = {
+  id: 'whale-reports', name: 'Whale pods (US Pacific Northwest)', group: 'Marine life', kind: 'deck',
+  desc: 'Orca pods and other whales reported around the Salish Sea in the 7 days up to the selected time, often within the hour. One pod is usually reported many times as it travels, so dots are reports, not separate groups.',
+  source: { label: 'Acartia data cooperative (Orca Network, Orcasound, Conserve.io)', url: 'https://acartia.io/' },
+  history: 'Recorded by this app since 12 Dec 2026.', historyStart: '2026-12-12T00:00:00Z',
+  legend: `<div class="chips">${REPORT_COLORS.map(([, c, l]) => chip(c, l)).join('')}<span>size = animals reported</span><span>faint = over a day old</span></div>`,
+  refreshMs: 15 * 60_000,
+  load: (ctx) => json(`/api/whale-reports${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
+  count: (d) => `${fmt(d.rows.length)} reports`,
+  render: (d, ctx) => {
+    const now = ctx.now.getTime(), trigger = Math.floor(now / HOUR);
+    const alpha = (r: Report) => (now - r[3] < DAY ? 240 : 100);
+    return new ScatterplotLayer<Report>({
+      id: 'whale-reports', data: d.rows, pickable: true, stroked: true,
+      getPosition: (r) => [r[1], r[2]], getRadius: (r) => 3.5 + Math.min(7, Math.sqrt(r[5] ?? 1)), radiusUnits: 'pixels', lineWidthMinPixels: 1,
+      getFillColor: (r) => rgba(reportColor(r[4]), alpha(r) * 0.6), getLineColor: (r) => rgba(reportColor(r[4]), alpha(r)),
+      updateTriggers: { getFillColor: trigger, getLineColor: trigger },
+    });
+  },
+  atlas: function* (d, ctx) { for (const r of d.rows) yield { lon: r[1], lat: r[2], color: rgba(reportColor(r[4]), ctx.now.getTime() - r[3] < DAY ? 240 : 100), size: 3 }; },
+  tooltip: (r: Report, _d, now) => (r ? `<b>${esc(r[4] === 'Unspecified' ? 'Whale (species not stated)' : r[4])}</b>${r[5] ? ` · ${r[5]} reported` : ''}<br>${ago(now - r[3])}${r[8] ? `<br>${esc(r[8])}` : ''}` +
+    `<br><span class="dim">${esc(r[7] ?? 'Acartia')}${r[6] ? '' : ' · not verified'}</span>` : null),
+};
+
+export const MARINE_LAYERS: DeckDef[] = [
+  tags,
+  sightingLayer('whales', '#5ab4ff', 'Whale & dolphin sightings', 'Whales, dolphins and porpoises worldwide, including strandings.'),
+  sightingLayer('sharks', '#ff7a59', 'Shark sightings', 'Sharks worldwide: seen by divers and swimmers, caught, or washed up.'),
+  reports,
+];

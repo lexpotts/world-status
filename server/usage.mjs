@@ -44,6 +44,12 @@ export const SERVICES = {
   helioviewer: { label: 'Helioviewer (solar images)', match: /api\.helioviewer\.org/ },
   horizons: { label: 'JPL Horizons (spacecraft positions)', match: /ssd\.jpl\.nasa\.gov\/api\/horizons/ },
   mmgis: { label: 'NASA MMGIS (rover drives)', match: /mars\.nasa\.gov\/mmgis-maps/ },
+  inaturalist: {
+    label: 'iNaturalist (whale and shark sightings)', match: /api\.inaturalist\.org/,
+    limit: () => ({ window: 24 * H, max: 10000, text: 'requests per day (about 1 per second)' }),
+  },
+  acartia: { label: 'Acartia (whale reports)', match: /acartia\.io/ },
+  coastwatch: { label: 'NOAA CoastWatch ERDDAP (animal tags)', match: /coastwatch\.pfeg\.noaa\.gov/ },
   itslive: { label: 'ITS_LIVE tiles', match: /glacierflow/ },
 };
 export function classify(url) {

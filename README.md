@@ -63,6 +63,9 @@ moment where its source has history:
 | Radar | RainViewer | last 2 hours |
 | Lightning (Europe, Africa, Atlantic) | EUMETSAT MTG Lightning Imager | since 30 May 2025 |
 | Lightning (Americas, Pacific) | NOAA nowCOAST | last 4 hours |
+| Tagged animals (sharks, whales, seals, turtles, seabirds, fish) | TOPP / Stanford via NOAA CoastWatch | June 2002 – Feb 2021 (not live) |
+| Whale & dolphin sightings, shark sightings | iNaturalist | any date, 14-day window |
+| Whale pods (US Pacific Northwest) | Acartia (Orca Network, Orcasound, Conserve.io) | recorded by the relay from 12 Dec 2026 |
 | Geostationary IR / GOES GeoColor | NASA GIBS (GOES-East/West, Himawari) | 10-minute frames, ~3 months |
 | True color (Terra, Aqua, VIIRS), Blue Marble, night lights | NASA GIBS | daily since 2000 / fixed |
 | Sentinel-2 cloudless | EOX (CC BY-NC-SA 4.0) | fixed 2023 mosaic |
