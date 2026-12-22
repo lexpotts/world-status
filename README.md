@@ -20,6 +20,13 @@ Open http://localhost:5173. `npm run dev` starts two processes:
   CelesTrak) and holds the AIS ship socket.
 - **web** (Vite) — the front end; `/api/*` is proxied to the relay.
 
+## On your phone (same Wi-Fi)
+
+With the relay running (`npm run relay`), run `npm run web:lan` and open `http://<this computer's IP>:4173`.
+It serves a built copy, so run it again after changing code. There is no password: anyone on the network
+can view it. The management page and its actions stay on this computer (`scripts/local-admin.mjs`), and the
+relay itself is not exposed. Don't forward this port to the internet.
+
 ## Claude launcher configs
 
 `.claude/launch.json` defines `world-status` (relay + web), `web-only`, `relay-only`

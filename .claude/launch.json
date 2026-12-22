@@ -21,6 +21,12 @@
       "url": "http://localhost:8787"
     },
     {
+      "name": "phone",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "web:lan"],
+      "port": 4173
+    },
+    {
       "name": "production-preview",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "serve:prod"],

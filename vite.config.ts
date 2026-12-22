@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
+// @ts-ignore: plain JS, shared with the tests
+import { localAdmin } from './scripts/local-admin.mjs';
 
 export default defineConfig({
+  plugins: [localAdmin()],
   // satellite.js ships an optional WASM worker that uses top-level await.
   worker: { format: 'es' },
   build: {
