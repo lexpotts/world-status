@@ -20,7 +20,7 @@ import { WindParticles, type WindGrid, type WindHost } from './wind';
 import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
 import { axis, fmtYears, KIND_LABEL, KIND_RGB, timeline, traverseAt, type TraverseRow } from './missions';
 import { sideView } from './magnetosphere';
-import { tagSummary } from './marine';
+import { tagCard, tagLinks } from './marine';
 
 // ------------------------------------------------------------------ state
 type View = 'globe' | 'mercator' | 'atlas';
@@ -108,8 +108,11 @@ map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-
 // Scale sits beside the zoom buttons (top right; see .maplibregl-ctrl-top-right in style.css).
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'top-right');
 
+/** How close a click must be to a thin line or small dot, in pixels: fingers need more room than a mouse. */
+const PICK_RADIUS = window.matchMedia('(pointer: coarse)').matches ? 14 : 5;
 const overlay = new MapboxOverlay({
   interleaved: true,
+  pickingRadius: PICK_RADIUS,
   layers: [],
   getTooltip: ({ object, layer }) => {
     if (!object || !layer) return null;
@@ -239,7 +242,7 @@ map.on('style.load', () => {
 });
 map.on('click', (e) => {
   // Clicking empty map clears selection.
-  const hit = overlay.pickObject({ x: e.point.x, y: e.point.y, radius: 4 });
+  const hit = overlay.pickObject({ x: e.point.x, y: e.point.y, radius: PICK_RADIUS });
   if (!hit && state.selection) ctx().select('', null);
 });
 
@@ -970,7 +973,7 @@ function renderSelection() {
     }
   } else if (sel.layer === 'tags') {
     const a = data?.animals.find((x: any) => x.id === sel.id);
-    if (a) html = `${tagSummary(a)}<br><span class="dim">white line = whole track</span>`;
+    if (a) { html = tagCard(a, state.time?.getTime() ?? null); links = tagLinks(a); }
   } else if (sel.layer.startsWith('sat-')) {
     const r = data?.recs.find((x: any) => x.norad === sel.id);
     if (r) { html = `<b>${r.name}</b><br><span class="dim">NORAD ${r.norad} · white line = next 100 min</span>`; links = [['N2YO', `https://www.n2yo.com/satellite/?s=${r.norad}`]]; }
@@ -979,6 +982,19 @@ function renderSelection() {
   box.innerHTML = `${html}<div class="links">${links.map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div><button class="close" aria-label="Clear selection">×</button>`;
   box.querySelector('.close')!.addEventListener('click', () => ctx().select('', null));
 }
+
+$('#selection').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+  if (b?.dataset.act === 'go') {
+    const center: [number, number] = [+b.dataset.lon!, +b.dataset.lat!];
+    // Land in the part of the map the card doesn't cover: below it on phones, right of it otherwise.
+    const phone = window.innerWidth <= 700;
+    if (phone) document.body.classList.add('panel-collapsed');
+    const card = $('#selection').getBoundingClientRect();
+    const offset: [number, number] = phone ? [0, card.bottom / 2 - 40] : [Math.min(card.right, window.innerWidth - 300) / 2, 0];
+    map.flyTo({ center, zoom: Math.max(map.getZoom(), 4), offset });
+  } else if (b?.dataset.act === 'time') setTime(new Date(+b.dataset.t!));
+});
 
 // View + date controls
 document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) =>
@@ -1559,6 +1575,7 @@ function setTime(t: Date | null) {
   state.time = t;
   state.gen++;
   renderTimeLabel();
+  if (state.selection?.layer === 'tags') renderSelection(); // its card is about the selected day
   clearTimeout(commitTimer);
   commitTimer = window.setTimeout(() => {
     const b = currentBody();

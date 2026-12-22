@@ -1,4 +1,5 @@
 import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
+import { SPECIES } from './animals';
 import type { Ctx, DeckDef, RGBA } from './types';
 import { esc, fmt, json } from './util';
 
@@ -102,13 +103,58 @@ function active(d: TagData, t: number) {
 export const tagSummary = (a: Tagged) => `<b>${esc(a.name)}</b> <span class="dim">tag ${esc(a.id)}</span><br>tracked ${day(a.t0)} to ${day(endOf(a))}<br>` +
   `<span class="dim">${fmt(a.pts.length / 3)} positions, about one a day</span>`;
 
+/** The last position actually received up to `t`. */
+export function lastFix(a: Tagged, t: number): { t: number; at: XY } | null {
+  for (let i = a.pts.length - 3; i >= 0; i -= 3) {
+    if (a.t0 + a.pts[i] * HOUR <= t) return { t: a.t0 + a.pts[i] * HOUR, at: [a.pts[i + 1], a.pts[i + 2]] };
+  }
+  return null;
+}
+const dayEnd = (t: number) => Math.floor(t / DAY) * DAY + DAY - 1;
+/** Was the tag in use on the UTC day of `t`? */
+const trackedOn = (a: Tagged, t: number) => dayEnd(t) >= a.t0 && t - (t % DAY) <= endOf(a);
+/** Straight lines between fixes, leaving out long silences. */
+export function trackKm(a: Tagged) {
+  let km = 0;
+  const p = a.pts, r = Math.PI / 180;
+  for (let i = 3; i < p.length; i += 3) {
+    if (p[i] - p[i - 3] > MAX_GAP_H) continue;
+    const h = Math.sin(((p[i + 2] - p[i - 1]) * r) / 2) ** 2 + Math.cos(p[i - 1] * r) * Math.cos(p[i + 2] * r) * Math.sin(((p[i + 1] - p[i - 2]) * r) / 2) ** 2;
+    km += 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  return km;
+}
+const where = ([lon, lat]: XY) => `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+const stamp = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+/** Details of one animal: where it was at the selected time, at the end of that day, and last of all. */
+export function tagCard(a: Tagged, time: number | null) {
+  const species = SPECIES[a.name], end = endOf(a), last = lastFix(a, end)!;
+  const place = (at: XY) => `<button class="link" data-act="go" data-lon="${at[0]}" data-lat="${at[1]}" title="Show on the map">${where(at)}</button>`;
+  const row = (label: string, value: string, note = '') => `<div><span class="dim">${label}</span><span>${value}${note ? `<br><small class="dim">${note}</small>` : ''}</span></div>`;
+  let then = '';
+  if (time != null && trackedOn(a, time)) {
+    const at = tagAt(a, time), eod = lastFix(a, dayEnd(time));
+    then = row(`At ${new Date(time).toISOString().slice(11, 16)}`, at ? place(at) : 'not known', at ? 'estimated between received positions' : 'too long between signals to estimate') +
+      (eod ? row('End of day', place(eod.at), day(eod.t) === day(time) ? `received ${stamp(eod.t)}` : `nothing received that day; last heard ${stamp(eod.t)}`) : '');
+  } else if (time != null) then = `<p class="hint">This animal wasn’t being tracked on ${day(time)}.</p>`;
+  const days = Math.max(1, Math.round((end - a.t0) / DAY));
+  return `<b>${esc(a.name)}</b>${species ? ` <i class="dim">${esc(species[0])}</i>` : ''}${species ? `<p class="about">${esc(species[1])}</p>` : ''}` +
+    `<div class="animal-rows">${then}${row('Last known', place(last.at), `${stamp(end)}, when the tag stopped reporting`)}` +
+    row('Tracked', `${day(a.t0)} to ${day(end)}`, `${fmt(days)} day${days === 1 ? '' : 's'} · ${fmt(a.pts.length / 3)} positions`) +
+    row('Traveled', `about ${fmt(Math.round(trackKm(a)))} km`, 'straight lines between positions') +
+    row('Tag', esc(a.id)) + '</div>' +
+    (time == null || day(time) !== day(end) ? `<button class="link" data-act="time" data-t="${end}">Go to its last day (${day(end)})</button>` : '');
+}
+export const tagLinks = (a: Tagged): [string, string][] => (SPECIES[a.name] ? [['About this species', `https://en.wikipedia.org/wiki/${SPECIES[a.name][0].replace(/ /g, '_')}`]] : []);
+
 const tags: DeckDef<TagData> = {
   id: 'tags', name: 'Tagged animals (2002–2021)', group: 'Marine life', kind: 'deck',
   desc: 'Satellite-tag tracks of sharks, whales, seals, turtles, seabirds and fish, mostly in the Pacific. Not live: the archive ends in 2021. ' +
-    'Pick a date from mid-2002 to early 2021 to see who was reporting then, with a 30-day trail; on any other date all tracks are drawn together. Positions can be off by several km.',
+    'Pick a date from mid-2002 to early 2021 to see who was reporting then, with a 30-day trail; on any other date all tracks are drawn together. Click a trail or dot for details about that animal. Positions can be off by several km.',
   source: { label: 'TOPP / Stanford, via NOAA CoastWatch', url: 'https://coastwatch.pfeg.noaa.gov/erddap/tabledap/gtoppAT.html' },
   history: 'June 2002 to February 2021; most tags 2003–2017.',
-  legend: `<div class="chips">${Object.values(GROUPS).map(([c, l]) => chip(c, l)).join('')}</div>`,
+  legend: `<div class="chips">${Object.values(GROUPS).map(([c, l]) => chip(c, l)).join('')}<span>clicked animal: ● end of day</span>${ring('last known')}</div>`,
   load: () => (tagCache ??= json<TagData>('/api/tags').catch((e) => { tagCache = null; throw e; })),
   count: (d) => `${fmt(d.animals.length)} animals in the archive`,
   render: (d, ctx) => {
@@ -119,17 +165,25 @@ const tags: DeckDef<TagData> = {
     const highlight = chosen && new PathLayer<Piece>({
       id: 'tags-selected', data: trackPieces(chosen).map((path) => ({ a: chosen, path })), ...line, getColor: [255, 255, 255, 230], getWidth: 2.5,
     });
+    // The clicked animal: a solid dot at its last fix of the selected day, a ring where it was last heard.
+    const eod = chosen && ctx.time && trackedOn(chosen, ctx.time.getTime()) ? lastFix(chosen, dayEnd(ctx.time.getTime())) : null;
+    const spots = chosen && new ScatterplotLayer<{ at: XY; end: boolean }>({
+      id: 'tags-spots', data: [...(eod ? [{ at: eod.at, end: false }] : []), { at: lastFix(chosen, endOf(chosen))!.at, end: true }],
+      stroked: true, radiusUnits: 'pixels', lineWidthUnits: 'pixels', getLineWidth: 2,
+      getPosition: (s) => s.at, getRadius: (s) => (s.end ? 9 : 5),
+      getFillColor: (s) => [255, 255, 255, s.end ? 0 : 255], getLineColor: (s) => (s.end ? [255, 255, 255, 255] : [10, 15, 25, 255]),
+    });
     if (t == null) {
       return [
         new PathLayer<Piece>({ id: 'tags:all', data: allPieces(d), ...line, pickable: true, onClick: click, getColor: (p) => rgba(groupColor(p.a.group), 90), getWidth: 1.2 }),
-        ...(highlight ? [highlight] : []),
+        ...(highlight ? [highlight, spots!] : []),
       ];
     }
     const rows = active(d, t);
     return [
       ...(highlight ? [highlight] : []),
       new PathLayer<Piece>({
-        id: 'tags-trail', data: rows.flatMap((r) => r.trail.map((path) => ({ a: r.a, path }))), ...line,
+        id: 'tags:trail', pickable: true, onClick: click, data: rows.flatMap((r) => r.trail.map((path) => ({ a: r.a, path }))), ...line,
         getColor: (p) => rgba(groupColor(p.a.group), 170), getWidth: 1.8,
       }),
       new ScatterplotLayer<(typeof rows)[number]>({
@@ -137,6 +191,7 @@ const tags: DeckDef<TagData> = {
         getPosition: (r) => r.at, getRadius: 4.5, radiusUnits: 'pixels',
         getFillColor: (r) => rgba(groupColor(r.a.group), 255), getLineColor: [10, 15, 25, 255], lineWidthMinPixels: 1,
       }),
+      ...(spots ? [spots] : []),
     ];
   },
   atlas: function* (d, ctx) {
@@ -149,7 +204,7 @@ const tags: DeckDef<TagData> = {
       ? allPieces(d).map((p) => ({ coords: p.path, color: rgba(groupColor(p.a.group), 90), width: 0.8 }))
       : active(d, t).flatMap((r) => r.trail.map((coords) => ({ coords, color: rgba(groupColor(r.a.group), 170), width: 1.3 })));
   },
-  tooltip: (o) => (o?.a ? `${tagSummary(o.a)}<br><span class="dim">click for the whole track</span>` : null),
+  tooltip: (o) => (o?.a ? `${tagSummary(o.a)}<br><span class="dim">click for details and the whole track</span>` : null),
 };
 
 // ============================================================== sightings (iNaturalist)

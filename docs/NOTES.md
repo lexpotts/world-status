@@ -23,7 +23,8 @@ src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protoc
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
 src/magnetosphere.ts Field line and magnetic bubble layers, side-view card
 src/solar.ts         Point where the Sun is overhead
-src/marine.ts        Marine life layers: tagged animals, sightings, whale pods
+src/marine.ts        Marine life layers: tagged animals (and the clicked animal's card), sightings, whale pods
+src/animals.ts       Species notes for the animal card (hand-written; every name in the tag archive has one)
 src/missions.ts      Other worlds: mission timeline, jump-to times, rover position at a time (no DOM)
 src/context.ts       Other worlds: grid, scale bar, body radii, spacecraft track math (no DOM)
 src/borders.ts       Country and state border style (replaces the base map's)

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { activeTags, reportColor, sightingTip, tagAt, trackPieces, type Sighting, type Tagged } from '../../src/marine';
+import { SPECIES } from '../../src/animals';
+import { activeTags, lastFix, reportColor, sightingTip, tagAt, tagCard, trackKm, trackPieces, type Sighting, type Tagged } from '../../src/marine';
 
 const H = 3600_000;
 const a: Tagged = { id: '1', name: 'Blue Whale', group: 'whale', t0: 0, pts: [0, 179, 0, 24, -179, 2, 24 * 30, -170, 5, 24 * 31, -169, 5] };
@@ -36,4 +37,32 @@ test('sighting text is escaped and says when the position is blurred', () => {
 });
 test('Southern Residents stand apart from other orcas', () => {
   expect(reportColor('Southern Resident Orca')).not.toBe(reportColor('Orca'));
+});
+
+describe('animal card', () => {
+  test('gives the last position received by the end of the selected day', () => {
+    expect(lastFix(a, 23 * H)).toEqual({ t: 0, at: [179, 0] });
+    expect(lastFix(a, -1)).toBeNull();
+    const html = tagCard(a, 24 * H + 5 * H); // day 2: one fix at its start
+    expect(html).toContain('End of day');
+    expect(html).toContain('received 1970-01-02 00:00 UTC');
+    expect(html).toContain('2.00°N 179.00°W');
+  });
+  test('says so when nothing was received that day, or the animal was not tracked', () => {
+    expect(tagCard(a, 24 * 10 * H)).toMatch(/not known.*nothing received that day; last heard 1970-01-02/);
+    expect(tagCard(a, 24 * 400 * H)).toContain('wasn’t being tracked on 1971-02-05');
+  });
+  test('always gives the last known position; without a date, nothing about a day', () => {
+    const html = tagCard(a, null);
+    expect(html).toContain('5.00°N 169.00°W');
+    expect(html).not.toContain('End of day');
+  });
+  test('distance takes the short way over the antimeridian and skips the silence', () => {
+    expect(trackKm(a)).toBeGreaterThan(400);
+    expect(trackKm(a)).toBeLessThan(440);
+  });
+  test('species notes look right', () => {
+    expect(Object.keys(SPECIES)).toHaveLength(37);
+    for (const [sci, note] of Object.values(SPECIES)) { expect(sci).toMatch(/^[A-Z][a-z]+ [a-z]+$/); expect(note.length).toBeGreaterThan(30); }
+  });
 });
