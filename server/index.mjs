@@ -431,7 +431,9 @@ const WIND_LEVELS = {
   '500': 'lev_500_mb',
   '250': 'lev_250_mb',
   t2m: 'lev_2_m_above_ground',
+  ozone: 'all_lev', // total column: one value for the whole atmosphere
 };
+const GFS_VARS = { t2m: 'var_TMP=on', ozone: 'var_TOZNE=on' };
 /** Decode a GFS GRIB2 buffer into the JSON grid the client uses. */
 export function gribToGrid(buf, levelKey) {
   const msgs = decodeGrib2(buf);
@@ -444,6 +446,10 @@ export function gribToGrid(buf, levelKey) {
     const t = msgs.find((m) => m.category === 0 && m.parameter === 0);
     return t ? { ...base(t), values: q(t.values.map((k) => k - 273.15)) } : null;
   }
+  if (levelKey === 'ozone') {
+    const o = msgs.find((m) => m.category === 14 && m.parameter === 0); // Dobson units
+    return o ? { ...base(o), values: q(o.values) } : null;
+  }
   const u = msgs.find((m) => m.parameter === 2), v = msgs.find((m) => m.parameter === 3);
   return u && v ? { ...base(u), u: q(u.values), v: q(v.values) } : null;
 }
@@ -453,7 +459,7 @@ async function fetchGfs(cycle, fh, levelKey) {
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const f = String(fh).padStart(3, '0');
   const url = `https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?dir=%2Fgfs.${ymd}%2F${hh}%2Fatmos` +
-    `&file=gfs.t${hh}z.pgrb2.1p00.f${f}&${levelKey === 't2m' ? 'var_TMP=on' : 'var_UGRD=on&var_VGRD=on'}&${WIND_LEVELS[levelKey]}=on`;
+    `&file=gfs.t${hh}z.pgrb2.1p00.f${f}&${GFS_VARS[levelKey] ?? 'var_UGRD=on&var_VGRD=on'}&${WIND_LEVELS[levelKey]}=on`;
   const res = await upstream(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) return null;
   const buf = Buffer.from(await res.arrayBuffer());
@@ -487,13 +493,13 @@ async function loadWind(levelKey, target) {
     if (grid) return grid;
   }
   return {
-    unavailable: 'No GFS data for this time: NOAA keeps ~10 days and the relay archive (surface, jet stream, 2 m temperature every 6 h, kept 60 days) has nothing this close.',
+    unavailable: 'No GFS data for this time: NOAA keeps ~10 days and the relay archive (surface, jet stream, 2 m temperature, ozone every 6 h, kept 60 days) has nothing this close.',
     short: 'not recorded',
   };
 }
 
 /** Archive the newest published GFS analysis (f000) for the levels worth keeping. */
-export async function recordGfs(levels = ['surface', '250', 't2m'], now = Date.now()) {
+export async function recordGfs(levels = ['surface', '250', 't2m', 'ozone'], now = Date.now()) {
   let saved = 0;
   for (const level of levels) {
     // Runs publish ~3.5-5 h late; try the last few.
@@ -1251,6 +1257,10 @@ export const routes = {
     if (!Number.isFinite(t)) throw new BadRequest('bad time');
     const target = Math.round(t / (3 * H)) * 3 * H;
     return [await cached(`t2m:${target}`, 30 * 60_000, () => loadWind('t2m', target)), 1800];
+  },
+  '/api/ozone': async (q) => {
+    const target = Math.round((parseTime(q) ?? Date.now()) / (3 * H)) * 3 * H;
+    return [await cached(`ozone:${target}`, 30 * 60_000, () => loadWind('ozone', target)), 1800];
   },
   '/api/spaceweather': async (q) => {
     const t = parseTime(q);

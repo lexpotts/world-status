@@ -162,6 +162,24 @@ export const PALETTES: Record<string, { stops: string[]; labels: string[] }> = {
       "≥ 32.0 DU"
     ]
   },
+  "OMI_Ozone_DOAS_Total_Column": {
+    "stops": [
+      "#5e4fa2",
+      "#5bb5aa",
+      "#90d2a4",
+      "#c5e89e",
+      "#eeee93",
+      "#fdd783",
+      "#fdae61",
+      "#f57748",
+      "#9e0142"
+    ],
+    "labels": [
+      "< 100.0",
+      "300.0",
+      "≥ 500.0 DU"
+    ]
+  },
   "MODIS_Terra_Land_Surface_Temp_Day": {
     "stops": [
       "#c900ff",

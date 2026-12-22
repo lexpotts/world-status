@@ -20,6 +20,9 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
+src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
+src/magnetosphere.ts Field line and magnetic bubble layers, side-view card
+src/solar.ts         Point where the Sun is overhead
 src/marine.ts        Marine life layers: tagged animals, sightings, whale pods
 src/missions.ts      Other worlds: mission timeline, jump-to times, rover position at a time (no DOM)
 src/context.ts       Other worlds: grid, scale bar, body radii, spacecraft track math (no DOM)
@@ -150,6 +153,20 @@ east-positive longitudes. On the Sun they're relative to Earth (longitude 0 face
 clears old positions and restarts the live refresh; `craftToken` drops late replies. The scale bar
 uses the world's own radius, because MapLibre's assumes Earth.
 The grid and tracks share their data and colors between deck.gl and Atlas (`planetAtlasSets`).
+
+**Magnetic field and bubble** (`src/geomagnetic.ts` math, `src/magnetosphere.ts` drawing). Field lines
+are traced through IGRF-14 (degree 13, less far out) for the selected date. The magnetosphere is Shue
+et al. (1998) for its edge and Jelínek et al. (2012) for the bow shock, driven by the relay's solar
+wind series; `windAt` uses the sample that has had time to travel from L1 to Earth. Wind paths are a
+sketch that conserves mass, not a simulation, and field lines are not bent by the wind. Protons only
+in the pressure (helium would add ~15-20%); Earth's ~4° aberration is ignored.
+Drawing in space on MapLibre's globe has four traps: (1) it clips everything over 2 Earth radii
+behind the center, so `ReachFar` pins those points to the far plane; (2) deck paths are flat ribbons
+unless `billboard: true`; (3) back faces are culled, so set `cullMode: 'none'`; (4) deck re-cuts paths
+along longitude and latitude, which breaks lines over the poles, unless `_pathType: 'open'` (which needs flat coordinate arrays). Zoom can't go below
+-2, and `flyTo` with an `offset` ends up somewhere else at that size. `ctx.globe` tells a layer
+whether it can draw in space.
+**Ozone**: GFS total column for live (NASA's daily maps lag 3-4 weeks), OMI for history.
 
 **Marine life** (`server/marine.mjs`, `src/marine.ts`). Three different kinds of data, kept apart:
 tag *tracks* (TOPP, ended 2021), worldwide *sightings* by people (iNaturalist) and *reports* of pods

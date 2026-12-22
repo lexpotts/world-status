@@ -19,6 +19,7 @@ import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLi
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
 import { axis, fmtYears, KIND_LABEL, KIND_RGB, timeline, traverseAt, type TraverseRow } from './missions';
+import { sideView } from './magnetosphere';
 import { tagSummary } from './marine';
 
 // ------------------------------------------------------------------ state
@@ -80,6 +81,7 @@ const ctx = (): Ctx => ({
   time: state.time,
   now: state.time ?? new Date(),
   selection: state.selection,
+  globe: state.view === 'globe',
   select: (layer, id) => {
     state.selection = id == null ? null : { layer, id };
     renderSelection();
@@ -781,13 +783,19 @@ function renderStatus(id: string) {
   el.textContent = count || (s.at ? 'on' : '');
   el.title = s.at ? `updated ${ago(s.at)} ago` : '';
 }
+let cardsHtml = '';
 function renderCards(c: Ctx) {
   const html = state.body !== 'earth' ? '' : LAYERS.filter((l): l is DeckDef => l.kind === 'deck' && !!l.card && state.enabled.has(l.id) && state.data.has(l.id) && !state.status.get(l.id)?.note)
     .map((d) => { try { return `<section class="card" data-id="${d.id}">${d.card!(state.data.get(d.id), c)}</section>`; } catch (e) { console.warn(d.id, e); return ''; } })
     .join('');
-  const box = $('#cards');
-  if (box.innerHTML !== html) box.innerHTML = html;
+  // Compared with what was last written: the browser rewrites SVG, so innerHTML never matches.
+  if (cardsHtml !== html) $('#cards').innerHTML = cardsHtml = html;
 }
+$('#cards').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).dataset.act !== 'bubble-view') return;
+  document.body.classList.add('panel-collapsed'); // the bubble needs the whole window; ☰ brings the panel back
+  map.flyTo({ ...sideView(ctx().now), pitch: 0 });
+});
 function renderLegend() {
   if (state.body !== 'earth') {
     const b = currentBody();

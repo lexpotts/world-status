@@ -217,6 +217,9 @@ body.panel-collapsed #selection { left: 12px; }
 .card .small, .card p.small { font-size: 11px; }
 .card p { margin: 6px 0 0; }
 .card .spark { display: block; margin-top: 4px; }
+.card .bubble { display: block; margin: 2px 0 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.35); }
+.card .bubble text { font-size: 9px; fill: var(--dim); }
+.card .bubble text[fill] { fill: #5ab4ff; font-weight: 600; }
 .kpbars { display: flex; align-items: flex-end; gap: 2px; height: 34px; margin-top: 4px; }
 .kpbars i { flex: 1; border-radius: 1px; min-width: 2px; }
 .scales { display: inline-flex; gap: 3px; }

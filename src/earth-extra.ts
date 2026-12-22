@@ -217,6 +217,32 @@ const gfsT2m: FieldDef = {
   },
   count: (g) => `GFS ${new Date(g.refTime!).toISOString().slice(11, 13)}Z +${g.forecastHour}h`,
 };
+// Below 220 Dobson units counts as "ozone hole"; the colors break there.
+const OZONE_STOPS: [number, RGBA][] = [
+  [100, [90, 0, 90, 255]], [180, [150, 30, 200, 255]], [219, [110, 80, 255, 255]], [221, [40, 150, 230, 255]], [270, [40, 200, 200, 255]],
+  [320, [90, 210, 110, 255]], [380, [250, 220, 80, 255]], [450, [250, 130, 50, 255]], [520, [220, 40, 50, 255]],
+];
+const ozone: FieldDef = {
+  id: 'ozone', name: 'Ozone layer (GFS, live)', group: 'Air quality', kind: 'field',
+  desc: 'All the ozone overhead, most of it 15–35 km up, where it blocks the Sun’s ultraviolet. In Dobson units: 300 is typical, under 220 counts as the ozone hole (Antarctica, about August to December). From NOAA’s weather model, which takes in satellite ozone readings, nearest 3-hour step.',
+  source: { label: 'NOAA GFS via NOMADS', url: 'https://nomads.ncep.noaa.gov' },
+  legend: legendRamp(OZONE_STOPS.map(([, c]) => rgb(c)), ['100', '220 = hole', '320', '520 DU']),
+  stops: OZONE_STOPS, opacity: 0.6, refreshMs: 30 * 60_000,
+  history: 'Live and the past ~10 days from NOAA; older times from the relay archive (every 6 h, kept 60 days). For older dates use the satellite ozone layer.',
+  load: async (ctx) => {
+    const g = await json(`/api/ozone${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`);
+    if (g.unavailable) return g;
+    return { ...g, values: Float32Array.from(g.values, (v: number) => v * g.scale) };
+  },
+  count: (g) => `GFS ${new Date(g.refTime!).toISOString().slice(11, 13)}Z +${g.forecastHour}h`,
+};
+const ozoneSat: RasterDef = {
+  id: 'ozone-sat', name: 'Ozone layer (satellite, daily)', group: 'Air quality', kind: 'raster', dated: true,
+  legend: paletteLegend('OMI_Ozone_DOAS_Total_Column'),
+  desc: 'Total ozone measured by the OMI instrument on NASA’s Aura satellite: watch the Antarctic ozone hole open each September. Blank in polar night, since it needs sunlight. Published weeks late; live shows the newest day there is.',
+  source: GIBS_SRC, maxzoom: 6, opacity: 0.7, historyStart: '2004-10-01T00:00:00Z', history: 'Daily since October 2004, except roughly the last month.',
+  tiles: (ctx) => gibs('OMI_Ozone_DOAS_Total_Column', 'GoogleMapsCompatible_Level6', 'png', ctx.time ? undefined : 'default')(ctx),
+};
 const monthStart = (ctx: Ctx, lagMonths: number) => {
   const d = ctx.time ?? new Date(Date.now() - lagMonths * 31 * DAY);
   return `${d.toISOString().slice(0, 7)}-01`;
@@ -451,7 +477,7 @@ export const EXTRA_LAYERS: LayerDef[] = [
   volcanoes, lava, so2,
   gfsT2m, ...temperatureRasters, globalTemp,
   seaIceCard, ...iceRasters,
-  windSpeed,
+  windSpeed, ozone, ozoneSat,
   ...imagery,
   ...geophysics,
 ];

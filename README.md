@@ -66,6 +66,10 @@ moment where its source has history:
 | Tagged animals (sharks, whales, seals, turtles, seabirds, fish) | TOPP / Stanford via NOAA CoastWatch | June 2002 – Feb 2021 (not live) |
 | Whale & dolphin sightings, shark sightings | iNaturalist | any date, 14-day window |
 | Whale pods (US Pacific Northwest) | Acartia (Orca Network, Orcasound, Conserve.io) | recorded by the relay from 12 Dec 2026 |
+| Magnetic field lines, poles, magnetic equator | IGRF-14 | 1900–2030 |
+| Magnetic bubble & solar wind | NOAA SWPC solar wind + Shue/Jelínek models | last days from NOAA, then the relay archive |
+| Ozone layer (live) | NOAA GFS | ~10 days, then the relay archive (60 days) |
+| Ozone layer (satellite) | NASA OMI via GIBS | since Oct 2004, ~1 month behind |
 | Geostationary IR / GOES GeoColor | NASA GIBS (GOES-East/West, Himawari) | 10-minute frames, ~3 months |
 | True color (Terra, Aqua, VIIRS), Blue Marble, night lights | NASA GIBS | daily since 2000 / fixed |
 | Sentinel-2 cloudless | EOX (CC BY-NC-SA 4.0) | fixed 2023 mosaic |

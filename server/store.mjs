@@ -36,6 +36,7 @@ export const RETENTION = {
   'gfs:850': { tier: 'medium', days: 30 },
   'gfs:500': { tier: 'medium', days: 30 },
   'gfs:t2m': { tier: 'medium', days: 60 },
+  'gfs:ozone': { tier: 'medium', days: 60 },
   aurora: { tier: 'medium', days: 30 },
   // large: several MB per day
   aircraft: { tier: 'large', days: 7 },

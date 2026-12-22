@@ -13,6 +13,8 @@ export interface Ctx {
   /** Currently selected object, if any, for highlight/track rendering. */
   selection: { layer: string; id: string | number } | null;
   select: (layer: string, id: string | number | null) => void;
+  /** Globe view: things can be drawn in space around the Earth. */
+  globe?: boolean;
   /** Loaded data of another layer (if enabled and loaded). */
   layerData: (id: string) => unknown;
 }

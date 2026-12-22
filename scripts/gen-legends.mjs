@@ -14,6 +14,7 @@ const GIBS = {
   GHRSST_L4_MUR_Sea_Surface_Temperature_Anomalies: null,
   MODIS_Terra_NDSI_Snow_Cover: 'Normalized Difference Snow Index',
   OMI_SO2_Middle_Troposphere: null,
+  OMI_Ozone_DOAS_Total_Column: null,
   MODIS_Terra_Land_Surface_Temp_Day: null,
   AIRS_L3_Surface_Air_Temperature_Daily_Day: null,
   GHRSST_L4_MUR_Sea_Ice_Concentration: null,

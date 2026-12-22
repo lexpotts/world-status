@@ -165,6 +165,17 @@ describe('lightning WMS', () => {
   });
 });
 
+describe('ozone', () => {
+  test('GFS still offers total ozone in Dobson units', async () => {
+    const d = new Date(Date.now() - 12 * 3600_000).toISOString().slice(0, 10).replace(/-/g, '');
+    const r = await fetch(`https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_1p00.pl?dir=%2Fgfs.${d}%2F00%2Fatmos&file=gfs.t00z.pgrb2.1p00.f000&var_TOZNE=on&all_lev=on`, UA);
+    const m = [decodeGrib2(Buffer.from(await r.arrayBuffer()))].flat().find((x: any) => x.category === 14 && x.parameter === 0) as any;
+    expect(m.values.length).toBe(360 * 181);
+    expect(Math.min(...m.values)).toBeGreaterThan(60);
+    expect(Math.max(...m.values)).toBeLessThan(700);
+  }, 60_000);
+});
+
 describe('marine life', () => {
   test('TOPP tags: columns and 0-360 longitudes still parse', async () => {
     const csv = await getText('https://coastwatch.pfeg.noaa.gov/erddap/tabledap/gtoppAT.csv0?commonName,toppID,isDrifter,time,longitude,latitude,LC&commonName=%22Whale%20Shark%22');
