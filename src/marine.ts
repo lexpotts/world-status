@@ -3,8 +3,8 @@ import { SPECIES } from './animals';
 import type { Ctx, DeckDef, RGBA } from './types';
 import { esc, fmt, json } from './util';
 
-// Marine life: satellite-tag tracks (a finished research archive) and sightings by people.
-// No open feed of live tag positions was found; OCEARCH's needs written permission to reuse.
+// Tagged animals (published research archives, not live) and sightings of marine life by people.
+// No open feed of live tag positions was found; see "Animal tracking sources" in docs/NOTES.md.
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
 const rgba = (hex: string, a: number): RGBA => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(a) as RGBA;
@@ -14,13 +14,30 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 const ago = (ms: number) => (ms < HOUR ? `${Math.max(0, Math.round(ms / 60_000))} min ago` : ms < 2 * DAY ? `${Math.round(ms / HOUR)} h ago` : `${Math.round(ms / DAY)} d ago`);
 
 // ============================================================== tagged animals
-export interface Tagged { id: string; name: string; group: string; t0: number; /** [hours since t0, lon, lat, …] */ pts: number[] }
-interface TagData { animals: Tagged[] }
+export interface Tagged {
+  id: string; name: string; group: string; t0: number;
+  /** [hours since t0, lon, lat, …] */
+  pts: number[];
+  /** Key of TAG_SOURCES; unset = TOPP. */
+  src?: string;
+  /** What the researchers call it. */
+  called?: string;
+  /** The source gives no time of day; positions are filed at noon UTC. */
+  dateOnly?: boolean;
+}
+interface TagData { animals: Tagged[]; /** Sources the relay is still downloading, or couldn't. */ missing?: string[] }
+const TAG_SOURCES: Record<string, { credit: string; url: string }> = {
+  topp: { credit: 'TOPP / Stanford, via NOAA CoastWatch', url: 'https://coastwatch.pfeg.noaa.gov/erddap/tabledap/gtoppAT.html' },
+  deltatrack: { credit: 'DELTATRACK, Research Institute for Nature and Forest (INBO), CC0', url: 'https://doi.org/10.5281/zenodo.22102508' },
+  vultures: { credit: 'Peshev H (2026), Fund for Wild Flora and Fauna, via GBIF, CC BY 4.0; reduced to one position a day', url: 'https://doi.org/10.15468/uarkf5' },
+};
+const sourceOf = (a: Tagged) => TAG_SOURCES[a.src ?? 'topp'] ?? TAG_SOURCES.topp;
+const tagNo = (a: Tagged) => a.id.replace(/^.*:/, '');
 type XY = [number, number];
 
 const GROUPS: Record<string, [string, string]> = {
   shark: ['#ff7a59', 'sharks & rays'], whale: ['#5ab4ff', 'whales'], seal: ['#e8c46a', 'seals & sea lions'], turtle: ['#63d68b', 'turtles'],
-  bird: ['#f3f3f3', 'seabirds'], fish: ['#c39bff', 'fish'], squid: ['#ff8ad1', 'squid'],
+  bird: ['#f3f3f3', 'birds'], fish: ['#c39bff', 'fish'], squid: ['#ff8ad1', 'squid'],
 };
 const groupColor = (g: string) => (GROUPS[g] ?? GROUPS.fish)[0];
 
@@ -66,16 +83,10 @@ export function tagAt(a: Tagged, t: number): XY | null {
 }
 
 let tagCache: Promise<TagData> | null = null;
-let spanCache: { d: TagData; span: [number, number] } | null = null;
-/** First and last moment any tag reported. */
-function span(d: TagData): [number, number] {
-  if (spanCache?.d !== d) spanCache = { d, span: d.animals.reduce<[number, number]>(([a, b], x) => [Math.min(a, x.t0), Math.max(b, endOf(x))], [Infinity, -Infinity]) };
-  return spanCache!.span;
-}
-/** The selected time if the archive covers it; otherwise null, and every track is shown at once. */
+/** The selected time if any animal was reporting then; otherwise null, and every track is shown at once. */
 const tagTime = (d: TagData, ctx: Ctx) => {
-  const t = ctx.time?.getTime(), [a, b] = span(d);
-  return t != null && t >= a && t <= b ? t : null;
+  const t = ctx.time?.getTime();
+  return t != null && active(d, t).length ? t : null;
 };
 interface Piece { a: Tagged; path: XY[] }
 let allCache: { d: TagData; pieces: Piece[] } | null = null;
@@ -100,7 +111,7 @@ function active(d: TagData, t: number) {
   if (activeCache?.d !== d || activeCache.t !== t) activeCache = { d, t, rows: activeTags(d.animals, t) };
   return activeCache!.rows;
 }
-export const tagSummary = (a: Tagged) => `<b>${esc(a.name)}</b> <span class="dim">tag ${esc(a.id)}</span><br>tracked ${day(a.t0)} to ${day(endOf(a))}<br>` +
+export const tagSummary = (a: Tagged) => `<b>${esc(a.name)}</b> <span class="dim">${a.called && a.called !== tagNo(a) ? `“${esc(a.called)}” · ` : ''}tag ${esc(tagNo(a))}</span><br>tracked ${day(a.t0)} to ${day(endOf(a))}<br>` +
   `<span class="dim">${fmt(a.pts.length / 3)} positions, about one a day</span>`;
 
 /** The last position actually received up to `t`. */
@@ -130,33 +141,38 @@ const stamp = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('
 /** Details of one animal: where it was at the selected time, at the end of that day, and last of all. */
 export function tagCard(a: Tagged, time: number | null) {
   const species = SPECIES[a.name], end = endOf(a), last = lastFix(a, end)!;
+  const moment = (t: number) => (a.dateOnly ? `${day(t)}, time not given` : stamp(t));
   const place = (at: XY) => `<button class="link" data-act="go" data-lon="${at[0]}" data-lat="${at[1]}" title="Show on the map">${where(at)}</button>`;
   const row = (label: string, value: string, note = '') => `<div><span class="dim">${label}</span><span>${value}${note ? `<br><small class="dim">${note}</small>` : ''}</span></div>`;
   let then = '';
   if (time != null && trackedOn(a, time)) {
     const at = tagAt(a, time), eod = lastFix(a, dayEnd(time));
-    then = row(`At ${new Date(time).toISOString().slice(11, 16)}`, at ? place(at) : 'not known', at ? 'estimated between received positions' : 'too long between signals to estimate') +
-      (eod ? row('End of day', place(eod.at), day(eod.t) === day(time) ? `received ${stamp(eod.t)}` : `nothing received that day; last heard ${stamp(eod.t)}`) : '');
+    then = row(`At ${new Date(time).toISOString().slice(11, 16)}`, at ? place(at) : 'not known', at ? `estimated between ${a.dateOnly ? 'daily' : 'received'} positions` : 'too long between signals to estimate') +
+      (eod ? row(a.dateOnly ? 'That day' : 'End of day', place(eod.at), day(eod.t) === day(time) ? (a.dateOnly ? 'time of day not given' : `received ${stamp(eod.t)}`) : `nothing received that day; last heard ${moment(eod.t)}`) : '');
   } else if (time != null) then = `<p class="hint">This animal wasn’t being tracked on ${day(time)}.</p>`;
   const days = Math.max(1, Math.round((end - a.t0) / DAY));
   return `<b>${esc(a.name)}</b>${species ? ` <i class="dim">${esc(species[0])}</i>` : ''}${species ? `<p class="about">${esc(species[1])}</p>` : ''}` +
-    `<div class="animal-rows">${then}${row('Last known', place(last.at), `${stamp(end)}, when the tag stopped reporting`)}` +
+    `<div class="animal-rows">${then}${row('Last known', place(last.at), `${moment(end)}, the last position in the data`)}` +
     row('Tracked', `${day(a.t0)} to ${day(end)}`, `${fmt(days)} day${days === 1 ? '' : 's'} · ${fmt(a.pts.length / 3)} positions`) +
     row('Traveled', `about ${fmt(Math.round(trackKm(a)))} km`, 'straight lines between positions') +
-    row('Tag', esc(a.id)) + '</div>' +
+    (a.called && a.called !== tagNo(a) ? row('Name', esc(a.called)) : '') + row('Tag', esc(tagNo(a))) + row('Data', esc(sourceOf(a).credit)) + '</div>' +
     (time == null || day(time) !== day(end) ? `<button class="link" data-act="time" data-t="${end}">Go to its last day (${day(end)})</button>` : '');
 }
-export const tagLinks = (a: Tagged): [string, string][] => (SPECIES[a.name] ? [['About this species', `https://en.wikipedia.org/wiki/${SPECIES[a.name][0].replace(/ /g, '_')}`]] : []);
+export const tagLinks = (a: Tagged): [string, string][] => [
+  ...(SPECIES[a.name] ? [['About this species', `https://en.wikipedia.org/wiki/${SPECIES[a.name][0].replace(/ /g, '_')}`] as [string, string]] : []),
+  ['Data source', sourceOf(a).url],
+];
 
 const tags: DeckDef<TagData> = {
-  id: 'tags', name: 'Tagged animals (2002–2021)', group: 'Marine life', kind: 'deck',
-  desc: 'Satellite-tag tracks of sharks, whales, seals, turtles, seabirds and fish, mostly in the Pacific. Not live: the archive ends in 2021. ' +
-    'Pick a date from mid-2002 to early 2021 to see who was reporting then, with a 30-day trail; on any other date all tracks are drawn together. Click a trail or dot for details about that animal. Positions can be off by several km.',
-  source: { label: 'TOPP / Stanford, via NOAA CoastWatch', url: 'https://coastwatch.pfeg.noaa.gov/erddap/tabledap/gtoppAT.html' },
-  history: 'June 2002 to March 2021; most tags 2003–2017.',
+  id: 'tags', name: 'Tagged animals (2002–2026)', group: 'Marine life', kind: 'deck',
+  desc: 'Satellite-tag tracks of sharks, whales, seals, turtles, seabirds and fish, mostly in the Pacific (2002 to March 2021), gulls from a Dutch colony (2020 to 2025) and seven griffon vultures around Serbia (2020 to March 2026). Not live. ' +
+    'Pick a date to see who was reporting then, with a 30-day trail; when nobody was, all tracks are drawn together. Click a trail or dot for details about that animal. Positions can be off by several km.',
+  source: { label: 'TOPP / Stanford via NOAA CoastWatch; INBO DELTATRACK; Fund for Wild Flora and Fauna via GBIF', url: TAG_SOURCES.topp.url },
+  history: 'June 2002 to March 2026. Busiest 2003–2010; from March 2021 only the gulls and vultures.',
+  refreshMs: 5 * 60_000, // only matters while the relay is still downloading a source
   legend: `<div class="chips">${Object.values(GROUPS).map(([c, l]) => chip(c, l)).join('')}<span>clicked animal: ● end of day</span>${ring('last known')}</div>`,
-  load: () => (tagCache ??= json<TagData>('/api/tags').catch((e) => { tagCache = null; throw e; })),
-  count: (d) => `${fmt(d.animals.length)} animals in the archive`,
+  load: () => (tagCache ??= json<TagData>('/api/tags').then((d) => { if (d.missing?.length) tagCache = null; return d; }, (e) => { tagCache = null; throw e; })),
+  count: (d) => `${fmt(d.animals.length)} animals in the archive${d.missing?.length ? ' (more on the way)' : ''}`,
   render: (d, ctx) => {
     const t = tagTime(d, ctx);
     const chosen = ctx.selection?.layer === 'tags' ? d.animals.find((a) => a.id === ctx.selection!.id) : undefined;

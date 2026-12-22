@@ -66,8 +66,10 @@ describe('what the panel says', () => {
     expect(dateInfo('radar', remote, T('2026-12-10'), now, null, 'no data this far back')).toMatchObject({ state: 'missing', jump: T('2026-12-22T12:00Z') });
   });
   test('a finished archive is missing today and leads back to its end', () => {
-    expect(dateInfo('tags', remote, null, now, {})).toMatchObject({ state: 'missing', jump: T('2021-03-03T20:00Z') });
-    expect(dateInfo('tags', remote, T('2006-08-15'), now, {}).state).toBe('current');
+    const r: Remote = { gibs: {}, archive: { tags: [[T('2002-06-26T23:00Z'), T('2025-12-31T23:00Z')], [T('2026-03-06T12:00Z'), T('2026-03-23T12:00Z')]] } };
+    expect(dateInfo('tags', r, null, now, {})).toMatchObject({ state: 'missing', jump: T('2026-03-23T11:00Z') });
+    expect(dateInfo('tags', r, T('2006-08-15'), now, {}).state).toBe('current');
+    expect(dateInfo('tags', r, T('2026-02-01'), now, {})).toMatchObject({ state: 'missing', jump: T('2025-12-31T22:00Z') });
   });
   test('a live feed that is down offers what was recorded; a missing key offers nothing', () => {
     expect(dateInfo('aircraft', remote, null, now, null, 'feed down').jump).toBe(T('2026-12-22T13:00Z'));

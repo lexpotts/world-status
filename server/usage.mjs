@@ -50,6 +50,8 @@ export const SERVICES = {
   },
   acartia: { label: 'Acartia (whale reports)', match: /acartia\.io/ },
   coastwatch: { label: 'NOAA CoastWatch ERDDAP (animal tags)', match: /coastwatch\.pfeg\.noaa\.gov/ },
+  inbo: { label: 'INBO (gull tracks)', match: /ipt\.inbo\.be/ },
+  gbif: { label: 'GBIF (vulture tracks)', match: /api\.gbif\.org/ },
   itslive: { label: 'ITS_LIVE tiles', match: /glacierflow/ },
 };
 export function classify(url) {

@@ -1,6 +1,7 @@
 // Marine life parsing: tag tracks, sightings and whale reports.
 import { describe, expect, test } from 'vitest';
-import { animalGroup, byDay, dropImpossible, inatUrl, mergeReports, parseReports, parseSightings, parseTags } from '../../server/marine.mjs';
+import { deflateRawSync } from 'node:zlib';
+import { animalGroup, byDay, dropImpossible, inatUrl, loadVultures, mergeReports, parseGulls, parseReports, parseSightings, parseTags, tagRanges, zipEntry } from '../../server/marine.mjs';
 
 const H = 3600_000;
 
@@ -22,6 +23,60 @@ describe('tag tracks', () => {
     expect(dropImpossible(good, 15)).toEqual(good);
     for (const i of [0, 1, 2, 3]) expect(dropImpossible(bad(i), 15)).toEqual(good.filter((_, k) => k !== i));
   });
+});
+
+/** A minimal zip, sizes only in the central directory (as Java writes them). */
+function zip(files) {
+  const parts = [], dir = [];
+  let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = deflateRawSync(text), local = Buffer.alloc(30), entry = Buffer.alloc(46);
+    local.writeUInt32LE(0x04034b50); local.writeUInt16LE(8, 8); local.writeUInt16LE(name.length, 26);
+    entry.writeUInt32LE(0x02014b50); entry.writeUInt16LE(8, 10); entry.writeUInt32LE(data.length, 20); entry.writeUInt16LE(name.length, 28); entry.writeUInt32LE(at, 42);
+    parts.push(local, Buffer.from(name), data); dir.push(entry, Buffer.from(name));
+    at += 30 + name.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, ...dir, end]);
+}
+describe('gull tracks', () => {
+  const head = 'organismID\torganismName\teventType\teventDate\tdecimalLatitude\tdecimalLongitude\tscientificName';
+  const row = (t, lat, lon, id = '7') => [id, 'Zoë', 'gps', t, lat, lon, 'Larus fuscus'].join('\t');
+  const text = [head, row('2021-05-25T09:00:00Z', '', ''), row('2021-05-25T23:10:00Z', 51.6, 3.7), row('2021-05-25T18:00:00Z', 50, 3), row('2021-05-26T22:10:00Z', 51.7, 3.8), row('2021-05-26T01:00:00Z', 51, 3, '8')].join('\n');
+  const want = [{ id: 'deltatrack:7', src: 'deltatrack', name: 'Lesser Black-backed Gull', called: 'Zoë', group: 'bird', t0: Date.parse('2021-05-25T23:10Z'), pts: [0, 3.7, 51.6, 23, 3.8, 51.7] }];
+  test('keeps the last position of each day, read from the zip', async () => {
+    expect(await parseGulls(zipEntry(zip({ 'meta.xml': '<x/>', 'occurrence.txt': text }), 'occurrence.txt'))).toEqual(want);
+  });
+  test('chunks may split lines and letters', async () => {
+    expect(await parseGulls([...Buffer.from(text)].map((b) => Buffer.from([b])))).toEqual(want);
+  });
+  test('refuses what it does not understand', async () => {
+    expect(() => zipEntry(Buffer.from('<html>503</html>'), 'x')).toThrow('not a zip');
+    expect(() => zipEntry(zip({ a: 'x' }), 'b')).toThrow('not in the zip');
+    await expect(parseGulls([Buffer.from('a\tb\n1\t2')])).rejects.toThrow('column');
+  });
+});
+
+describe('vulture tracks', () => {
+  test('one position per day, and only the pages needed', async () => {
+    const urls = [], rec = (d, lat = 43) => ({ eventDate: d, decimalLatitude: lat, decimalLongitude: 20 });
+    const animals = await loadVultures(async (url) => {
+      urls.push(url);
+      if (url.includes('facet=organismId')) return { facets: [{ counts: [{ name: 'gf5' }] }] };
+      if (url.includes('facet=eventDate')) return { facets: [{ counts: ['2026-03-14', '2026-03-15', '2026-04-01'].map((name) => ({ name })) }] };
+      if (url.includes('eventDate=2026-04')) return { endOfRecords: true, results: [rec('2026-04-01')] };
+      return url.includes('offset=0') ? { endOfRecords: false, results: [rec('2026-03-14'), rec('2026-03-14', 44)] } : { endOfRecords: false, results: [rec('2026-03-15', 43.5)] };
+    });
+    expect(animals).toEqual([{ id: 'vultures:GF5', src: 'vultures', name: 'Griffon Vulture', called: 'GF5', dateOnly: true, group: 'bird', t0: Date.UTC(2026, 2, 14, 12), pts: [0, 20, 43, 24, 20, 43.5, 432, 20, 43] }]);
+    expect(urls).toHaveLength(5);
+  });
+});
+
+test('reporting times leave out long silences and lone positions', () => {
+  const at = (t0, ...hours) => ({ t0, pts: hours.flatMap((h) => [h, 0, 0]) });
+  expect(tagRanges([at(0, 0, 24, 24 * 20, 24 * 40, 24 * 41), at(12 * H, 0, 24)])).toEqual([[0, 36 * H], [24 * 40 * H, 24 * 41 * H]]);
+  expect(tagRanges([])).toEqual([]);
 });
 
 describe('sightings', () => {

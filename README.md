@@ -77,7 +77,9 @@ moment where its source has history:
 | Radar | RainViewer | last 2 hours |
 | Lightning (Europe, Africa, Atlantic) | EUMETSAT MTG Lightning Imager | since 30 May 2025 |
 | Lightning (Americas, Pacific) | NOAA nowCOAST | last 4 hours |
-| Tagged animals (sharks, whales, seals, turtles, seabirds, fish) | TOPP / Stanford via NOAA CoastWatch | June 2002 – Feb 2021 (not live) |
+| Tagged animals (sharks, whales, seals, turtles, seabirds, fish) | TOPP / Stanford via NOAA CoastWatch | June 2002 – 3 Mar 2021 (not live) |
+| Tagged animals: herring and lesser black-backed gulls | INBO DELTATRACK (CC0) | 2020 – Dec 2025 (not live) |
+| Tagged animals: griffon vultures | Fund for Wild Flora and Fauna via GBIF (CC BY 4.0) | Apr 2020 – Mar 2026, with gaps (not live) |
 | Whale & dolphin sightings, shark sightings | iNaturalist | any date, 14-day window |
 | Whale pods (US Pacific Northwest) | Acartia (Orca Network, Orcasound, Conserve.io) | recorded by the relay from 12 Dec 2026 |
 | Magnetic field lines, poles, magnetic equator | IGRF-14 | 1900–2030 |

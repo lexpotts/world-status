@@ -10,7 +10,10 @@ import { IdentityStore } from './identities.mjs';
 import { presentAt, SOL0, SOL_MS } from '../shared/missions.mjs';
 import { ARCHIVE_REACH, archiveRanges, gibsDomainUrl, parseGibsDomain } from './coverage.mjs';
 import { GIBS_DATED } from '../shared/gibs-layers.mjs';
-import { ACARTIA_URL, byDay, inatUrl, mergeReports, parseReports, parseSightings, parseTags, REPORT_DAYS, SIGHTING_DAYS, SIGHTING_TAXA, TOPP_URL } from './marine.mjs';
+import {
+  ACARTIA_URL, byDay, GULLS_URL, inatUrl, loadVultures, mergeReports, parseGulls, parseReports, parseSightings, parseTags,
+  REPORT_DAYS, SIGHTING_DAYS, SIGHTING_TAXA, tagRanges, TOPP_URL, zipEntry,
+} from './marine.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1041,12 +1044,58 @@ export async function craftFor(bodyId, t) {
 
 
 // ---------------------------------------------------------------- marine life
-/** Tagged animals (TOPP, 1995-2021). A finished archive: fetched once, kept in the store. */
-const tagTracks = () => cached('tags:topp', 365 * DAY, async () => {
-  const animals = parseTags(await (await get(TOPP_URL)).text());
-  if (!animals.length) throw new Error('no tag tracks in the TOPP reply');
-  return { animals };
+/** GBIF refuses parallel requests, so they go one at a time, and a 429 waits before trying again. */
+let gbifGapMs = 400;
+export const setGbifGap = (ms) => { gbifGapMs = ms; };
+async function gbifJson(url) {
+  for (let tries = 0; ; tries++) {
+    const res = await upstream(url, { headers: { 'User-Agent': UA } });
+    if (res.ok) {
+      const body = await res.json();
+      await new Promise((r) => setTimeout(r, gbifGapMs));
+      return body;
+    }
+    if (res.status !== 429 || tries >= 4) throw new Error(`${url} -> HTTP ${res.status}`);
+    await new Promise((r) => setTimeout(r, gbifGapMs * 10 * 2 ** tries));
+  }
+}
+/** Tagged animals: finished or slowly updated archives, each fetched whole and kept in the store. */
+const TAG_SOURCES = {
+  topp: { days: 365, load: async () => parseTags(await (await get(TOPP_URL)).text()) },
+  deltatrack: { days: 90, load: async () => parseGulls(zipEntry(Buffer.from(await (await get(GULLS_URL)).arrayBuffer()), 'occurrence.txt')) },
+  vultures: { days: 90, load: () => loadVultures(gbifJson) },
+};
+const tagFailed = new Map(); // source → when it last failed; tried again after an hour
+const tagSource = (id) => cached(`tags:${id}`, TAG_SOURCES[id].days * DAY, async () => {
+  if (Date.now() - (tagFailed.get(id) ?? 0) < H) throw new Error(`${id}: failed less than an hour ago`);
+  try {
+    const animals = await TAG_SOURCES[id].load();
+    if (!animals.length) throw new Error(`no tag tracks from ${id}`);
+    cache.delete('coverage'); // its dates are about to change
+    return { animals };
+  } catch (e) {
+    tagFailed.set(id, Date.now());
+    console.warn('tags:', e.message);
+    throw e;
+  }
 }, { persist: true });
+/** What a source has saved, however old, without waiting for a download. */
+const savedTags = (id) => (cache.get(`tags:${id}`)?.value ?? store().kvGet(`tags:${id}`)?.value)?.animals;
+/**
+ * All sources together. The first download of the newer ones takes a few minutes, so whatever isn't
+ * here yet is listed in `missing` and the app asks again.
+ */
+async function tagTracks() {
+  const animals = [], missing = [];
+  let error;
+  for (const id of Object.keys(TAG_SOURCES)) {
+    const loading = tagSource(id).then((v) => v.animals, (e) => { error ??= e; });
+    const got = (id === 'topp' ? await loading : null) ?? savedTags(id);
+    if (got) animals.push(...got); else missing.push(id);
+  }
+  if (!animals.length && error) throw error;
+  return { animals, missing };
+}
 
 /** iNaturalist asks for about one request a second; all sightings requests share this queue. */
 let inatQueue = Promise.resolve();
@@ -1209,6 +1258,7 @@ async function coverage() {
     } catch (e) { console.warn('coverage:', e.message); }
   }));
   for (const [source, reach] of Object.entries(ARCHIVE_REACH)) archive[source] = archiveRanges(store().times(source), reach);
+  archive.tags = tagRanges(Object.keys(TAG_SOURCES).flatMap((id) => savedTags(id) ?? []));
   // With a FIRMS key any day since the first MODIS fires can be asked for.
   if (process.env.FIRMS_MAP_KEY) archive['fires:viirs'] = [[Date.UTC(2000, 10, 1), Date.now()]];
   return { gibs, archive };
@@ -1293,7 +1343,7 @@ export const routes = {
   '/api/sun': async (q) => { const t = parseTime(q); return [await sunInfo(+q.get('source'), t), t == null ? 300 : 86400]; },
   '/api/sun-now': async (q) => [await sunNow(parseTime(q)), 300],
   '/api/craft': async (q) => { const t = parseTime(q); return [await craftFor(q.get('body') ?? '', t), t == null ? 300 : 86400]; },
-  '/api/tags': async () => [await tagTracks(), 86400],
+  '/api/tags': async () => { const d = await tagTracks(); return [d, d.missing.length ? 0 : 86400]; },
   '/api/sightings': async (q) => { const t = parseTime(q); return [await sightings(q.get('kind') ?? '', t), t == null ? 300 : 3600]; },
   '/api/whale-reports': async (q) => [await whaleReports(parseTime(q)), 60],
   '/api/traverse': async (q) => [await traverse(q.get('rover') ?? ''), 3600],

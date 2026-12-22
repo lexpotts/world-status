@@ -61,8 +61,17 @@ describe('animal card', () => {
     expect(trackKm(a)).toBeGreaterThan(400);
     expect(trackKm(a)).toBeLessThan(440);
   });
+  test('a source without times of day says so, and credits itself', () => {
+    const v: Tagged = { ...a, id: 'vultures:GF5', src: 'vultures', name: 'Griffon Vulture', called: 'GF5', dateOnly: true, t0: Date.UTC(2026, 2, 14, 12), pts: [0, 20, 43, 24, 20, 43.5] };
+    const card = tagCard(v, Date.UTC(2026, 2, 14, 18));
+    expect(card).toContain('time of day not given');
+    expect(card).not.toMatch(/received|12:00/);
+    expect(card).toContain('CC BY 4.0');
+    expect(card).not.toContain('vultures:');
+    expect(tagCard({ ...v, src: 'deltatrack', id: 'deltatrack:7', called: 'Ruben', dateOnly: undefined }, null)).toContain('Ruben');
+  });
   test('species notes look right', () => {
-    expect(Object.keys(SPECIES)).toHaveLength(37);
+    expect(Object.keys(SPECIES)).toHaveLength(40);
     for (const [sci, note] of Object.values(SPECIES)) { expect(sci).toMatch(/^[A-Z][a-z]+ [a-z]+$/); expect(note.length).toBeGreaterThan(30); }
   });
 });

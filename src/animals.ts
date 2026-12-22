@@ -36,5 +36,8 @@ export const SPECIES: Record<string, [scientific: string, note: string]> = {
   'Weddell Seal': ['Leptonychotes weddellii', 'Lives farther south than any other mammal except people. Keeps breathing holes open in the ice with its teeth.'],
   'South American Sea Lion': ['Otaria flavescens', 'Lives along the coasts of South America. Males have a heavy mane.'],
   'Hawksbill Turtle': ['Eretmochelys imbricata', 'A tropical reef turtle with a narrow beak, used to pull sponges out of cracks. Long hunted for its shell.'],
+  'Herring Gull': ['Larus argentatus', 'A large gull of northern European coasts with a wingspan of about 1.4 m. Eats almost anything, from crabs to food scraps.'],
+  'Lesser Black-backed Gull': ['Larus fuscus', 'A slim gull with a dark gray back. Many leave northwestern Europe in fall for Spain, Portugal and northwestern Africa.'],
+  'Griffon Vulture': ['Gyps fulvus', 'Soars on rising warm air with a wingspan of up to about 2.8 m, looking for dead animals. Nests in colonies on cliffs.'],
   'Mediterranean Spearfish': ['Tetrapturus belone', 'A small billfish with a short bill, found only in the Mediterranean Sea.'],
 };

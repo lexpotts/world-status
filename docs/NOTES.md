@@ -173,16 +173,37 @@ whether it can draw in space.
 **Ozone**: GFS total column for live (NASA's daily maps lag 3-4 weeks), OMI for history.
 
 **Marine life** (`server/marine.mjs`, `src/marine.ts`). Three different kinds of data, kept apart:
-tag *tracks* (TOPP, ended 2021), worldwide *sightings* by people (iNaturalist) and *reports* of pods
+tag *tracks* (TOPP to March 2021, plus gulls and vultures to 2026), worldwide *sightings* by people (iNaturalist) and *reports* of pods
 around the Salish Sea (Acartia). The tag layer shows animals reporting at the selected time with a
-30-day trail; outside 2002–2021 it draws every track. Parsing drops tags that had come off and were
+30-day trail; when no animal was reporting it draws every track. Each source is cached on its own
+(`tags:topp`, `tags:deltatrack`, `tags:vultures`); `/api/tags` never waits for the last two and lists what
+isn't there yet in `missing`. The gull archive unpacks to 1 GB, so it is read as a stream and only each
+bird's last position of the UTC day is kept. The vulture records have a date but no time (`dateOnly`:
+filed at noon UTC, and the card says so); their own archive host was answering 503, so they come from
+GBIF's search, one request per bird per month (about 200, ~4 min, once per 90 days). Parsing drops tags that had come off and were
 drifting, and fixes an animal could only reach faster than 15 km/h (birds 100). Nothing is drawn or
 interpolated across a silence over 10 days. Tracks are cut at ±180°: `wrapLongitude` works on the
 flat map, but the globe draws that step the long way round. A layer may draw under `<id>:<suffix>`
 (tooltips still resolve); never reuse one deck.gl id for two layer types.
-Not used: **OCEARCH** (its data-sharing page requires written permission), **Movebank** (rate-limited
-us on the first request; not tried further), the **US Animal Telemetry Network** portal (no open live
-feed found; NCEI holds finished deployments as files, which could extend the tag layer).
+
+**Animal tracking sources** (checked 2026-12-22). None found offers open positions from the current month.
+
+| Source | What | Dates | Access and terms | Status |
+|---|---|---|---|---|
+| TOPP (NOAA CoastWatch `gtoppAT`) | Pacific sharks, whales, seals, turtles, seabirds, fish; 1,478 tracks | 2002-06 to 2021-03 (its 2021-11 end is drifting tags) | open; free to reuse | **in use** |
+| DELTATRACK (INBO) | 99 gulls from Neeltje Jans, Netherlands, hourly | 2020-05 to 2025-12 | open archive; CC0; re-published now and then | **in use** |
+| Griffon vultures (GBIF `b6ce735c-…`) | 7 birds around Serbia, about every 10 min | 2020-04 to 2026-03-23, gaps | open; CC BY 4.0 | **in use** |
+| IMOS / AODN (Australia) | Elephant and Weddell seals; green, olive ridley and flatback turtles. 409 animals in `aatams_sattag_qc_dm_location_data`, 222 in `…_qc_nrt_location_data` | 2018-10 to 2026-01-06 | open WFS at `geoserver-123.aodn.org.au/geoserver/imos/ows`, CSV output | **best next one**; confirm the licence first |
+| Movebank | Worldwide, all kinds; some studies get new positions several times a day | varies | each study's owner sets permissions and licence; answered 429 or 401 without an account | **Alex plans to look at getting an account** (free); then pick studies one by one |
+| OCEARCH | Sharks and other tagged marine animals, current | live | data-sharing page requires written permission | ask them first |
+| US Animal Telemetry Network (`atn.ioos.us/erddap`) | About 400 deployments: Alaskan seals, false killer whales, a pilot whale | to 2018-11 | open ERDDAP; terms not checked | possible |
+| Stanford ERDDAP `ATNSSMnetCDF` | Smoothed ATN tracks | said to run 1996 to 2026-02 | `mola.stanford.edu` did not answer | try again |
+| BirdMap (GBIF) | Storks, cranes, birds of prey, northern and eastern Europe; 886,000 records | to 2022 | CC BY-**NC** 4.0 | possible while non-commercial |
+| ICMBio manatees (GBIF) | American manatees, Brazil; 121,000 records | to 2022 | CC BY 4.0 | possible |
+| Other GBIF tracking sets | Grey and harbour seals (France), green turtles (Spain), humpbacks (Antarctica), king eiders | 2002 to 2023 | mostly CC BY-NC 4.0 | possible |
+| OBIS / OBIS-SEAMAP | Many turtle, seal and seabird projects | varies | CC BY variants | mostly averaged to 1° squares: too coarse for trails |
+
+GBIF: search paging stops at 100,000 records and parallel requests get 429; bulk downloads need an account.
 
 **Mission history** (`shared/missions.mjs`, `src/missions.ts`). One catalog of every probe that
 orbited, flew past, landed on, drove across or hit each world (126 missions, 1959 →), with dated

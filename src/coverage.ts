@@ -49,7 +49,7 @@ export const DATES: Record<string, Dates> = {
   'sat-trails': ANY('Follows the satellite layers'),
   fires: { archive: 'fires:viirs', last: 6 * DAY }, lava: { archive: 'fires:viirs', last: 6 * DAY },
   quakes: { from: D('1900-01-01') }, eonet: { from: D('2000-01-01') }, volcanoes: { from: D('1960-01-01') },
-  tags: { from: D('2002-06-26T23:00Z'), to: D('2021-03-03T20:09Z'), outside: 'all tracks, 2002–2021' },
+  tags: { archive: 'tags', outside: 'all tracks, 2002–2026' },
   'sightings-whales': ANY('Any past date'), 'sightings-sharks': ANY('Any past date'),
   'whale-reports': { archive: 'whales:acartia', last: 0, settle: 23 * H },
   radar: { last: 2 * H }, 'lightning-americas': { last: 4 * H }, 'lightning-mtg': { from: D('2025-05-30T15:00Z') },

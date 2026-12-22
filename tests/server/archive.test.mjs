@@ -213,12 +213,24 @@ describe('marine life', () => {
     expect([d.rows.length, d.truncated]).toEqual([200, false]); // the one after `t` is left out
     expect((await api('/api/sightings?kind=constructor')).error).toBeTruthy();
   });
-  test('tag tracks are downloaded once', async () => {
-    upstream = [[/gtoppAT/, () => new Response('Blue Whale,1,0,2005-01-01T00:00:00Z,200,10,1\nBlue Whale,1,0,2005-01-02T00:00:00Z,201,10,1')]];
-    expect((await api('/api/tags')).animals).toHaveLength(1);
-    mod.cache.clear();
-    await api('/api/tags');
-    expect(calls).toHaveLength(1);
+  test('tag tracks are downloaded once, and a source that is down is reported, not retried at once', async () => {
+    mod.setGbifGap(0);
+    const topp = [/gtoppAT/, () => new Response('Blue Whale,1,0,2005-01-01T00:00:00Z,200,10,1\nBlue Whale,1,0,2005-01-02T00:00:00Z,201,10,1')];
+    const down = [/ipt\.inbo/, () => new Response('busy', { status: 503 })];
+    const vulture = [/api\.gbif/, (u) => json(u.includes('facet=organismId') ? { facets: [{ counts: [{ name: 'gf1' }] }] }
+      : u.includes('facet=eventDate') ? { facets: [{ counts: [{ name: '2026-03-14' }, { name: '2026-03-15' }] }] }
+        : { endOfRecords: true, results: ['2026-03-14', '2026-03-15'].map((eventDate) => ({ eventDate, decimalLatitude: 43, decimalLongitude: 20 })) })];
+    upstream = [topp, down, vulture];
+    expect((await api('/api/tags')).animals[0].name).toBe('Blue Whale'); // doesn't wait for the slow ones
+    await vi.waitFor(async () => expect((await api('/api/tags')).missing).toEqual(['deltatrack']));
+    expect(calls.filter((u) => /inbo/.test(u))).toHaveLength(1);
+    mod.cache.clear(); // restart: memory gone, saved tracks kept
+    calls.length = 0;
+    expect((await api('/api/tags')).animals.map((a) => a.name)).toEqual(['Blue Whale', 'Griffon Vulture']);
+    expect(calls).toHaveLength(0);
+    upstream = [];
+    const { archive } = await api('/api/coverage');
+    expect(archive.tags).toEqual([[Date.UTC(2005, 0, 1), Date.UTC(2005, 0, 2)], [Date.UTC(2026, 2, 14, 12), Date.UTC(2026, 2, 15, 12)]]);
   });
 });
 
