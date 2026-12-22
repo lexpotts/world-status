@@ -55,8 +55,16 @@ select, input[type='date'] {
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px;
 }
 select:disabled { opacity: 0.45; }
-.time { display: grid; gap: 6px; }
-.time-head { display: flex; align-items: center; justify-content: space-between; }
+.ctl summary { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; list-style: none; user-select: none; border-radius: 6px; }
+.ctl summary::-webkit-details-marker { display: none; }
+.ctl summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ctl[open] .chev { transform: rotate(90deg); }
+.ctl-name { color: var(--dim); }
+.ctl-now { flex: 1; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl[open] .ctl-now { visibility: hidden; } /* the controls themselves show it */
+body.historical #time-now { color: var(--hist); }
+.ctl-body { display: grid; gap: 8px; padding-top: 6px; }
+.time .ctl-body { gap: 6px; }
 .time-row { display: flex; align-items: center; gap: 4px; }
 .time-row input[type='date'] { flex: 1; min-width: 0; }
 .time-row input[type='range'] { flex: 1; accent-color: var(--accent); }
@@ -189,6 +197,7 @@ body.historical .time input[type='date'], body.historical .hour { color: var(--h
 /* ---------------------------------------------------------------- collapsed / mobile */
 body.panel-collapsed #panel { bottom: auto; width: auto; }
 body.panel-collapsed #panel .controls,
+body.panel-collapsed #panel #planet-panel,
 body.panel-collapsed #panel #layers { display: none; }
 body.panel-collapsed #selection { left: 12px; }
 
@@ -199,6 +208,10 @@ body.panel-collapsed #selection { left: 12px; }
   .layer:hover .more p { display: block; }
   #panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 55vh; }
   body.panel-collapsed #panel { bottom: 8px; top: auto; }
+  .controls { gap: 0; padding-bottom: 6px; }
+  .ctl summary { min-height: 44px; } /* finger-sized */
+  .ctl[open] .ctl-body { padding: 0 0 8px; }
+  #time-banner { left: 8px; transform: none; white-space: nowrap; } /* clear of the scale bar */
   #legend { display: none; }
   #selection { left: 8px; right: 8px; bottom: auto; top: 8px; max-width: none; }
 }

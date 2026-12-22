@@ -47,6 +47,8 @@ const state = {
   atlasProj: (saved.atlasProj ?? 'orthographic') as string,
   /** Layer groups expanded in the panel; null = default (groups with something on). */
   openGroups: (saved.openGroups ?? null) as string[] | null,
+  /** Panel sections ("view", "time") folded away. Phones start with both folded, to leave room for layers. */
+  closedControls: (saved.closedControls ?? (window.innerWidth <= 700 ? ['view', 'time'] : [])) as string[],
   /** Selected historical moment; null = live. */
   time: null as Date | null,
   /** Bumped whenever the time changes so late responses for an old time are dropped. */
@@ -68,7 +70,7 @@ function persist() {
       enabled: [...state.enabled], known: LAYERS.map((l) => l.id), view: state.view, atlasProj: state.atlasProj,
       opacity: Object.fromEntries(state.opacity),
       order: state.order.length ? state.order : saved.order,
-      openGroups: state.openGroups,
+      openGroups: state.openGroups, closedControls: state.closedControls,
       body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
       planetGrid: state.planetGrid, planetCraft: state.planetCraft,
     }));
@@ -897,7 +899,7 @@ function renderClock() {
     if (!p.querySelector('.errmsg')) p.insertAdjacentHTML('afterbegin', `<span class="errmsg"></span>`);
     p.querySelector('.errmsg')!.textContent = `⚠ ${s.error} — `;
   }
-  if (!state.time) renderTimeLabel();
+  if (state.time) renderViewLabel(); else renderTimeLabel();
 }
 /** Fill the aircraft card from the relay's identity tables: first seen and every callsign used. */
 async function loadAircraftDetails(icao24: string) {
@@ -1523,6 +1525,8 @@ function renderTimeLabel() {
     $('#t-hour-label').textContent = `${pad(t.getUTCHours())}:${state.time ? '00' : pad(t.getUTCMinutes())}`;
   }
   const live = !state.time;
+  $('#time-now').textContent = live ? '' : `${t.toISOString().slice(0, 10)} ${pad(t.getUTCHours())}:00`;
+  renderViewLabel();
   document.body.classList.toggle('historical', !live);
   $('#live-btn').setAttribute('aria-pressed', String(live));
   $('#time-hint').textContent = state.body !== 'earth'
@@ -1531,6 +1535,20 @@ function renderTimeLabel() {
     ? 'Live. Daily imagery shows the latest complete day (yesterday). Pick a date or hour to look back.'
     : 'Radar: last 2 h · wind/temperature: ~10 days from NOAA · aircraft, ships, aurora, space weather, older wind and fires: from the relay archive (grows while it runs).';
   $('#time-banner').textContent = live ? '' : `Viewing ${t.toISOString().slice(0, 10)} ${pad(t.getUTCHours())}:00 UTC`;
+}
+
+// Foldable View and Time sections. Folded, each header still says what's chosen.
+const controlSections = [...document.querySelectorAll<HTMLDetailsElement>('.ctl')];
+for (const d of controlSections) {
+  d.open = !state.closedControls.includes(d.dataset.ctl!);
+  d.addEventListener('toggle', () => {
+    state.closedControls = controlSections.filter((x) => !x.open).map((x) => x.dataset.ctl!);
+    persist();
+  });
+}
+function renderViewLabel() {
+  const view = state.view === 'atlas' ? PROJECTIONS[state.atlasProj]?.label ?? 'Atlas' : state.view === 'globe' ? 'Globe' : 'Flat';
+  $('#view-now').textContent = `${bodySel.selectedOptions[0]?.text ?? ''} · ${view}`;
 }
 
 let commitTimer = 0;

@@ -24,32 +24,39 @@
       </header>
 
       <div class="controls">
-        <label class="world"><span class="dim">World</span><select id="body" aria-label="World"></select></label>
-        <div class="seg" role="group" aria-label="View">
-          <button data-view="globe">Globe</button>
-          <button data-view="mercator">Flat</button>
-          <button data-view="atlas">Atlas</button>
-        </div>
-        <select id="proj" aria-label="Atlas projection"></select>
-        <div class="time" role="group" aria-label="Time">
-          <div class="time-head">
-            <span class="dim">Time (UTC)</span>
+        <details class="ctl" data-ctl="view" open>
+          <summary><span class="chev" aria-hidden="true"></span><span class="ctl-name">View</span><span id="view-now" class="ctl-now"></span></summary>
+          <div class="ctl-body">
+            <label class="world"><span class="dim">World</span><select id="body" aria-label="World"></select></label>
+            <div class="seg" role="group" aria-label="View">
+              <button data-view="globe">Globe</button>
+              <button data-view="mercator">Flat</button>
+              <button data-view="atlas">Atlas</button>
+            </div>
+            <select id="proj" aria-label="Atlas projection"></select>
+            <p class="hint atlas-only">Atlas view reprojects point layers and wind. Tile layers show only in Globe / Flat.</p>
+          </div>
+        </details>
+        <details class="ctl time" data-ctl="time" open>
+          <summary>
+            <span class="chev" aria-hidden="true"></span><span class="ctl-name">Time (UTC)</span><span id="time-now" class="ctl-now"></span>
             <button id="live-btn" class="live" aria-pressed="true"><i></i>Live</button>
+          </summary>
+          <div class="ctl-body" role="group" aria-label="Time">
+            <div class="time-row">
+              <button id="t-dm" class="icon" title="Back 1 day" aria-label="Back 1 day">«</button>
+              <button id="t-hm" class="icon" title="Back 3 hours" aria-label="Back 3 hours">‹</button>
+              <input id="t-date" type="date" aria-label="Date" />
+              <button id="t-hp" class="icon" title="Forward 3 hours" aria-label="Forward 3 hours">›</button>
+              <button id="t-dp" class="icon" title="Forward 1 day" aria-label="Forward 1 day">»</button>
+            </div>
+            <div class="time-row">
+              <input id="t-hour" type="range" min="0" max="23" step="1" aria-label="Hour (UTC)" />
+              <span id="t-hour-label" class="hour"></span>
+            </div>
+            <p id="time-hint" class="hint"></p>
           </div>
-          <div class="time-row">
-            <button id="t-dm" class="icon" title="Back 1 day" aria-label="Back 1 day">«</button>
-            <button id="t-hm" class="icon" title="Back 3 hours" aria-label="Back 3 hours">‹</button>
-            <input id="t-date" type="date" aria-label="Date" />
-            <button id="t-hp" class="icon" title="Forward 3 hours" aria-label="Forward 3 hours">›</button>
-            <button id="t-dp" class="icon" title="Forward 1 day" aria-label="Forward 1 day">»</button>
-          </div>
-          <div class="time-row">
-            <input id="t-hour" type="range" min="0" max="23" step="1" aria-label="Hour (UTC)" />
-            <span id="t-hour-label" class="hour"></span>
-          </div>
-          <p id="time-hint" class="hint"></p>
-        </div>
-        <p class="hint atlas-only">Atlas view reprojects point layers and wind. Tile layers show only in Globe / Flat.</p>
+        </details>
       </div>
 
       <div id="layers"></div>
