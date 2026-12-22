@@ -931,7 +931,7 @@ export const BODY_CRAFT = {
   mercury: { target: '199' }, venus: { target: '299' },
   moon: { target: '301', fixed: [['399', 'Earth', 'The point facing Earth (the Moon keeps one side toward us).']] },
   mars: { target: '499' }, phobos: { target: '401' }, ceres: { target: '1;' }, vesta: { target: '4;' },
-  io: { target: '501' }, europa: { target: '502' }, ganymede: { target: '503' }, callisto: { target: '504' },
+  jupiter: { target: '599' }, io: { target: '501' }, europa: { target: '502' }, ganymede: { target: '503' }, callisto: { target: '504' },
   titan: { target: '606' }, enceladus: { target: '602' }, mimas: { target: '601' },
   tethys: { target: '603' }, dione: { target: '604' }, rhea: { target: '605' }, iapetus: { target: '608' },
   pluto: { target: '999' }, charon: { target: '901' },
@@ -962,6 +962,9 @@ export function parseHorizons(text) {
   }
   const west = /Target pole\/equ\s*:\s*\S+\s*\{West-longitude positive\}/.test(text);
   const radii = /Target radii\s*:\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*km/.exec(text);
+  // Horizons gives latitudes square to the surface; on a planet as flattened as Jupiter those run up to
+  // 3.8° from the angle at the center, which our maps use.
+  const squash = radii && +radii[3] / +radii[1] < 0.98 ? (+radii[3] / +radii[1]) ** 2 : 1;
   const radiusKm = radii ? (+radii[1] + +radii[2] + +radii[3]) / 3 : null;
   const track = [];
   for (const line of text.slice(soe + 5, eoe).trim().split('\n')) {
@@ -975,6 +978,7 @@ export function parseHorizons(text) {
     // An observer on the ground (a lander, or a rover below the datum) is inside the reference
     // ellipsoid, and Horizons then reports the point on the far side: flip it back.
     if (radii && km < ellipsoidRadius(+radii[1], +radii[3], lat) + 0.5) { e += 180; la = -lat; }
+    if (squash !== 1) la = (Math.atan(squash * Math.tan((la * Math.PI) / 180)) * 180) / Math.PI;
     track.push([t, +lon180(e).toFixed(3), +la.toFixed(3), Math.max(0, Math.round(km - (radiusKm ?? 0)))]);
   }
   return { radiusKm, track };

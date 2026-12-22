@@ -79,7 +79,8 @@ export function fieldVec(f: Field, p: Vec): Vec {
 export const dipoleAxis = (f: Field): Vec => unit([-f.g[idx(1, 1)], -f.h[idx(1, 1)], -f.g[idx(1, 0)]]);
 
 /** Follow the field from a point on the ground, up and over, until it lands again (or passes `rMax`). */
-export function traceLine(f: Field, start: Vec, rMax = 12, dir = Math.sign(fieldLocal(f, start)[0]) || 1): Vec[] {
+/** `floor`: distance of the ground from the center in the direction of a point (1 on a round world). */
+export function traceLine(f: Field, start: Vec, rMax = 12, dir = Math.sign(fieldLocal(f, start)[0]) || 1, floor: (p: Vec) => number = () => 1): Vec[] {
   // By default leave the ground, whichever way the field points (dir: 1 along it, -1 against it).
   const along = (p: Vec): Vec => { const b = unit(fieldVec(f, p)); return [b[0] * dir, b[1] * dir, b[2] * dir]; };
   const out: Vec[] = [start];
@@ -89,7 +90,12 @@ export function traceLine(f: Field, start: Vec, rMax = 12, dir = Math.sign(field
     const k1 = along(p), k2 = along(add(p, k1, h / 2)), k3 = along(add(p, k2, h / 2)), k4 = along(add(p, k3, h));
     const q: Vec = [0, 1, 2].map((j) => p[j] + (h / 6) * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j])) as Vec;
     const r = Math.hypot(...q);
-    if (r <= 1) { const a = Math.hypot(...p) - 1; out.push(unit(add(p, add(q, p, -1), a / (a + 1 - r)))); break; }
+    const ground = floor(q);
+    if (r <= ground) {
+      const a = Math.hypot(...p) - floor(p), u = unit(add(p, add(q, p, -1), a / (a + ground - r))), g = floor(u);
+      out.push([u[0] * g, u[1] * g, u[2] * g]);
+      break;
+    }
     out.push(q);
     p = q;
     if (r > rMax) break;

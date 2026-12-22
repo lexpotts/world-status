@@ -25,7 +25,7 @@ const FAR = [new ReachFar()];
 // which throws lines that pass over a pole or the date line far off course.
 // Lines face the camera (billboard); otherwise they're flat ribbons that vanish edge-on or from behind.
 const IN_SPACE = { depthWriteEnabled: false, cullMode: 'none' };
-const SPACE_LINE = { widthUnits: 'pixels' as const, billboard: true, _pathType: 'open' as const, extensions: FAR, parameters: IN_SPACE as any, jointRounded: true };
+export const SPACE_LINE = { widthUnits: 'pixels' as const, billboard: true, _pathType: 'open' as const, extensions: FAR, parameters: IN_SPACE as any, jointRounded: true };
 
 type LL = [number, number];
 const rgb = (c: RGBA) => `rgb(${c[0]},${c[1]},${c[2]})`;

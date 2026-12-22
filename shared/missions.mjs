@@ -8,12 +8,12 @@
 // - `at`: periods near a world. `orbit` from arrival to end; `flyby` is ±3 days around closest
 //   approach (`closest`); `cruise` is still on the way (shown from far away); `descent` is a probe
 //   falling through an atmosphere.
-// - `sites`: where it came down (`landed` or `impact`), from that moment on.
+// - `sites`: where it came down (`landed`, `impact`, or `entry` into an atmosphere without a surface), from that moment on.
 // - `traverse`: a rover whose drive history the relay can fetch (`/api/traverse`).
 // Dates are UTC. `to: null` = still there.
 
 const DAY = 86400_000;
-const JUPITER = ['io', 'europa', 'ganymede', 'callisto'];
+const JUPITER = ['jupiter', 'io', 'europa', 'ganymede', 'callisto'];
 const SATURN = ['titan', 'enceladus', 'mimas', 'tethys', 'dione', 'rhea', 'iapetus'];
 const MARS_SYS = ['mars', 'phobos'];
 const iso = (t) => new Date(t).toISOString().slice(0, 16) + 'Z';
@@ -27,6 +27,8 @@ const flyby = (bodies, closest, label) => [bodies].flat().map((body) => {
   return { body, kind: 'flyby', from: iso(t - 3 * DAY), to: iso(t + 3 * DAY), closest, label };
 });
 const landed = (body, lat, lon, at, end = null, label) => ({ body, kind: 'landed', lat, lon, at, end, label });
+/** Where a probe went into an atmosphere with no ground beneath. */
+const entry = (body, lat, lon, at, end, label) => ({ body, kind: 'entry', lat, lon, at, end, label });
 const impact = (body, lat, lon, at, label) => ({ body, kind: 'impact', lat, lon, at, end: at, label });
 
 /** @type {import('./missions.d.mts').Mission[]} */
@@ -92,7 +94,11 @@ export const MISSIONS = [
     note: 'Radar-mapped 98% of Venus; the source of the base maps here. No trajectory in JPL Horizons.', at: orbit('venus', '1990-08-10T17:00Z', '1994-10-12T10:05Z') },
   { id: 'galileo', name: 'Galileo', agency: 'NASA', kind: 'orbiter', horizons: '-77',
     note: 'First Jupiter orbiter (1995–2003): 35 orbits with close passes of Io, Europa, Ganymede and Callisto.',
-    at: [...flyby('venus', '1990-02-10T05:58Z', 'Venus flyby'), ...orbit(JUPITER, '1995-12-07T22:00Z', '2003-09-21T18:57Z')] },
+    at: [...flyby('venus', '1990-02-10T05:58Z', 'Venus flyby'), ...orbit(JUPITER, '1995-12-07T22:00Z', '2003-09-21T18:57Z')],
+    sites: [impact('jupiter', -0.3, -167, '2003-09-21T18:57Z', 'Galileo’s end')] },
+  { id: 'galileoprobe', name: 'Galileo probe', agency: 'NASA', kind: 'probe',
+    note: 'The only probe ever to enter Jupiter: it measured heat, pressure and density for 61 minutes, down to 22 bar.',
+    at: descent('jupiter', '1995-12-07T22:04Z', '1995-12-07T23:05Z'), sites: [entry('jupiter', 6.4, -0.9, '1995-12-07T22:04Z', '1995-12-07T23:05Z', 'Galileo probe')] },
   { id: 'cassini', name: 'Cassini', agency: 'NASA/ESA/ASI', kind: 'orbiter', horizons: '-82',
     note: 'Saturn orbiter (2004–2017): 127 Titan flybys and 23 of Enceladus, then dove into Saturn.',
     at: [...flyby('venus', '1998-04-26T13:44Z', 'Venus flyby 1'), ...flyby('venus', '1999-06-24T20:30Z', 'Venus flyby 2'),
@@ -260,6 +266,7 @@ export const MISSIONS = [
 export const MOMENTS = {
   moon: [['1969-07-20T20:17Z', 'Apollo 11 lands'], ['2022-11-21T13:00Z', 'Artemis I: 130 km above the far side'], ['2026-04-06T23:00Z', 'Artemis II: crew passes the far side']],
   mars: [['2012-08-06T05:17Z', 'Curiosity lands'], ['2021-02-18T20:55Z', 'Perseverance lands']],
+  jupiter: [['1994-07-16T20:13Z', 'Comet Shoemaker–Levy 9 starts hitting Jupiter'], ['1995-12-07T23:00Z', 'Galileo probe falls through the clouds'], ['2016-08-27T12:51Z', 'Juno’s first close pass: 4,200 km over the clouds']],
   io: [['1979-03-05T15:14Z', 'Voyager 1 passes Io (21,000 km)'], ['1999-10-11T04:33Z', 'Galileo I24: 611 km over Io'], ['2023-12-30T08:35Z', 'Juno: 1,500 km over Io']],
   europa: [['1997-12-16T12:03Z', 'Galileo E12: 196 km over Europa'], ['2022-09-29T09:36Z', 'Juno: 352 km over Europa']],
   ganymede: [['1996-06-27T06:29Z', 'Galileo G1: first close Ganymede pass'], ['2021-06-07T16:56Z', 'Juno: 1,038 km over Ganymede']],

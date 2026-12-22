@@ -25,7 +25,7 @@ export function timeline(body: string, now = Date.now()): TimelineRow[] {
       ...(m.at ?? []).filter((a) => a.body === body).map((a): Segment => a.kind === 'flyby' && a.closest
         ? { kind: 'flyby', from: ms(a.closest), to: ms(a.closest), label: a.label }
         : { kind: a.kind, from: ms(a.from), to: Math.min(ms(a.to), now), label: a.label }),
-      ...(m.sites ?? []).filter((s) => s.body === body).map((s): Segment => ({ kind: s.kind, from: ms(s.at), to: Math.min(ms(s.end), now), label: s.label })),
+      ...(m.sites ?? []).filter((s) => s.body === body && s.kind !== 'entry').map((s): Segment => ({ kind: s.kind as 'landed' | 'impact', from: ms(s.at), to: Math.min(ms(s.end), now), label: s.label })),
     ].sort((a, b) => a.from - b.from);
     return { mission: m, from, to: Math.min(to, now), segments, jump: jumpTime(segments, m.kind) };
   });

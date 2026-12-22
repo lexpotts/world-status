@@ -54,7 +54,7 @@ describe('NASA GIBS', () => {
 });
 
 describe('USGS Astrogeology planetary maps', () => {
-  test.each(BODIES.map((b) => [b.name, b] as const))('%s: every base map layer is still published', async (_n, b) => {
+  test.each(BODIES.filter((b) => b.map).map((b) => [b.name, b] as const))('%s: every base map layer is still published', async (_n, b) => {
     const caps = await getText(`https://planetarymaps.usgs.gov/cgi-bin/mapserv?map=/maps/${b.map}.map&SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.1.1`);
     const names = new Set([...caps.matchAll(/<Name>([^<]+)<\/Name>/g)].map((m) => m[1]));
     expect(b.layers.map((l) => l.id).filter((id) => !names.has(id))).toEqual([]);

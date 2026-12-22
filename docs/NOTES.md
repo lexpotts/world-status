@@ -20,6 +20,7 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
+src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
 src/magnetosphere.ts Field line and magnetic bubble layers, side-view card
 src/solar.ts         Point where the Sun is overhead
@@ -295,6 +296,20 @@ Satellites keep normal depth (they're at altitude). Don't remove any of this wit
 - CARTO basemap: move to a free API key before they enforce it (see SERVICES.md).
 - GIBS answers HTTP 500 (not 404) for some tiles with no data (e.g. aerosol over the poles or
   at night), so MapLibre logs `AJAXError (500)` in the console. Harmless; tiles just stay empty.
+
+## Jupiter
+
+`python -I scripts/gen-jupiter.py <download folder>` rebuilds `public/jupiter/*.jpg` (5 MB) and `src/jupiter.gen.ts`. Run it
+when Hubble publishes a new year (add a line to `OPAL`). Everything is baked to System III longitude, east positive,
+180°W at the left edge, planetocentric latitude. The sources disagree, so check a new one before trusting it:
+- **Hubble OPAL** starts at 0°E and uses planetographic latitude (Red Spot at 22.4°S instead of 19.8°S).
+- **USGS's Cassini map is labelled 180° off.** With their longitudes the Red Spot is on the wrong side of the planet
+  for its date; shifted, it matches its known position within 2°, as all the Hubble maps do. That's why we don't use their tiles.
+- **Horizons** gives latitudes square to the surface; `parseHorizons` converts them for flattened planets.
+- **H₃⁺ grid**: columns run 360°W → 0°W. Checked by the paper's hot arc landing on hot cells (a test keeps it so).
+- The probe's longitudes are west; its latitude is planetocentric. Galileo's impact point is read off Horizons' trajectory.
+- One rotation per year; 2022 uses the second because the first has a 21% gap.
+- Pictures become tiles through `planetimg://<key>/z/x/y` (`imageTile`), which works for any whole-planet image.
 
 ## Data dates
 

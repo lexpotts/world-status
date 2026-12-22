@@ -13,7 +13,8 @@ import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, nearestTime
 import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
-import { BODIES, bodyById, usgsTile, type Body } from './planets';
+import { BODIES, bodyById, imageTile, planetImages, shownLayer, usgsTile, type Body } from './planets';
+import { jupiterLines, linesLegend, MAGNETIC_POLES, measureById, measureLegend, MEASURES, paintMeasure, probeChart, wireProbeChart, type JupiterLine } from './jupiter';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
 import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
@@ -21,7 +22,7 @@ import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLi
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
 import { axis, fmtYears, KIND_LABEL, KIND_RGB, timeline, traverseAt, type TraverseRow } from './missions';
-import { sideView } from './magnetosphere';
+import { sideView, SPACE_LINE } from './magnetosphere';
 import { tagCard, tagLinks } from './marine';
 
 // ------------------------------------------------------------------ state
@@ -65,6 +66,10 @@ const state = {
   planetGrid: (saved.planetGrid ?? true) as boolean,
   /** Other worlds: the spacecraft mapping them. */
   planetCraft: (saved.planetCraft ?? true) as boolean,
+  /** Jupiter: the measurement colored over the clouds ('' = none), how strongly, and the field lines. */
+  jupMeasure: (measureById(saved.jupMeasure) ? saved.jupMeasure : '') as string,
+  jupOpacity: (saved.jupOpacity ?? 0.8) as number,
+  jupLines: (saved.jupLines ?? false) as boolean,
 };
 function persist() {
   try {
@@ -75,6 +80,7 @@ function persist() {
       openGroups: state.openGroups, closedControls: state.closedControls,
       body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
       planetGrid: state.planetGrid, planetCraft: state.planetCraft,
+      jupMeasure: state.jupMeasure, jupOpacity: state.jupOpacity, jupLines: state.jupLines,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -114,6 +120,7 @@ const map = new maplibregl.Map({
   maxPitch: 70,
 });
 // Planet base maps come from USGS in lon/lat; this protocol re-tiles them into web mercator.
+maplibregl.addProtocol('planetimg', async (params) => ({ data: await imageTile(params.url) }));
 maplibregl.addProtocol('usgs', async (params, abort) => ({ data: await usgsTile(params.url, abort.signal) }));
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 // Scale sits beside the zoom buttons (top right; see .maplibregl-ctrl-top-right in style.css).
@@ -125,7 +132,9 @@ const overlay = new MapboxOverlay({
   interleaved: true,
   pickingRadius: PICK_RADIUS,
   layers: [],
-  getTooltip: ({ object, layer }) => {
+  getTooltip: ({ object, layer, coordinate, x, y }) => {
+    const measured = measureTip(coordinate, x, y);
+    if (!object && measured) return { html: measured, className: 'tip' };
     if (!object || !layer) return null;
     if (layer.id === 'planet-craft') {
       return { html: object.members.map((m: any) =>
@@ -133,7 +142,7 @@ const overlay = new MapboxOverlay({
     }
     if (layer.id === 'planet-sites') {
       const s = object.site, when = (iso: string) => iso.slice(0, 10);
-      const what = s.kind === 'impact' ? `impact ${when(s.at)}` : `landed ${when(s.at)}${s.end ? ` · last contact ${when(s.end)}` : ' · still working'}`;
+      const what = s.kind === 'entry' ? `entered the atmosphere ${when(s.at)} · click for its readings` : s.kind === 'impact' ? `impact ${when(s.at)}` : `landed ${when(s.at)}${s.end ? ` · last contact ${when(s.end)}` : ' · still working'}`;
       const drove = object.km != null ? ` · ${object.km.toFixed(1)} km driven by then` : '';
       return { html: `<b>${esc(object.name)}</b> <span class="dim">${esc(object.mission.agency)} · ${what}${drove}</span><br>${esc(object.mission.note)}`, className: 'tip' };
     }
@@ -666,7 +675,12 @@ function applyView() {
   document.body.dataset.view = state.view;
   atlas.visible = atlasOn;
   wind.setHost(atlasOn ? atlasHost : mapHost);
-  if (atlasOn) { atlas.setProjection(state.atlasProj); atlas.redraw(); }
+  if (atlasOn) {
+    atlas.setProjection(state.atlasProj);
+    const b = currentBody();
+    if (b?.dated) paintDatedAtlas(b);
+    atlas.redraw();
+  }
   else if (styleReady) {
     map.setProjection({ type: state.view });
     map.resize();
@@ -862,10 +876,11 @@ function renderLegend() {
     const craftChip = state.planetCraft && craftData?.craft.length
       ? `<div class="legend-item"><b>Spacecraft</b><div class="chips"><span><i style="background:rgb(${CRAFT_RGB})"></i>point beneath it ${when}</span><span><i style="background:rgb(${CRAFT_RGB});border-radius:0;height:2px;width:12px"></i>hour before</span><span><i style="background:#fff;opacity:.5;border-radius:0;height:2px;width:12px"></i>hour after</span></div></div>`
       : '';
-    const surfaceChip = state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
+    const jup = b?.id === 'jupiter' ? (measure(b) ? measureLegend(measure(b)!) : '') + (state.jupLines ? linesLegend() : '') : '';
+    const surfaceChip = b?.id !== 'jupiter' && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
       ? `<div class="legend-item"><b>On the surface</b><div class="chips"><span><i style="background:rgb(${KIND_RGB.lander});border:1.5px solid #fff"></i>lander working ${when}</span><span><i style="background:rgba(${KIND_RGB.lander},.6);border:1.5px solid #1e1400"></i>silent</span><span><i style="background:rgb(${KIND_RGB.rover})"></i>rover</span><span><i style="background:rgb(${TRAVERSE_RGB});border-radius:0;height:2px;width:12px"></i>drive so far</span><span><i style="background:rgb(255,95,95)"></i>impact</span></div></div>`
       : '';
-    $('#legend').innerHTML = craftChip + surfaceChip + (state.planetFeatures && currentBody()?.features.length
+    $('#legend').innerHTML = jup + craftChip + surfaceChip + (state.planetFeatures && currentBody()?.features.length
       ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips">${currentBody()!.sun
         ? '<span><i style="background:rgb(255,120,60)"></i>numbered active region (sunspot group)</span>'
         : '<span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span>'}</div></div>`
@@ -1203,7 +1218,7 @@ function renderCraftList(b: Body) {
     const status = at ? fmtDistance(at[2]) : m.horizons ? esc(c?.error ? 'no position at this time' : 'no position') : 'no trajectory on record';
     rows.push(row(KIND_RGB[m.kind], m.name, `${PERIOD[period.kind]}${period.label ? ` (${esc(period.label)})` : ''} · ${status}`, m.note));
   }
-  for (const s of surfaceSites(b).filter((x) => x.active)) {
+  for (const s of surfaceSites(b).filter((x) => x.active && x.site.kind !== 'entry')) {
     rows.push(row(KIND_RGB[s.mission.kind], s.name, `on the surface${s.km != null ? ` · ${s.km.toFixed(1)} km driven` : ''}`, s.mission.note));
   }
   el.innerHTML = rows.join('') || '<div class="dim">No spacecraft here at this time.</div>';
@@ -1290,6 +1305,10 @@ function planetAtlasSets(): PointSet[] {
     sets.push({ id: 'planet-grid', version: '1', points,
       lines: () => PLANET_GRID.map((l) => ({ coords: l.path, color: gridColor(l.main), width: l.main ? 1.4 : 0.8 })) });
   }
+  if (b.id === 'jupiter' && state.jupLines) {
+    sets.push({ id: 'planet-field', version: '1', points,
+      lines: () => jupiterLines().flatMap((l) => l.ground.map((coords) => ({ coords, color: [...l.color, 150] as RGBA, width: 1 }))) });
+  }
   if (state.planetCraft) {
     const paths = surfaceSites(b).filter((s) => s.path && s.path.length > 1);
     if (paths.length) sets.push({ id: 'planet-traverse', version: `${traverses.size}:${bodyTime(b)}`, points,
@@ -1333,8 +1352,15 @@ function planetDeckLayers() {
       }),
     );
   }
-  if (state.planetFeatures && b.features.length) {
-    const data = facing(b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90));
+  if (b.id === 'jupiter' && state.jupLines) {
+    const lines = jupiterLines();
+    out.push(globe
+      ? new PathLayer<JupiterLine>({ id: 'planet-field:space', data: lines, getPath: (l) => l.path.flat(), getColor: (l) => [...l.color, 190], getWidth: 1.5, ...SPACE_LINE })
+      : new PathLayer<{ p: [number, number][]; l: JupiterLine }>({ id: 'planet-field:ground', data: lines.flatMap((l) => l.ground.map((p) => ({ p, l }))),
+        getPath: (d) => d.p, getColor: (d) => [...d.l.color, 130], getWidth: 1.2, widthUnits: 'pixels' }));
+  }
+  if (state.planetFeatures && landmarks(b).length) {
+    const data = facing(landmarks(b).filter((f) => !b.sun || Math.abs(f.lon) <= 90));
     out.push(
       new ScatterplotLayer({
         id: 'planet-features', data, pickable: true, stroked: true,
@@ -1361,12 +1387,12 @@ function planetDeckLayers() {
         widthUnits: 'pixels', getWidth: 2, getColor: [...TRAVERSE_RGB, 230],
       }),
       new ScatterplotLayer({
-        id: 'planet-sites', data: shown, pickable: true, stroked: true,
+        id: 'planet-sites', data: shown, pickable: true, stroked: true, onClick: ({ object }: any) => { if (object?.site.kind === 'entry') openProbe(); },
         getPosition: (d: any) => [d.lon, d.lat], radiusUnits: 'pixels', getRadius: (d: any) => (d.site.kind === 'impact' ? 3.5 : 5),
         getFillColor: (d: any) => siteColor(d), getLineColor: (d: any) => (d.active ? [255, 255, 255, 255] : [30, 20, 0, 230]), lineWidthMinPixels: 1.2,
       }),
       new TextLayer({
-        id: 'planet-site-labels', data: shown.filter((d) => d.site.kind === 'landed'),
+        id: 'planet-site-labels', data: shown.filter((d) => d.site.kind !== 'impact'),
         getPosition: (d: any) => [d.lon, d.lat], getText: (d: any) => d.name,
         getSize: 12, getColor: (d: any) => (d.active ? [255, 235, 190, 255] : [255, 235, 190, 170]), getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
         outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
@@ -1480,7 +1506,7 @@ function setPlanetLabels(b: Body | null) {
   atlas.labels = [
     ...(b && state.planetGrid ? PLANET_GRID_LABELS.map((l) => ({ lon: l.lon, lat: l.lat, name: l.text, color: 'rgba(220,230,245,0.7)', plain: true })) : []),
     ...(b && state.planetFeatures
-      ? b.features.filter((f) => !b.sun || Math.abs(f.lon) <= 90)
+      ? landmarks(b).filter((f) => !b.sun || Math.abs(f.lon) <= 90)
         .map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: `rgb(${featureColor(f.kind)})` }))
       : []),
     ...(b && state.planetCraft ? surfaceSites(b).map((s) => ({ lon: s.lon, lat: s.lat, name: s.name, color: `rgba(${siteColor(s).slice(0, 3)},${s.active ? 1 : 0.65})` })) : []),
@@ -1490,15 +1516,132 @@ function setPlanetLabels(b: Body | null) {
 
 function setPlanetBase(b: Body) {
   if (b.sun) { loadSun(b); return; }
-  const layer = planetLayerId(b);
+  // Between dated maps, the old one stays up until the new one is ready.
+  if (b.dated && datedShown) { setDatedBase(b); return; }
   if (map.getLayer('planet')) map.removeLayer('planet');
   if (map.getSource('planet')) map.removeSource('planet');
+  if (b.dated) { setDatedBase(b); return; }
+  const layer = planetLayerId(b);
   map.addSource('planet', {
     type: 'raster', tiles: [`usgs://${b.map}|${layer}/{z}/{x}/{y}`], tileSize: 256, maxzoom: b.maxzoom,
     attribution: '<a href="https://astrogeology.usgs.gov/search?pmi-target=" target="_blank" rel="noopener">USGS Astrogeology</a>',
   });
   map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 150 } }, map.getStyle().layers[0]?.id);
   loadPlanetTexture(b, layer);
+}
+
+// ---- worlds with dated maps (Jupiter's clouds), and what was measured there colored on top
+let datedShown = '';
+/** Landmarks: fixed ones, plus those that move, where they were on the map shown. */
+const landmarks = (b: Body) => (b.dated ? [...b.features, ...(drawnLayer(b).features ?? [])] : b.features);
+const drawnLayer = (b: Body) => shownLayer(b, planetLayerId(b), bodyTime(b));
+const measure = (b: Body | null) => (b?.id === 'jupiter' ? measureById(state.jupMeasure) : undefined);
+const datedCredits = 'Clouds: <a href="https://archive.stsci.edu/hlsp/opal" target="_blank" rel="noopener">Hubble OPAL</a> (NASA/ESA, PI: Simon, GO13937, STScI; <a href="https://dx.doi.org/10.17909/T9G593" target="_blank" rel="noopener">doi:10.17909/T9G593</a>), one map a year since 2015, taken from Earth orbit; and Cassini’s flyby in 2000 (NASA/JPL/Space Science Institute). Black at the poles was out of view.';
+const measureImages = new Map<string, HTMLCanvasElement>();
+function measureImage(id: string) {
+  if (!measureImages.has(id)) measureImages.set(id, paintMeasure(measureById(id)!));
+  return measureImages.get(id)!;
+}
+function dropMeasure() {
+  if (map.getLayer('planet-measure')) map.removeLayer('planet-measure');
+  if (map.getSource('planet-measure')) map.removeSource('planet-measure');
+}
+/** Draw the chosen measurement over the clouds, in both renderers. */
+function setMeasure(b: Body) {
+  dropMeasure();
+  const m = measure(b);
+  if (m) {
+    planetImages.set(m.id, measureImage(m.id));
+    map.addSource('planet-measure', { type: 'raster', tiles: [`planetimg://${m.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: 3 });
+    const ids = map.getStyle().layers.map((l) => l.id);
+    map.addLayer({ id: 'planet-measure', type: 'raster', source: 'planet-measure', paint: { 'raster-fade-duration': 0, 'raster-opacity': state.jupOpacity } }, ids[ids.indexOf('planet') + 1]);
+  }
+  paintDatedAtlas(b);
+}
+function paintDatedAtlas(b: Body) {
+  const base = planetImages.get(datedShown), m = measure(b);
+  if (!base || state.view !== 'atlas') return; // built when the Atlas is opened
+  const c = document.createElement('canvas');
+  c.width = base.width; c.height = base.height;
+  const g = c.getContext('2d')!;
+  g.drawImage(base, 0, 0);
+  if (m) { g.globalAlpha = state.jupOpacity; g.drawImage(measureImage(m.id), 0, 0, c.width, c.height); }
+  atlas.setTexture(c);
+}
+async function setDatedBase(b: Body) {
+  const l = drawnLayer(b), token = ++textureToken;
+  const status = (text: string) => { const el = document.getElementById('planet-status'); if (el) el.textContent = text; };
+  setPlanetLabels(b);
+  renderDatedStatus(b);
+  if (datedShown === l.id && map.getLayer('planet')) return; // the time moved, but this is still the closest map
+  try {
+    if (!planetImages.has(l.id)) {
+      const res = await fetch(l.image!);
+      if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`HTTP ${res.status}`);
+      planetImages.set(l.id, await createImageBitmap(await res.blob()));
+    }
+  } catch (err: any) {
+    if (token === textureToken) status(`Could not load this cloud map: ${err.message || err}`);
+    return;
+  }
+  if (token !== textureToken || state.body !== b.id) return;
+  datedShown = l.id;
+  for (const x of b.layers) if (x.id !== l.id) planetImages.delete(x.id); // ~25 MB each once decoded
+  if (map.getLayer('planet')) map.removeLayer('planet');
+  if (map.getSource('planet')) map.removeSource('planet');
+  map.addSource('planet', { type: 'raster', tiles: [`planetimg://${l.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: b.maxzoom, attribution: esc(l.credit ?? '') });
+  map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 0 } }, map.getStyle().layers[0]?.id);
+  setMeasure(b);
+  rebuild();
+}
+function renderDatedStatus(b: Body) {
+  const el = document.getElementById('planet-status');
+  if (!el || !b.dated) return;
+  const l = drawnLayer(b), years = Math.abs(bodyTime(b) - Date.parse(l.date!)) / (365.25 * 86400_000);
+  el.innerHTML = `Clouds shown: <b>${esc(l.label)}</b>${years >= 1.5 ? ` <span class="warn">(${years.toFixed(0)} years from the selected time)</span>` : ''}`;
+}
+/** The measured value under the pointer. */
+function measureTip(at: number[] | undefined, x: number, y: number): string | null {
+  const m = measure(currentBody());
+  if (!m || !at || !(Math.abs(at[1]) <= 90)) return null;
+  const back = map.project([at[0], at[1]]);
+  if (Math.hypot(back.x - x, back.y - y) > 3) return null; // off the globe
+  const v = m.value(at[0], at[1]);
+  return `<b>${m.short}</b> ${v == null ? 'not measured here' : `${v.toFixed(m.digits)} ${m.unit}`}`;
+}
+function jupiterControls() {
+  const m = measureById(state.jupMeasure);
+  const radio = (id: string, label: string) => `<label class="pl"><input type="radio" name="jm" value="${id}" ${state.jupMeasure === id ? 'checked' : ''}> ${label}</label>`;
+  return `<label class="pl"><input type="checkbox" id="jl" ${state.jupLines ? 'checked' : ''}> Magnetic field lines</label>
+    ${state.jupLines ? `<p class="hint">In Globe view they arch through space to scale: zoom out to see them. The outermost reach Io’s orbit. Farther out, trapped gas stretches the field into a disk this model leaves out. The magnetic axis tilts ${(90 - MAGNETIC_POLES.north[1]).toFixed(0)}° from the spin axis. Jupiter’s compass points south.</p>` : ''}
+    <h3 class="ph">Measured</h3>
+    ${radio('', 'Clouds only')}${MEASURES.map((x) => radio(x.id, x.label)).join('')}
+    ${m ? `<label class="pl">Color strength <input type="range" id="jo" min="0.2" max="1" step="0.05" value="${state.jupOpacity}"></label><p class="hint">${m.when}. ${m.note}</p>` : ''}
+    <details id="probe"><summary class="ph">Galileo probe: on the way down</summary>${probeChart()}</details>`;
+}
+function openProbe() {
+  const d = document.querySelector<HTMLDetailsElement>('#probe');
+  if (!d) return;
+  document.body.classList.remove('panel-collapsed');
+  d.open = true;
+  d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function wireJupiter(el: HTMLElement, b: Body) {
+  wireProbeChart(el);
+  const redraw = () => {
+    const probeOpen = el.querySelector<HTMLDetailsElement>('#probe')?.open, top = el.scrollTop;
+    persist(); renderPlanetPanel(); renderLegend(); rebuild(); atlas.redraw();
+    el.querySelector<HTMLDetailsElement>('#probe')!.open = !!probeOpen;
+    el.scrollTop = top;
+  };
+  el.querySelector<HTMLInputElement>('#jl')!.addEventListener('change', (e) => { state.jupLines = (e.target as HTMLInputElement).checked; redraw(); });
+  el.querySelectorAll<HTMLInputElement>('input[name=jm]').forEach((r) => r.addEventListener('change', () => { state.jupMeasure = r.value; setMeasure(b); redraw(); }));
+  const strength = el.querySelector<HTMLInputElement>('#jo');
+  strength?.addEventListener('input', () => {
+    state.jupOpacity = +strength.value;
+    if (map.getLayer('planet-measure')) map.setPaintProperty('planet-measure', 'raster-opacity', state.jupOpacity);
+  });
+  strength?.addEventListener('change', () => { persist(); paintDatedAtlas(b); });
 }
 
 /** Switch the whole app between Earth and another world. */
@@ -1509,6 +1652,8 @@ function applyBody() {
   clearInterval(sunTimer);
   clearInterval(craftTimer);
   craftData = null;
+  datedShown = '';
+  if (styleReady) dropMeasure();
   ($('#body') as HTMLSelectElement).value = state.body;
   scheduleDates();
   if (!styleReady) return;
@@ -1521,7 +1666,7 @@ function applyBody() {
     state.selection = null;
     renderSelection();
     for (const l of map.getStyle().layers) {
-      if ((l.type as string) === 'custom' || l.id === 'planet') continue;
+      if ((l.type as string) === 'custom' || l.id === 'planet' || l.id === 'planet-measure') continue;
       if (!hiddenEarth.has(l.id)) hiddenEarth.set(l.id, (map.getLayoutProperty(l.id, 'visibility') as string) ?? 'visible');
       map.setLayoutProperty(l.id, 'visibility', 'none');
     }
@@ -1608,14 +1753,19 @@ function renderPlanetPanel() {
     <p class="hint">Only the Earth-facing half is ever seen, so the far side is dark. Use the time control for any moment since 2010 (SDO).
       Images: <a href="https://helioviewer.org" target="_blank" rel="noopener">Helioviewer</a> (NASA SDO, NSO GONG, JAXA/NASA Hinode, ESA PROBA2). Regions, X-ray and radio flux: <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener">NOAA SWPC</a>.</p>` : `
     <p class="facts">${esc(b.facts)}</p>
-    <h3 class="ph">Base map</h3>
-    ${b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
+    <h3 class="ph">${b.dated ? 'Cloud map' : 'Base map'}</h3>
+    ${b.dated
+      ? `<select id="cloud-map" aria-label="Cloud map">${b.layers.map((l) => `<option value="${l.id}" ${l.id === cur ? 'selected' : ''}>${esc(l.label)}</option>`).join('')}</select><p class="hint" id="planet-status"></p>`
+      : b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
     <h3 class="ph">Overlays</h3>
-    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landmarks <span class="dim">(${b.features.length})</span></label>
+    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landmarks <span class="dim">(${landmarks(b).length})</span></label>
+    ${b.id === 'jupiter' ? jupiterControls() : ''}
     ${contextControls(b)}
-    <p class="hint">Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control moves the spacecraft, not the maps; Earth layers apply to Earth only.</p>
-    <p class="hint" id="planet-status"></p>`;
+    <p class="hint">${b.dated ? datedCredits : `Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control moves the spacecraft, not the maps; Earth layers apply to Earth only.`}</p>
+    ${b.dated ? '' : '<p class="hint" id="planet-status"></p>'}`;
   if (b.sun) renderSunStatus(b);
+  if (b.id === 'jupiter') wireJupiter(el, b);
+  renderDatedStatus(b);
   renderCraftList(b);
   renderMissions(b);
   el.querySelector<HTMLInputElement>('#pg')?.addEventListener('change', (e) => {
@@ -1630,6 +1780,12 @@ function renderPlanetPanel() {
     setPlanetBase(b);
     if (b.sun) renderPlanetPanel(); // channel description
   }));
+  el.querySelector<HTMLSelectElement>('#cloud-map')?.addEventListener('change', (e) => {
+    state.planetLayer[b.id] = (e.target as HTMLSelectElement).value;
+    persist();
+    setPlanetBase(b);
+    rebuild();
+  });
   el.querySelector<HTMLInputElement>('#pf')?.addEventListener('change', (e) => {
     state.planetFeatures = (e.target as HTMLInputElement).checked;
     persist();
@@ -1671,7 +1827,7 @@ function renderTimeLabel() {
   document.body.classList.toggle('historical', !live);
   $('#live-btn').setAttribute('aria-pressed', String(live));
   $('#time-hint').textContent = state.body !== 'earth'
-    ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : 'Spacecraft, landers and rovers as they were at this time. The maps don’t change.')
+    ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : currentBody()?.dated ? 'Spacecraft as they were at this time, over the cloud map taken closest to it.' : 'Spacecraft, landers and rovers as they were at this time. The maps don’t change.')
     : live
     ? 'Live. Satellite imagery shows its newest complete day; anything older is marked with its date.'
     : 'Layers with nothing for this time say so and offer their nearest date. “Data dates” shows what each one covers.';
@@ -1712,6 +1868,7 @@ function setTime(t: Date | null) {
       return;
     }
     if (b) { // other worlds: only the spacecraft move
+      if (b.dated) setPlanetBase(b);
       startCraft(b);
       renderMissions(b);
       renderLegend();

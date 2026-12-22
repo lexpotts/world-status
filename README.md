@@ -98,12 +98,22 @@ moment where its source has history:
 ### Other worlds
 
 Pick a **World** at the top of the panel: the Sun, Mercury, Venus, the Moon, Mars, Phobos,
-Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
+Jupiter, Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
 Dione, Rhea, Iapetus, Pluto and Charon. Each has the mission mosaics USGS
 Astrogeology publishes (e.g. Mars: Viking color, MOLA elevation, THEMIS day/night
 infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USGS
 lon/lat maps into web mercator in the browser; Atlas view reprojects a whole-body
 image (cached by the relay in `.cache/`) into any projection.
+
+**Jupiter** has no surface, so it shows dated cloud maps: one a year from Hubble since 2015, and Cassini's from
+December 2000. "Closest to the selected time" picks one for you; the panel says which, and how far off it is. Over
+the clouds you can color:
+- **Magnetic field strength** (Juno, JRM33 model), and turn on the field lines, to scale in Globe view.
+- **Heat below the clouds** (Juno microwave brightness, by latitude, 60°S to 60°N).
+- **Upper atmosphere temperature** (one night in January 2017, from the Keck telescope on Earth; two thirds is blank).
+
+Hover to read a value. The Galileo probe's marker opens charts of the temperature, pressure and density it measured
+on the way down in 1995. None of this is live; each says when it was measured.
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 

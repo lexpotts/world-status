@@ -269,6 +269,10 @@ $$EOE
     const east = mod.parseHorizons(table('East', [' 2026-Nov-30 04:00, , , 241.795032, -27.469570,  0.00001234318807,  0.0006278,']).replace('3396.19, 3396.19, 3376.2', '1737.4, 1737.4, 1737.4'));
     expect(east.track[0][1]).toBeCloseTo(-118.205, 3);
   });
+  test('latitudes over flattened Jupiter are measured from its center, like the maps', () => {
+    const out = mod.parseHorizons(table('West', [' 2026-Nov-30 04:00, , ,  90.0,  45.0,  0.01,  0.0,']).replace('3396.19, 3396.19, 3376.2', '71492.0, 71492.0, 66854.0'));
+    expect(out.track[0][2]).toBeCloseTo(41.168, 2);
+  });
   test('a missing ephemeris is reported, not thrown', () => {
     expect(mod.parseHorizons('No ephemeris for center "MAVEN (spacecraft)" after A.D. 2026-MAR-01\n')).toEqual({ error: 'No ephemeris for center "MAVEN (spacecraft)" after A.D. 2026-MAR-01' });
   });

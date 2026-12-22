@@ -2,9 +2,14 @@
 // list of landmark features per body (landers and every other mission: shared/missions.mjs).
 // The Sun is special (see sun.ts): live
 // images in many channels, wrapped onto its Earth-facing side.
+import { CLOUD_MAPS, HUBBLE_CREDIT } from './jupiter';
 import { DEFAULT_SUN_CHANNEL, SUN_CHANNELS } from './sun';
 
-export interface PlanetLayer { id: string; label: string }
+export interface PlanetLayer {
+  id: string; label: string;
+  /** Our own copy of a dated map (public/), instead of USGS tiles; with who to credit and where its moving landmarks are. */
+  image?: string; date?: string; credit?: string; features?: Feature[];
+}
 export interface Feature { name: string; lat: number; lon: number; kind: 'landing' | 'feature' | 'region'; note: string }
 export interface Body {
   id: string;
@@ -16,6 +21,8 @@ export interface Body {
   layers: PlanetLayer[];
   /** Layer shown first (default: the first one). */
   defaultLayer?: string;
+  /** Base maps are dated images: the "auto" layer shows the one closest to the time control. */
+  dated?: boolean;
   /** The Sun: images from Helioviewer instead of USGS tiles; follows the time control. */
   sun?: boolean;
   maxzoom: number;
@@ -25,6 +32,16 @@ export interface Body {
 
 const L = (id: string, label: string): PlanetLayer => ({ id, label });
 const feat = (name: string, lat: number, lon: number, note: string): Feature => ({ name, lat, lon, kind: 'feature', note });
+
+const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const JUPITER_MAPS: PlanetLayer[] = [...CLOUD_MAPS].reverse().map((m) => {
+  const cassini = m.id === 'cassini';
+  return {
+    id: m.id, label: `${longDate(m.date)} · ${cassini ? 'Cassini flyby' : 'Hubble'}`, date: m.date, image: `/jupiter/${m.id}.jpg`,
+    credit: cassini ? 'NASA/JPL/Space Science Institute (PIA07782)' : HUBBLE_CREDIT,
+    features: [feat('Great Red Spot', m.grs[1], m.grs[0], `A storm wider than Earth. It drifts around the planet: this is where it was on ${longDate(m.date)}.`)],
+  };
+});
 
 export const BODIES: Body[] = [
   {
@@ -74,6 +91,12 @@ export const BODIES: Body[] = [
       feat('Hellas Planitia', -42.4, 70.5, 'Impact basin, lowest point on Mars'),
       feat('Tharsis Montes', 1.5, -112.5, 'Line of three giant shield volcanoes'),
     ],
+  },
+  {
+    id: 'jupiter', name: 'Jupiter', family: 'Planets', map: '', maxzoom: 4, dated: true,
+    layers: [L('auto', 'Closest to the selected time'), ...JUPITER_MAPS],
+    facts: 'Radius 69,911 km · day 9 h 56 min · no surface: these are the cloud tops, near 1 bar and −110 °C',
+    features: [feat('Great Blue Spot', -6, -84, 'A knot of strong magnetic field, invisible to the eye. Turn on “Magnetic field strength” to see it.')],
   },
   {
     id: 'phobos', name: 'Phobos', family: 'Moons of Mars', map: 'mars/phobos_simp_cyl', maxzoom: 5,
@@ -148,6 +171,14 @@ export const BODIES: Body[] = [
   { id: 'charon', name: 'Charon', family: 'Kuiper belt', map: 'pluto/charon_simp_cyl', maxzoom: 5, layers: [L('NEWHORIZONS_CHARON_MOSAIC', 'New Horizons mosaic'), L('NEWHORIZONS_CHARON_ClrSHADE', 'New Horizons color shaded')], facts: 'Radius 606 km · half Pluto’s size; the two orbit each other', features: [feat('Mordor Macula', 82, 0, 'Reddish north-polar cap')] },
 ];
 
+/** The base map actually drawn: "auto" is the dated map closest to `t`. */
+export function shownLayer(b: Body, id: string, t: number): PlanetLayer {
+  const l = b.layers.find((x) => x.id === id) ?? b.layers[0];
+  if (!b.dated || l.image) return l;
+  const gap = (x: PlanetLayer) => Math.abs(Date.parse(x.date!) - t);
+  return b.layers.filter((x) => x.image).reduce((a, x) => (gap(x) < gap(a) ? x : a));
+}
+
 export const bodyById = (id: string) => BODIES.find((b) => b.id === id);
 
 /** Spherical mercator y (0..1 from north) → latitude. */
@@ -157,6 +188,41 @@ export const mercLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y)
 export function tileBounds(z: number, x: number, y: number) {
   const n = 2 ** z;
   return { west: (x / n) * 360 - 180, east: ((x + 1) / n) * 360 - 180, north: mercLat(y / n), south: mercLat((y + 1) / n) };
+}
+
+/** Whole-planet pictures (left edge 180°W, plate carrée) that `planetimg://<key>/z/x/y` cuts tiles from. */
+type Picture = CanvasImageSource & { width: number; height: number };
+export const planetImages = new Map<string, Picture>();
+/** Half, quarter… size copies, so far-out tiles don't have to shrink the whole picture strip by strip. */
+const smaller = new WeakMap<object, Picture[]>();
+function atScale(img: Picture, width: number): Picture {
+  let levels = smaller.get(img as object);
+  if (!levels) smaller.set(img as object, levels = [img]);
+  let i = 0;
+  while (levels[i].width >= width * 2) {
+    if (!levels[i + 1]) {
+      const from = levels[i], half = new OffscreenCanvas(from.width >> 1, from.height >> 1);
+      half.getContext('2d', { willReadFrequently: true })!.drawImage(from, 0, 0, half.width, half.height);
+      levels.push(half);
+    }
+    i++;
+  }
+  return levels[i];
+}
+export async function imageTile(url: string): Promise<ArrayBuffer> {
+  const m = url.match(/^planetimg:\/\/([\w-]+)\/(\d+)\/(\d+)\/(\d+)$/);
+  const full = m && planetImages.get(m[1]);
+  if (!full) throw new Error(`no planet image for ${url}`);
+  const img = atScale(full, 256 * 2 ** +m[2]);
+  const z = +m[2], x = +m[3], y = +m[4], n = 2 ** z, { west, east } = tileBounds(z, x, y);
+  const out = new OffscreenCanvas(256, 256), c = out.getContext('2d', { willReadFrequently: true })!;
+  const sx = ((west + 180) / 360) * img.width, sw = ((east - west) / 360) * img.width, row = (v: number) => ((90 - mercLat(v)) / 180) * img.height;
+  for (let r = 0; r < 256; r++) {
+    // The strip of the picture this row of pixels covers, at least one line thick.
+    const a = row((y + r / 256) / n), b = row((y + (r + 1) / 256) / n), h = Math.max(1, b - a), top = Math.max(0, Math.min(img.height - h, (a + b - h) / 2));
+    c.drawImage(img, sx, top, sw, h, 0, r, 256, 1);
+  }
+  return (await out.convertToBlob({ type: 'image/png' })).arrayBuffer();
 }
 
 /**
