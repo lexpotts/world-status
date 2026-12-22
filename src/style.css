@@ -303,3 +303,47 @@ a.icon { display: inline-flex; align-items: center; justify-content: center; col
 #missions .tl-key .seg.flyby, #missions .tl-key .seg.impact { width: 3px !important; height: 10px; }
 #missions .moment { all: unset; display: block; font-size: 11.5px; padding: 2px 4px; border-radius: 4px; cursor: pointer; color: var(--accent); }
 #missions .moment:hover, #missions .moment:focus-visible { background: rgba(255, 255, 255, 0.07); }
+
+/* ---------------------------------------------------------------- data dates */
+.layer .when { padding: 0 8px 6px 29px; font-size: 11.5px; line-height: 1.4; color: var(--hist); }
+.layer .when:empty { display: none; }
+.layer .when b, .dt-note b { font-weight: 600; }
+.lg-when { font-size: 11px; color: var(--hist); margin: -2px 0 3px; }
+#dates-btn {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding: 6px 10px;
+  background: none; border: 1px solid var(--line); border-radius: 7px;
+}
+#dates-btn:hover, #dates-btn[aria-expanded='true'] { border-color: var(--accent); }
+#dates-sum { font-size: 11.5px; color: var(--dim); }
+#dates-sum.off { color: var(--hist); }
+body.planet #dates-btn { display: none; }
+#dates {
+  position: absolute; left: 344px; bottom: 34px; z-index: 3; width: min(560px, calc(100vw - 360px)); max-height: min(60vh, 560px);
+  display: flex; flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+#dates[hidden] { display: none; }
+#dates header { display: flex; align-items: center; gap: 10px; }
+#dates h4 { margin: 0; font-size: 13px; }
+#dates .seg { flex: 1; max-width: 300px; margin-left: auto; }
+#dates .seg button { padding: 4px 0; font-size: 12px; }
+.dt-axis { display: flex; justify-content: space-between; font-size: 11px; padding: 8px 0 4px; }
+.dt-rows { overflow-y: auto; scrollbar-width: thin; min-height: 0; margin-right: -8px; padding-right: 10px; }
+.dt-axis { margin-right: 2px; }
+.dt-row { padding: 6px 0 8px; border-top: 1px solid var(--line); font-size: 12px; }
+.dt-bar { position: relative; height: 12px; margin: 5px 0; border-radius: 3px; background: rgba(150, 175, 210, 0.1); cursor: pointer; overflow: hidden; }
+.dt-bar i { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: 0.65; }
+.dt-row.old .dt-bar i, .dt-row.missing .dt-bar i { background: var(--hist); }
+.dt-bar u { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; }
+.dt-note { color: var(--dim); }
+.dt-row.old .dt-note, .dt-row.missing .dt-note { color: var(--hist); }
+.dt-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; }
+.dt-head span { font-size: 11.5px; }
+body.panel-collapsed #dates { left: 12px; }
+@media (max-width: 700px) {
+  #dates, body.panel-collapsed #dates { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 72vh; }
+  #dates-btn { min-height: 40px; }
+  #dates .seg button, #dates .icon { min-height: 34px; min-width: 34px; }
+  .dt-bar { height: 20px; }
+  .layer .when .link, .dt-note .link { min-height: 30px; }
+}

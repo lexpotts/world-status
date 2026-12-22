@@ -9,6 +9,8 @@ import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
 import { stackFlat } from './depth';
 import { unavailableAt } from './time';
+import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, nearestTime, rangesOf, rangeText, type Remote } from './coverage';
+import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
 import { BODIES, bodyById, usgsTile, type Body } from './planets';
@@ -78,7 +80,16 @@ function persist() {
 }
 // Live imagery uses yesterday: today's daily mosaics are still filling in.
 const imageryDate = () => (state.time ? state.time.toISOString().slice(0, 10) : todayUTC(-1));
+/** Which times each source has data for (see coverage.ts); null until the relay answers. */
+let remote: Remote | null = null;
+const selectedMs = () => state.time?.getTime() ?? null;
+const imageDay = (id: string) => {
+  const ranges = rangesOf(id, remote, Date.now());
+  const d = ranges && imageryDay(ranges, selectedMs(), Date.now());
+  return d == null ? undefined : imageryIso(d, DATES[id].step);
+};
 const ctx = (): Ctx => ({
+  imageDay,
   date: imageryDate(),
   time: state.time,
   now: state.time ?? new Date(),
@@ -369,6 +380,7 @@ async function loadRaster(def: RasterDef) {
   setStatus(def.id, { loading: true, error: null });
   const gen = state.gen;
   try {
+    if (GIBS_DATED[def.id]) { await coverageReady; drawnDay.set(def.id, imageDay(def.id)); }
     const got = await def.tiles(ctx());
     if (!state.enabled.has(def.id) || !styleReady || gen !== state.gen) return;
     if (!Array.isArray(got)) {
@@ -511,7 +523,21 @@ function loadDem(def: DemDef) {
 }
 
 /** Why a layer can't show the selected time, or null if it can. */
-const unavailable = (def: LayerDef) => unavailableAt(def, state.time);
+const unavailable = (def: LayerDef) => {
+  const known = GIBS_DATED[def.id] && state.time && rangesOf(def.id, remote, Date.now());
+  return unavailableAt(def, state.time) ?? (known && !imageDay(def.id) ? 'no data' : null);
+};
+/** Satellite day each dated layer was last drawn for, to redraw when a newer one is published. */
+const drawnDay = new Map<string, string | undefined>();
+async function loadCoverage() {
+  try { remote = await json<Remote>('/api/coverage'); } catch (e) { console.warn('coverage', e); return; }
+  for (const id of drawnDay.keys()) if (state.enabled.has(id) && drawnDay.get(id) !== imageDay(id)) enable(id);
+  for (const l of LAYERS) renderStatus(l.id);
+  renderLegend();
+}
+// Dated imagery waits for this, but not for long: without it, it asks for yesterday.
+const coverageReady = Promise.race([loadCoverage(), new Promise((r) => setTimeout(r, 6000))]);
+setInterval(loadCoverage, 15 * 60_000);
 /** Remove whatever a layer currently shows, without turning it off. */
 function clearShown(id: string) {
   const def = byId.get(id)!;
@@ -694,9 +720,11 @@ for (const g of groups) {
         <span class="name">${def.name}</span>
         <span class="status" id="st-${def.id}"></span>
       </label>
+      <div class="when" id="wh-${def.id}"></div>
       <div class="more">
         <p>${def.desc} <a href="${def.source.url}" target="_blank" rel="noopener">${def.source.label}</a></p>
         <p class="hist">⏱ ${def.history ?? ((def as RasterDef).dated ? 'Daily, any past date.' : 'Fixed dataset.')}</p>
+        <p class="avail"></p>
       </div>`;
     row.querySelector<HTMLInputElement>('input[type=checkbox]')!.addEventListener('change', (e) => toggle(def.id, (e.target as HTMLInputElement).checked));
     sec.appendChild(row);
@@ -761,6 +789,26 @@ function renderGroupBadge(g: string) {
   el.textContent = ids.length ? `${ids.length} on` : '';
   el.classList.toggle('err', ids.some((id) => state.status.get(id)?.error));
 }
+const infoFor = (id: string) => dateInfo(id, remote, selectedMs(), Date.now(), state.data.get(id), state.status.get(id)?.note);
+// Sources that only have the last hours: "live" is where their data is.
+const jumpButton = (id: string, t: number) => (state.time && DATES[id].last != null && t > Date.now() - 3 * 3600_000)
+  ? '<button class="link" data-jump="live">Go live</button>'
+  : `<button class="link" data-jump="${t}">Go to ${dateText(t, DATES[id].step)}</button>`;
+/** One line on how a layer's data relates to the selected time; empty when it is current. */
+function whenHtml(id: string, withButton = true) {
+  const i = infoFor(id), d = DATES[id], jump = withButton && i.jump != null ? ` ${jumpButton(id, i.jump)}` : '';
+  if (i.state === 'old') return `From <b>${dateText(i.shown!, d.step)}</b>, ${ageText((d.step ? Date.parse(new Date(selectedMs() ?? Date.now()).toISOString().slice(0, 10)) : selectedMs() ?? Date.now()) - i.shown!)} ${state.time ? 'earlier' : 'old'}.${jump}`;
+  if (i.state === 'missing') return `${d.outside && !state.status.get(id)?.note ? `Showing ${d.outside}.` : 'Nothing for this time.'}${jump}`;
+  return '';
+}
+function renderWhen(id: string) {
+  const s = state.status.get(id), el = $(`#wh-${id}`);
+  const html = state.enabled.has(id) && s && !s.loading && !s.error ? whenHtml(id) : '';
+  if (el.innerHTML !== html) el.innerHTML = html;
+  const text = rangeText(id, rangesOf(id, remote, Date.now()), Date.now());
+  el.parentElement!.querySelector('.avail')!.textContent = text ? `📅 Available: ${text}` : '';
+  scheduleDates();
+}
 function renderStatus(id: string) {
   const el = document.getElementById(`st-${id}`);
   if (!el) return;
@@ -771,6 +819,7 @@ function renderStatus(id: string) {
   row.classList.toggle('err', !!s?.error);
   row.classList.toggle('na', state.enabled.has(id) && !!s?.note);
   renderGroupBadge(groupOf.get(id)!);
+  renderWhen(id);
   if (!state.enabled.has(id) || !s) { el.textContent = ''; el.title = ''; return; }
   if (s.note) { el.textContent = s.note; el.title = def.history ?? ''; return; }
   if (s.loading) { el.textContent = 'loading…'; el.title = ''; return; }
@@ -785,7 +834,8 @@ function renderStatus(id: string) {
     el.textContent = count;
     return;
   }
-  el.textContent = count || (s.at ? 'on' : '');
+  const shown = DATES[id]?.step && !count ? infoFor(id).shown : null;
+  el.textContent = count || (s.at ? (shown != null ? dateText(shown, DATES[id].step) : 'on') : '');
   el.title = s.at ? `updated ${ago(s.at)} ago` : '';
 }
 let cardsHtml = '';
@@ -801,6 +851,10 @@ $('#cards').addEventListener('click', (e) => {
   document.body.classList.add('panel-collapsed'); // the bubble needs the whole window; ☰ brings the panel back
   map.flyTo({ ...sideView(ctx().now), pitch: 0 });
 });
+const legendDate = (id: string) => {
+  const i = infoFor(id);
+  return i.state === 'old' ? `<div class="lg-when">from ${dateText(i.shown!, DATES[id].step)}</div>` : '';
+};
 function renderLegend() {
   if (state.body !== 'earth') {
     const b = currentBody();
@@ -824,10 +878,10 @@ function renderLegend() {
   const fixed = LAYERS.filter((l) => on(l) && l.legend && !isOrderable(l));
   const ordered = LAYERS.filter((l): l is OrderDef => on(l) && isOrderable(l)).sort((a, b) => rankOf(b.id) - rankOf(a.id));
   $('#legend').innerHTML =
-    fixed.map((l) => `<div class="legend-item"><b>${l.name}</b>${l.legend}</div>`).join('') +
+    fixed.map((l) => `<div class="legend-item"><b>${l.name}</b>${legendDate(l.id)}${l.legend}</div>`).join('') +
     // Controls sit in an overlay over the item (shown on hover/focus), so the box never resizes.
     ordered.map((l) => `<div class="legend-item ordered" data-id="${l.id}">
-      <b>${l.name}</b>${l.legend ?? ''}
+      <b>${l.name}</b>${legendDate(l.id)}${l.legend ?? ''}
       <div class="lg-ctrl">
         <button class="grip" type="button" title="Drag to reorder (or focus and use the arrow keys)" aria-label="Reorder ${esc(l.name)}: arrow keys move it up or down">⠿</button>
         <input class="opacity" type="range" min="0" max="1" step="0.05" value="${layerOpacity(l)}" aria-label="${esc(l.name)} opacity" title="Opacity">
@@ -994,6 +1048,76 @@ $('#selection').addEventListener('click', (e) => {
     const offset: [number, number] = phone ? [0, card.bottom / 2 - 40] : [Math.min(card.right, window.innerWidth - 300) / 2, 0];
     map.flyTo({ center, zoom: Math.max(map.getZoom(), 4), offset });
   } else if (b?.dataset.act === 'time') setTime(new Date(+b.dataset.t!));
+});
+
+// ------------------------------------------------------------------ data dates
+// A timeline of what every layer that is on has data for. Clicking a bar goes there.
+const SPANS: Record<string, [label: string, days: number]> = { month: ['30 days', 30], year: ['1 year', 365], decade: ['10 years', 3653], all: ['All', 0] };
+let datesOpen = false, datesSpan = 'month', datesFrame = 0;
+const datesBox = $('#dates');
+/** The stretch of time drawn: up to now, or around the selected time when that is further back. */
+function datesWindow(ids: string[]): [number, number] {
+  const now = Date.now(), t = selectedMs() ?? now, days = SPANS[datesSpan][1];
+  if (!days) return [Math.min(t, ...ids.map((id) => rangesOf(id, remote, now)?.[0][0] ?? now)), now];
+  const span = days * 86400_000;
+  return t >= now - span ? [now - span, now] : [t - span / 2, t + span / 2];
+}
+function scheduleDates() {
+  if (!datesFrame) datesFrame = requestAnimationFrame(() => { datesFrame = 0; renderDates(); });
+}
+function renderDates() {
+  const timed = LAYERS.filter((l) => state.enabled.has(l.id));
+  const ids = timed.map((l) => l.id).filter((id) => infoFor(id).state !== 'timeless')
+    .sort((x, y) => +(infoFor(x).state === 'current') - +(infoFor(y).state === 'current')); // what needs attention first
+  const off = ids.filter((id) => infoFor(id).state !== 'current').length;
+  $('#dates-sum').textContent = off ? `${off} not from ${state.time ? 'this time' : 'today'}` : ids.length ? 'all current' : '';
+  $('#dates-sum').classList.toggle('off', off > 0);
+  $('#dates-btn').setAttribute('aria-expanded', String(datesOpen));
+  datesBox.hidden = !datesOpen || state.body !== 'earth';
+  if (datesBox.hidden) return;
+  const now = Date.now(), t = selectedMs() ?? now, [a, b] = datesWindow(ids);
+  const pct = (x: number) => Math.max(0, Math.min(100, ((x - a) / (b - a)) * 100));
+  const rows = ids.map((id) => {
+    const i = infoFor(id), s = state.status.get(id);
+    let lastEnd = -1;
+    const bars = (i.ranges ?? []).filter(([x, y]) => y > a && x < b).map(([x, y]) => {
+      const l = Math.max(pct(x), lastEnd), w = Math.max(pct(y) - l, 0.4);
+      lastEnd = l + w;
+      return `<i style="left:${Math.min(l, 99.6).toFixed(2)}%;width:${Math.min(w, 100 - Math.min(l, 99.6)).toFixed(2)}%"></i>`;
+    }).join('');
+    const note = s?.error ? 'Couldn’t load.' : s?.loading ? 'Loading…' : whenHtml(id);
+    return `<div class="dt-row ${i.state}" data-id="${id}"><div class="dt-head"><b>${esc(byId.get(id)!.name)}</b><span class="dim">${rangeText(id, i.ranges, now) || 'dates not known'}</span></div>
+      <div class="dt-bar" title="Click to go to that time">${bars}<u style="left:${pct(t)}%"></u></div>
+      ${note ? `<div class="dt-note">${note}</div>` : ''}</div>`;
+  }).join('');
+  const same = timed.filter((l) => infoFor(l.id).state === 'timeless').map((l) => esc(l.name));
+  const label = (x: number) => dateText(x, b - a > 20 * 365 * 86400_000 ? 'month' : 'day');
+  const html = `<header><h4>Data dates</h4>
+      <div class="seg" role="group" aria-label="Timeline length">${Object.entries(SPANS).map(([k, [l]]) => `<button data-span="${k}" aria-pressed="${k === datesSpan}">${l}</button>`).join('')}</div>
+      <button class="icon" data-act="close-dates" aria-label="Close">×</button></header>
+    <div class="dt-axis dim"><span>${label(a)}</span><span>${Math.abs(b - now) < 60_000 ? 'now' : label(b)}</span></div>
+    <div class="dt-rows">${rows || '<p class="hint">No dated layers are on.</p>'}
+    ${same.length ? `<p class="hint">Same at any time: ${same.join(', ')}.</p>` : ''}</div>`;
+  const top = datesBox.querySelector('.dt-rows')?.scrollTop ?? 0;
+  datesBox.innerHTML = html;
+  datesBox.querySelector('.dt-rows')!.scrollTop = top;
+}
+$('#dates-btn').addEventListener('click', () => { datesOpen = !datesOpen; if (datesOpen) loadCoverage(); renderDates(); });
+datesBox.addEventListener('click', (e) => {
+  const el = e.target as HTMLElement, span = el.closest<HTMLElement>('[data-span]')?.dataset.span, bar = el.closest<HTMLElement>('.dt-bar');
+  if (span) { datesSpan = span; renderDates(); }
+  else if (el.closest('[data-act=close-dates]')) { datesOpen = false; renderDates(); }
+  else if (bar) {
+    const id = bar.closest<HTMLElement>('.dt-row')!.dataset.id!, ranges = rangesOf(id, remote, Date.now());
+    const [a, b] = datesWindow([...datesBox.querySelectorAll<HTMLElement>('.dt-row')].map((r) => r.dataset.id!)), r = bar.getBoundingClientRect();
+    const t = nearestTime(ranges ?? [], a + ((e.clientX - r.left) / r.width) * (b - a), !!DATES[id].step);
+    if (t != null) setTime(new Date(t));
+  }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && datesOpen) { datesOpen = false; renderDates(); } });
+for (const box of [panel, datesBox, info]) box.addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]')?.dataset.jump;
+  if (t) setTime(t === 'live' ? null : new Date(+t));
 });
 
 // View + date controls
@@ -1386,6 +1510,7 @@ function applyBody() {
   clearInterval(craftTimer);
   craftData = null;
   ($('#body') as HTMLSelectElement).value = state.body;
+  scheduleDates();
   if (!styleReady) return;
   state.gen++; // drop any Earth responses still in flight
   if (b) {
@@ -1548,8 +1673,8 @@ function renderTimeLabel() {
   $('#time-hint').textContent = state.body !== 'earth'
     ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : 'Spacecraft, landers and rovers as they were at this time. The maps don’t change.')
     : live
-    ? 'Live. Daily imagery shows the latest complete day (yesterday). Pick a date or hour to look back.'
-    : 'Radar: last 2 h · wind/temperature: ~10 days from NOAA · aircraft, ships, aurora, space weather, older wind and fires: from the relay archive (grows while it runs).';
+    ? 'Live. Satellite imagery shows its newest complete day; anything older is marked with its date.'
+    : 'Layers with nothing for this time say so and offer their nearest date. “Data dates” shows what each one covers.';
   $('#time-banner').textContent = live ? '' : `Viewing ${t.toISOString().slice(0, 10)} ${pad(t.getUTCHours())}:00 UTC`;
 }
 
@@ -1602,6 +1727,7 @@ function setTime(t: Date | null) {
       else setStatus(id, { note: unavailable(def) });
     }
     rebuild();
+    renderLegend();
   }, 350);
 }
 const at = (date: string, hour: number) => new Date(`${date}T${pad(hour)}:00:00Z`);

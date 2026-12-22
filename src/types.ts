@@ -15,6 +15,8 @@ export interface Ctx {
   select: (layer: string, id: string | number | null) => void;
   /** Globe view: things can be drawn in space around the Earth. */
   globe?: boolean;
+  /** Newest (live) or selected day a dated NASA GIBS layer has, YYYY-MM-DD; undefined = not known. */
+  imageDay?: (appLayer: string) => string | undefined;
   /** Loaded data of another layer (if enabled and loaded). */
   layerData: (id: string) => unknown;
 }

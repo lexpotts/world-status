@@ -8,6 +8,8 @@ import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
 import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from './vessels.mjs';
 import { IdentityStore } from './identities.mjs';
 import { presentAt, SOL0, SOL_MS } from '../shared/missions.mjs';
+import { ARCHIVE_REACH, archiveRanges, gibsDomainUrl, parseGibsDomain } from './coverage.mjs';
+import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { ACARTIA_URL, byDay, inatUrl, mergeReports, parseReports, parseSightings, parseTags, REPORT_DAYS, SIGHTING_DAYS, SIGHTING_TAXA, TOPP_URL } from './marine.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
@@ -1193,7 +1195,27 @@ function parseTime(q) {
   return t;
 }
 
+/** Which times each satellite product and each relay archive has data for. */
+async function coverage() {
+  const gibs = {}, archive = {};
+  await Promise.all(Object.values(GIBS_DATED).map(async ([layer, level]) => {
+    // A product whose list can't be read is left out: the app then falls back to asking for yesterday.
+    try {
+      gibs[layer] = await cached(`gibs-dates:${layer}`, H, async () => {
+        const ranges = parseGibsDomain(await (await get(gibsDomainUrl(layer, level))).text());
+        if (!ranges.length) throw new Error(`no dates listed for ${layer}`);
+        return ranges;
+      }, { persist: true });
+    } catch (e) { console.warn('coverage:', e.message); }
+  }));
+  for (const [source, reach] of Object.entries(ARCHIVE_REACH)) archive[source] = archiveRanges(store().times(source), reach);
+  // With a FIRMS key any day since the first MODIS fires can be asked for.
+  if (process.env.FIRMS_MAP_KEY) archive['fires:viirs'] = [[Date.UTC(2000, 10, 1), Date.now()]];
+  return { gibs, archive };
+}
+
 export const routes = {
+  '/api/coverage': async () => [await cached('coverage', 5 * 60_000, coverage), 60],
   '/api/aircraft': async (q) => {
     const t = parseTime(q);
     if (t !== null) return [aircraftAt(t), 300];

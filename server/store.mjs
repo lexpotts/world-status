@@ -74,6 +74,8 @@ export class Store {
       snapAtOrBefore: q('SELECT t, enc, value FROM snapshots WHERE source = ? AND t <= ? ORDER BY t DESC LIMIT 1'),
       snapAtOrAfter: q('SELECT t, enc, value FROM snapshots WHERE source = ? AND t >= ? ORDER BY t ASC LIMIT 1'),
       snapLatest: q('SELECT t FROM snapshots WHERE source = ? ORDER BY t DESC LIMIT 1'),
+      snapTimes: q('SELECT t FROM snapshots WHERE source = ? ORDER BY t'),
+      seriesTimes: q('SELECT t FROM series WHERE source = ? ORDER BY t'),
       seriesPut: q('INSERT OR REPLACE INTO series (source, t, v1, v2, v3) VALUES (?, ?, ?, ?, ?)'),
       seriesRange: q('SELECT t, v1, v2, v3 FROM series WHERE source = ? AND t >= ? AND t <= ? ORDER BY t'),
       pruneOlder: q('DELETE FROM snapshots WHERE source = ? AND t < ?'),
@@ -104,6 +106,8 @@ export class Store {
     return blob.length;
   }
   has(source, t) { return !!this.q.snapHas.get(source, Math.round(t)); }
+  /** Every saved time of a source, snapshots or series. */
+  times(source) { return [...this.q.snapTimes.all(source), ...this.q.seriesTimes.all(source)].map((r) => r.t); }
   latestTime(source) { return this.q.snapLatest.get(source)?.t ?? null; }
   /** Snapshot closest to `t` within `maxGapMs` (either side), or null. */
   nearest(source, t, maxGapMs = Infinity) {

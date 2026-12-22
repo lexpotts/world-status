@@ -2,7 +2,7 @@
 // temperature, sea ice + ice flow, more imagery, geophysics and terrain.
 import { IconLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA } from './types';
-import { esc, fmt, gibs, GIBS_SRC, json, legendRamp, paletteLegend, ramp } from './util';
+import { esc, fmt, gibsDaily, GIBS_SRC, json, legendRamp, paletteLegend, ramp } from './util';
 
 const DAY = 86400_000;
 const rgb = (c: RGBA) => `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -241,7 +241,7 @@ const ozoneSat: RasterDef = {
   legend: paletteLegend('OMI_Ozone_DOAS_Total_Column'),
   desc: 'Total ozone measured by the OMI instrument on NASA’s Aura satellite: watch the Antarctic ozone hole open each September. Blank in polar night, since it needs sunlight. Published weeks late; live shows the newest day there is.',
   source: GIBS_SRC, maxzoom: 6, opacity: 0.7, historyStart: '2004-10-01T00:00:00Z', history: 'Daily since October 2004, except roughly the last month.',
-  tiles: (ctx) => gibs('OMI_Ozone_DOAS_Total_Column', 'GoogleMapsCompatible_Level6', 'png', ctx.time ? undefined : 'default')(ctx),
+  tiles: gibsDaily('ozone-sat', 'png'),
 };
 const monthStart = (ctx: Ctx, lagMonths: number) => {
   const d = ctx.time ?? new Date(Date.now() - lagMonths * 31 * DAY);
@@ -253,21 +253,21 @@ const temperatureRasters: RasterDef[] = [
     legend: paletteLegend('MODIS_Terra_Land_Surface_Temp_Day'),
     desc: 'How hot the ground itself is (MODIS Terra, daytime pass) — urban heat islands, deserts, heatwaves.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.75, history: 'Daily since 2000.',
-    tiles: gibs('MODIS_Terra_Land_Surface_Temp_Day', 'GoogleMapsCompatible_Level7', 'png'),
+    tiles: gibsDaily('lst', 'png'),
   },
   {
     id: 'airs-t', name: 'Surface air temperature (AIRS, daily)', group: 'Temperature', kind: 'raster', dated: true,
     legend: paletteLegend('AIRS_L3_Surface_Air_Temperature_Daily_Day'),
     desc: 'Satellite-retrieved near-surface air temperature, daytime orbit. Lags about 5 days.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.7, history: 'Daily since 2002.',
-    tiles: gibs('AIRS_L3_Surface_Air_Temperature_Daily_Day', 'GoogleMapsCompatible_Level6', 'png'),
+    tiles: gibsDaily('airs-t', 'png'),
   },
   {
     id: 'merra-t', name: 'Air temperature (MERRA-2, monthly)', group: 'Temperature', kind: 'raster',
     legend: paletteLegend('MERRA2_2m_Air_Temperature_Monthly'),
     desc: 'Monthly mean 2 m air temperature from NASA’s MERRA-2 reanalysis — compare months and decades.',
     source: GIBS_SRC, maxzoom: 6, opacity: 0.7, dated: true, history: 'Monthly since 1980 (uses the selected month; live shows two months ago).',
-    tiles: (ctx) => [`https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MERRA2_2m_Air_Temperature_Monthly/default/${monthStart(ctx, 2)}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`],
+    tiles: (ctx) => [`https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MERRA2_2m_Air_Temperature_Monthly/default/${ctx.imageDay?.('merra-t') ?? monthStart(ctx, 2)}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`],
   },
 ];
 interface TempSeries { months: [number, number][] }
@@ -337,7 +337,7 @@ const iceRasters: RasterDef[] = [
     legend: paletteLegend('GHRSST_L4_MUR_Sea_Ice_Concentration'),
     desc: 'Fraction of the sea surface covered by ice (GHRSST MUR analysis). Step through dates to watch it grow and melt.',
     source: GIBS_SRC, maxzoom: 7, opacity: 0.85, history: 'Daily since 2002.',
-    tiles: gibs('GHRSST_L4_MUR_Sea_Ice_Concentration', 'GoogleMapsCompatible_Level7', 'png'),
+    tiles: gibsDaily('sea-ice', 'png'),
   },
   {
     id: 'ice-velocity', name: 'Glacier & ice sheet flow speed', group: 'Ocean & ice', kind: 'raster',
@@ -355,7 +355,7 @@ const so2: RasterDef = {
   legend: paletteLegend('OMI_SO2_Middle_Troposphere'),
   desc: 'Sulfur dioxide in the middle troposphere (OMI) — tracks eruption plumes and degassing volcanoes.',
   source: GIBS_SRC, maxzoom: 6, opacity: 0.8, history: 'Daily since 2005.',
-  tiles: gibs('OMI_SO2_Middle_Troposphere', 'GoogleMapsCompatible_Level6', 'png'),
+  tiles: gibsDaily('so2', 'png'),
 };
 
 // ============================================================== vessel traffic (Global Fishing Watch)
@@ -364,7 +364,7 @@ const vesselTraffic: RasterDef = {
   desc: 'Where ships were over the 7 days ending at the selected date — all vessel types, including the open ocean, from satellite and coastal AIS. Brighter = busier. Data is about 4 days behind.',
   source: { label: 'Powered by Global Fishing Watch (non-commercial)', url: 'https://globalfishingwatch.org' },
   legend: legendRamp(['rgba(95,243,255,0.15)', 'rgba(95,243,255,0.55)', 'rgba(95,243,255,1)'], ['few', '', 'many vessels']),
-  history: 'Weekly windows back to 2012; live shows the latest published week (~4 days ago).',
+  historyStart: '2012-01-01T00:00:00Z', history: 'Weekly windows back to 2012; live shows the latest published week (~4 days ago).',
   maxzoom: 10, opacity: 1,
   tiles: async (ctx) => {
     const r = await json(`/api/gfw${ctx.time ? `?date=${ctx.date}` : ''}`);
@@ -402,7 +402,7 @@ const imagery: RasterDef[] = [
     id: 'truecolor-aqua', name: 'True color (MODIS Aqua, afternoon)', group: 'Imagery', kind: 'raster', dated: true,
     desc: 'Afternoon pass (13:30 local) — compare with Terra’s morning pass to see clouds and smoke move.',
     source: GIBS_SRC, maxzoom: 9, opacity: 1, history: 'Daily since 2002.',
-    tiles: gibs('MODIS_Aqua_CorrectedReflectance_TrueColor', 'GoogleMapsCompatible_Level9', 'jpg'),
+    tiles: gibsDaily('truecolor-aqua', 'jpg'),
   },
   {
     id: 's2cloudless', name: 'Sentinel-2 cloudless (high-res)', group: 'Imagery', kind: 'raster',

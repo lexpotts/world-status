@@ -20,6 +20,13 @@ Open http://localhost:5173. `npm run dev` starts two processes:
   CelesTrak) and holds the AIS ship socket.
 - **web** (Vite) — the front end; `/api/*` is proxied to the relay.
 
+## Dates: what's available and how old it is
+
+Sources don't all reach today. **Data dates** (under the time controls) shows a timeline for every layer
+that is on: click a bar to go to that time. A layer whose data isn't from the selected time says so, with a
+button to its nearest date. Live shows each satellite layer's newest complete day; a past date shows exactly
+that day or nothing.
+
 ## On your phone (same Wi-Fi)
 
 With the relay running (`npm run relay`), run `npm run web:lan` and open `http://<this computer's IP>:4173`.

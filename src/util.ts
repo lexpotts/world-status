@@ -1,3 +1,4 @@
+import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { PALETTES } from './legends.gen';
 // Small helpers shared by the layer modules (kept separate to avoid import cycles).
 import type { Ctx, RGBA } from './types';
@@ -45,4 +46,9 @@ export const paletteLegend = (key: string) => {
 export const gibs = (layer: string, tms: string, ext: 'jpg' | 'png', date?: string) => (ctx: Ctx) => [
   `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${date ?? ctx.date}/${tms}/{z}/{y}/{x}.${ext}`,
 ];
+/** A dated GIBS layer by app layer id: asks for the day it really has (see coverage.ts). */
+export const gibsDaily = (id: string, ext: 'jpg' | 'png') => (ctx: Ctx) => {
+  const [layer, level] = GIBS_DATED[id];
+  return gibs(layer, `GoogleMapsCompatible_Level${level}`, ext, ctx.imageDay?.(id))(ctx);
+};
 export const GIBS_SRC = { label: 'NASA GIBS / Worldview', url: 'https://worldview.earthdata.nasa.gov' };

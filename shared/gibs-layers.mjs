@@ -1,0 +1,21 @@
+// NASA GIBS products drawn by date: app layer id → [GIBS layer, tile matrix set level].
+// The relay asks GIBS which days each one really has (server/coverage.mjs).
+export const GIBS_DATED = {
+  'precip-sat': ['IMERG_Precipitation_Rate', 6],
+  cloudtop: ['MODIS_Terra_Cloud_Top_Temp_Day', 6],
+  truecolor: ['MODIS_Terra_CorrectedReflectance_TrueColor', 9],
+  'truecolor-viirs': ['VIIRS_NOAA20_CorrectedReflectance_TrueColor', 9],
+  'truecolor-aqua': ['MODIS_Aqua_CorrectedReflectance_TrueColor', 9],
+  aod: ['MODIS_Combined_MAIAC_L2G_AerosolOpticalDepth', 7],
+  'aerosol-index': ['OMPS_NOAA21_NadirMapper_AerosolIndex_380', 6],
+  co: ['AIRS_L2_Carbon_Monoxide_500hPa_Volume_Mixing_Ratio_Day', 6],
+  sst: ['GHRSST_L4_MUR_Sea_Surface_Temperature', 7],
+  'sst-anom': ['GHRSST_L4_MUR_Sea_Surface_Temperature_Anomalies', 7],
+  snow: ['MODIS_Terra_NDSI_Snow_Cover', 8],
+  'ozone-sat': ['OMI_Ozone_DOAS_Total_Column', 6],
+  lst: ['MODIS_Terra_Land_Surface_Temp_Day', 7],
+  'airs-t': ['AIRS_L3_Surface_Air_Temperature_Daily_Day', 6],
+  'merra-t': ['MERRA2_2m_Air_Temperature_Monthly', 6],
+  'sea-ice': ['GHRSST_L4_MUR_Sea_Ice_Concentration', 7],
+  so2: ['OMI_SO2_Middle_Troposphere', 6],
+};

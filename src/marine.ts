@@ -153,7 +153,7 @@ const tags: DeckDef<TagData> = {
   desc: 'Satellite-tag tracks of sharks, whales, seals, turtles, seabirds and fish, mostly in the Pacific. Not live: the archive ends in 2021. ' +
     'Pick a date from mid-2002 to early 2021 to see who was reporting then, with a 30-day trail; on any other date all tracks are drawn together. Click a trail or dot for details about that animal. Positions can be off by several km.',
   source: { label: 'TOPP / Stanford, via NOAA CoastWatch', url: 'https://coastwatch.pfeg.noaa.gov/erddap/tabledap/gtoppAT.html' },
-  history: 'June 2002 to February 2021; most tags 2003–2017.',
+  history: 'June 2002 to March 2021; most tags 2003–2017.',
   legend: `<div class="chips">${Object.values(GROUPS).map(([c, l]) => chip(c, l)).join('')}<span>clicked animal: ● end of day</span>${ring('last known')}</div>`,
   load: () => (tagCache ??= json<TagData>('/api/tags').catch((e) => { tagCache = null; throw e; })),
   count: (d) => `${fmt(d.animals.length)} animals in the archive`,

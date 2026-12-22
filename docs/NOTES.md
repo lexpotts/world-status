@@ -23,6 +23,9 @@ src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protoc
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
 src/magnetosphere.ts Field line and magnetic bubble layers, side-view card
 src/solar.ts         Point where the Sun is overhead
+src/coverage.ts      Which times each layer has (DATES, one entry per layer), what's shown, nearest data
+server/coverage.mjs  Date ranges from NASA's per-layer lists and the relay archive (/api/coverage)
+shared/gibs-layers.mjs  Dated NASA GIBS products (app and relay)
 src/marine.ts        Marine life layers: tagged animals (and the clicked animal's card), sightings, whale pods
 src/animals.ts       Species notes for the animal card (hand-written; every name in the tag archive has one)
 src/missions.ts      Other worlds: mission timeline, jump-to times, rover position at a time (no DOM)
@@ -271,3 +274,13 @@ Satellites keep normal depth (they're at altitude). Don't remove any of this wit
 - CARTO basemap: move to a free API key before they enforce it (see SERVICES.md).
 - GIBS answers HTTP 500 (not 404) for some tiles with no data (e.g. aerosol over the poles or
   at night), so MapLibre logs `AJAXError (500)` in the console. Harmless; tiles just stay empty.
+
+## Data dates
+
+- Every layer needs a `DATES` entry in `src/coverage.ts` (a test checks). New daily GIBS layers go in
+  `shared/gibs-layers.mjs` and use `gibsDaily(id, ext)`.
+- GIBS answers 404 for a day it doesn't have, so a lagging product used to look like an empty layer (Terra
+  stopped on 2 Dec 2026). `/api/coverage` reads each product's `DescribeDomains` list (hourly, kept in the store).
+- Live = newest day before today; a chosen time = that day or nothing, never a silent substitute.
+- Archive ranges are widened by how far each lookup reaches (`ARCHIVE_REACH`). Change one, change the other.
+- The clock moves in whole hours: `nearestTime` only returns hours that a range really covers.
