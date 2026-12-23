@@ -137,6 +137,16 @@ speed, but where it points is only known around the 1989 flyby and, roughly, Jun
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 
+**Venus** keeps its radar maps, and over them you can color:
+- **Clouds in ultraviolet** and **cloud-top temperature**: real pictures from Japan's Akatsuki, the one closest to the selected
+  time, from December 2015 on (one button shows the giant wave of 7 December 2015). Only what the spacecraft could see is filled in.
+- **Wind at the cloud tops**, about 100 m/s to the west, averaged by time of day.
+- **Temperature, pressure and density of the air at the ground**, worked out from the height of the ground and what landers measured.
+- **How many volcanoes** (all 85,000 in the catalog) and **crust thickness**.
+
+Also on Venus: signs of recent eruptions, the largest volcanoes, the paths of the two Vega balloons (1985), where the solar wind is turned
+aside (Globe view), and charts of the wind since 2015 and of the air five probes fell through. Venus has no moons and no magnetic field.
+
 **Mars** keeps its photo and elevation maps, and over any of them you can color:
 - **Ground temperature** and **air pressure** for the selected hour and season (a weather model steered by spacecraft
   readings, for a typical year), and **dust** as it was, every five Mars days from September 2006 to February 2021. Other

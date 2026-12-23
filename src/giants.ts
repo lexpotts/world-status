@@ -2,6 +2,7 @@
 // maps colored over the clouds, and rings. Each planet's own data: jupiter.ts, outer.ts and mars.ts. No map drawing here; see main.ts.
 // Longitudes are east positive; latitudes planetocentric, IAU north up; lengths in the planet's equatorial radii.
 import { add, cross, dipoleAxis, fieldLocal, fromLonLat, RE_KM, toLonLatAlt, traceLine, unit, type Field, type Vec } from './geomagnetic';
+import type { TrackRow } from './context';
 import { splitDateLine } from './magnetosphere';
 
 export type RGB = [number, number, number];
@@ -94,6 +95,8 @@ export interface Measure {
   turns?: boolean;
   /** Changes with time: which picture to show at a moment. `value` is then given that number. */
   frame?: (t: number) => number;
+  /** Pictures fetched one at a time: is this one here yet, and get it. */
+  picture?: { has: (frame: number) => boolean; load: (frame: number) => Promise<void> };
   /** What `when` should say at a moment, if that changes. */
   whenAt?: (t: number) => string;
   note: string;
@@ -125,7 +128,7 @@ export const measureWhen = (m: Measure, t: number) => m.whenAt?.(t) ?? m.when;
 export const measureLegend = (m: Measure, t: number) =>
   `<div class="legend-item"><b>${m.short} <span class="dim">(${m.unit})</span></b><div class="ramp" style="background:linear-gradient(90deg,${m.ramp.map((c) => `rgb(${c})`).join(',')})"></div><div class="ramp-labels"><span>${m.domain[0]}</span><span>${(m.domain[0] + m.domain[1]) / 2}</span><span>${m.domain[1]}</span></div><div class="dim">${measureWhen(m, t)}</div></div>`;
 export const linesLegend = (g: World) =>
-  `<div class="legend-item"><b>Magnetic field lines</b><div class="chips">${g.linesLegend ?? `${g.magnet.shells.map(([L, c]) => `<span><i style="background:rgb(${c})"></i>${L}</span>`).join('')}<span>reach, ${g.name} radii from center</span>`}</div></div>`;
+  `<div class="legend-item"><b>Magnetic field lines</b><div class="chips">${g.linesLegend ?? `${(g.magnet?.shells ?? []).map(([L, c]) => `<span><i style="background:rgb(${c})"></i>${L}</span>`).join('')}<span>reach, ${g.name} radii from center</span>`}</div></div>`;
 
 
 // ---------------------------------------------------------------- rings
@@ -214,7 +217,10 @@ export interface World {
   id: string; name: string;
   /** Equatorial radius, km, and the polar radius as a fraction of it. */
   radiusKm: number; flat: number;
-  magnet: Pick<Magnet, 'lines' | 'shells'>;
+  /** Left out where there is no field to draw. */
+  magnet?: Pick<Magnet, 'lines' | 'shells'>;
+  /** Where the sun is over the planet around a moment, for one without moons; the others get it with their moons. */
+  sunTrack?: (t: number) => TrackRow[];
   /** Color key for the field lines, if it isn't how far out they reach. */
   linesLegend?: string;
   /** What the map without a measurement is called. */
@@ -227,7 +233,7 @@ export interface World {
   /** How far east of its place in `magnet` the field has turned by a moment, degrees: only where the planet's spin is known better than the maps count it. */
   turn?: (t: number) => number;
   /** Under the field line switch while it is on. */
-  linesNote: string;
+  linesNote?: string;
   measures: Measure[];
   rings?: Rings;
   /** Switches for what only this planet has. */

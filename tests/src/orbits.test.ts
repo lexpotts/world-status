@@ -4,6 +4,7 @@ import type { TrackRow } from '../../src/context';
 import { coldest, depthAt, depthChart } from '../../src/depths';
 import { JUPITER } from '../../src/jupiter';
 import { MARS } from '../../src/mars';
+import { VENUS } from '../../src/venus';
 import { darkness, moonsAt, orbitCircle, sunlight, sunNote } from '../../src/orbits';
 import { glowAt, NEPTUNE, SATURN, URANUS } from '../../src/outer';
 import { DEPTHS, GLOW } from '../../src/outer.gen';
@@ -92,6 +93,6 @@ describe('temperatures', () => {
     }
   });
   test('every planet’s fold-outs have their own names', () => {
-    for (const g of [MARS, JUPITER, SATURN, URANUS, NEPTUNE]) { expect(new Set(g.charts.map((c) => c.id)).size).toBe(g.charts.length); for (const c of g.charts) expect(c.html()).toMatch(/chart-svg|<img|isn’t available/); }
+    for (const g of [VENUS, MARS, JUPITER, SATURN, URANUS, NEPTUNE]) { expect(new Set(g.charts.map((c) => c.id)).size).toBe(g.charts.length); for (const c of g.charts) expect(c.html()).toMatch(/chart-svg|<img|isn’t available/); }
   });
 });

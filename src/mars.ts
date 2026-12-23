@@ -205,13 +205,14 @@ export function conic(focus: number, e: number, l: number) {
     return Math.hypot(...point((a + b) / 2));
   };
 }
+export const WIND_LEGEND = '<span><i style="background:rgb(90,180,255)"></i>where the solar wind is turned aside</span><span><i style="background:rgb(255,170,90)"></i>bow shock</span>';
 /** Vignes et al. 2000, from Mars Global Surveyor. */
 export const BUBBLE = { edge: conic(0.78, 0.9, 0.96), shock: conic(0.64, 1.03, 2.04) };
 
 // ---------------------------------------------------------------- charts
 const W = 288, LEFT = 34, RIGHT = 8;
 /** Follow the pointer: `at` is given the place along the chart (0 to W) and says where to put the line, and the text. */
-function wireAcross(root: ParentNode, at: (x: number) => [number, string]) {
+export function wireAcross(root: ParentNode, at: (x: number) => [number, string]) {
   const svg = root.querySelector<SVGSVGElement>('.chart-svg'), out = root.querySelector<HTMLElement>('.chart-read'), line = root.querySelector<SVGLineElement>('.chart-cross');
   if (!svg || !out || !line) return;
   const show = (e: PointerEvent) => {
@@ -222,11 +223,11 @@ function wireAcross(root: ParentNode, at: (x: number) => [number, string]) {
   svg.addEventListener('pointermove', show);
   svg.addEventListener('pointerdown', show);
 }
-const timeAxis = (from: number, to: number) => ({
+export const timeAxis = (from: number, to: number) => ({
   x: (t: number) => LEFT + ((t - from) / (to - from)) * (W - LEFT - RIGHT),
   t: (x: number) => from + ((Math.max(LEFT, Math.min(W - RIGHT, x)) - LEFT) / (W - LEFT - RIGHT)) * (to - from),
 });
-const years = (ax: ReturnType<typeof timeAxis>, list: number[], y: number) => list.map((v) => `<text x="${ax.x(Date.UTC(v, 0, 1))}" y="${y}" text-anchor="middle">${v}</text>`).join('');
+export const years = (ax: ReturnType<typeof timeAxis>, list: number[], y: number) => list.map((v) => `<text x="${ax.x(Date.UTC(v, 0, 1))}" y="${y}" text-anchor="middle">${v}</text>`).join('');
 
 const DTOP = 26, DH = 92, DMAX = 5, dAxis = timeAxis(Date.UTC(2006, 0, 1), Date.UTC(2021, 6, 1)), dy = (v: number) => DTOP + (1 - v / DMAX) * DH;
 const usualAt = (ls: number) => bySeason(ls, (s) => DUST_USUAL[s]);
@@ -346,7 +347,7 @@ const EXTRAS: Extra[] = [
     note: (t) => `${t < Date.parse(QUAKES[0][1]) ? 'None had been placed yet at the selected time. ' : ''}The ones that could be placed, up to the selected time. InSight listened from 2018 to 2022 and heard over 1,300, but with one seismometer few can be located, and those only to within a few hundred km. Most come from Cerberus Fossae, a set of young cracks. Sources: ${link('https://doi.org/10.1029/2021JE007067', 'Drilleau et al. 2022')} (CC BY 4.0), ${link('https://doi.org/10.1029/2023GL103619', 'Fernando et al. 2023')}, ${link('https://www.uahirise.org/ESP_073077_2155', 'HiRISE')}.`,
   },
   {
-    id: 'bubble', label: 'Solar wind boundary', on: false, globe: true, side: true, legend: '<span><i style="background:rgb(90,180,255)"></i>where the solar wind is turned aside</span><span><i style="background:rgb(255,170,90)"></i>bow shock</span>',
+    id: 'bubble', label: 'Solar wind boundary', on: false, globe: true, side: true, legend: WIND_LEGEND,
     note: () => `With no planet-wide field, Mars has no real magnetic bubble. The solar wind runs into the upper air itself and is turned aside only about 1,000 km up on the day side; Earth holds it off at some 60,000 km. Unprotected, Mars has lost most of its air to space. Average size and shape from Mars Global Surveyor; it moves in and out with the wind. Source: ${link('https://doi.org/10.1029/1999GL010703', 'Vignes et al. 2000')}.`,
     draw: (_, sun) => (sun ? bubbleDrawing(BUBBLE.edge, BUBBLE.shock, sun, -4) : {}),
   },

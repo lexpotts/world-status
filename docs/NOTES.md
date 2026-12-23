@@ -20,14 +20,15 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
-src/giants.ts        Shared by the worlds with measurements (giant planets, Mars): field lines and strength, measured maps, rings
+src/giants.ts        Shared by the worlds with measurements (giant planets, Venus, Mars): field lines and strength, measured maps, rings
 src/orbits.ts        Moons' orbits, night side and sunlight on the giant planets
 src/depths.ts        Temperature by depth chart (Saturn, Uranus, Neptune)
 src/saturn.ts        Only Saturn: magnetic bubble, Enceladus's gas, auroras, lightning storms; src/saturn.gen.ts is generated
 src/uranus.ts        Only Uranus: field by date, auroras, magnetic bubble, cooling; src/uranus.gen.ts is from scripts/gen-uranus.py
 src/neptune.ts       Only Neptune: field by date, auroras, bubble, clouds, dark spots, heat; src/neptune.gen.ts is from scripts/gen-neptune.py
 src/mars.ts          Mars: calendar, weather and ground maps, frost, quakes, charts; src/mars.gen.ts and public/mars/*.bin are from scripts/gen-mars.py
-src/bubble.ts        Lines for a planet's magnetic bubble and shock (Saturn, Uranus, Neptune, Mars)
+src/venus.ts         Venus: sun position, cloud pictures by date, ground air, volcanoes, balloons, charts; src/venus.gen.ts and public/venus/ are from scripts/gen-venus.py
+src/bubble.ts        Lines for a planet's magnetic bubble and shock (Saturn, Uranus, Neptune, Venus, Mars)
 src/outer.ts         Saturn, Uranus, Neptune: fields, winds, rings, JWST chart; src/outer.gen.ts is generated
 src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
@@ -392,6 +393,31 @@ The app fetches the `.bin` files and Curiosity's weather when Mars is first open
   direction from InSight; the same sum gives the published place of S0173a.
 - **Solar wind boundary**: bow shock numbers (Vignes et al. 2000) were confirmed in a 2022 review. The inner boundary's (0.78, 0.90, 0.96) were
   typed from memory, as the paper couldn't be opened; they give 1.29 and 1.47 radii, in line with published 1.2-1.3. Check them if you get the paper.
+
+## Venus
+
+`python scripts/fetch-venus.py <folder>` (about 5 GB passes through, 0.5 GB is kept; needs `numpy`, `scipy`, `pyfive`), then
+`python scripts/gen-venus.py <folder> [ground|clouds]` (also `pillow`) rebuild `src/venus.gen.ts` and `public/venus/`.
+- **Cloud pictures** are fetched one at a time: a `Measure` with `picture` says whether a `frame` is here and how to get it. The old picture
+  stays up while the next loads.
+- **Which pictures**: one ultraviolet picture per Akatsuki orbit (about 11 days), on the day with the most cloud winds, which means a good sunlit view, and
+  the infrared one nearest in time. Views under 12% (ultraviolet) or 20% (infrared) of the planet are left out, so there are gaps.
+- **Picture values**: ultraviolet is evened out with Minnaert's law fitted to each picture, then stretched, so brightness can't be compared
+  between dates. Infrared has one correction for the slanted view, the middle of all pictures' fits. Gray under 12 means not seen.
+- **JAXA's server doesn't serve parts of files**, so whole ones (14 MB each) are read. Use the `l3b`/`l3d` files; `l3bx`/`l3dx` only hold checks.
+- **Sun** (`venusSun`): computed, no Horizons requests; tests hold it to 0.05°. Venus has no moons, so `World.sunTrack` stands in for `/api/moons`.
+- **Time of day runs backward**: the sun moves east over Venus, so places to the east are earlier in the day. The wind file's own longitudes agree.
+- **Ground air**: pressure by height is fitted to three Pioneer probes, placed by the height map; temperature by pressure is Vega 2's, the only thermometer that
+  worked to the ground. The Pioneer tables below 13 km are estimates and run up to 10 °C cooler. The north probe's heights look measured from the
+  planet's average, not its landing site, so it isn't used in the fit.
+- **Recent eruptions**: Sif and Niobe are placed by the masks in the paper's data (Zenodo 10875314). Maat's vent and Idunn are at the volcano's center.
+  Hot spots in Ganis Chasma (2008-09) are left out: no page we could open gives their coordinates.
+- **Volcano catalog**: version 1 (2022, doi 10.7936/77ps-1s85). Version 2 (2023, doi 10.7936/8xy0-x885) exists, also about 85,000 features;
+  its files need fetching by hand from WashU's site.
+- **Unexplained**: one automated screenshot run (balloon button, four scenes loading at once) logged a page error whose text was cut off
+  (`at Generator.next`). The picture was right and later repeats were clean. If it comes back, keep the full text.
+- **Solar wind boundary**: the shock's focus and shape are from Garnier et al. 2026 and its size from Zhang et al. 2007 (read in search results and
+  that preprint, not the original). The inner edge, 1.1 radii, is read off the middle of a plot in the preprint; behind the planet it is just a tube.
 
 ## Data dates
 
