@@ -23,6 +23,7 @@ src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protoc
 src/giants.ts        Shared by the giant planets: field lines and strength, measured maps, rings
 src/orbits.ts        Moons' orbits, night side and sunlight on the giant planets
 src/depths.ts        Temperature by depth chart (Saturn, Uranus, Neptune)
+src/saturn.ts        Only Saturn: magnetic bubble, Enceladus's gas, auroras, lightning storms; src/saturn.gen.ts is generated
 src/outer.ts         Saturn, Uranus, Neptune: fields, winds, rings, JWST chart; src/outer.gen.ts is generated
 src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
@@ -334,6 +335,18 @@ hover and all three views pick it up. Checked, so keep it so:
 - **Moons and sun** (`/api/moons`, `src/orbits.ts`): Horizons quantities 14, 15 and 20 seen from each moon, in 6-hour stretches kept in
   the store. The sun's latitude in quantity 15 is square to the surface, which is what lighting needs, so it isn't
   converted; `sunlight` does the flattening. Orbits are circles through the moon in its plane, so not for Nereid.
+- **What only one planet has** goes in `Giant.extras` (`Extra` in `giants.ts`): a switch, a note, a legend and a `draw` that returns
+  lines on the clouds, lines in space, labels or a `Fog`. The panel, all three views and saved settings (`extras`) pick it up.
+- **Saturn's extras** (`python -I scripts/gen-saturn.py <download folder> [folder with cdflib]` rebuilds `src/saturn.gen.ts`):
+  - Bubble: the flare (0.578) is our fit to the middle distance in each 15° of angle, treated as round. Published models flare more;
+    Kanani 2010's coefficients couldn't be checked (the publisher blocks scripts). The shock's eccentricity (0.84) is Went 2011's.
+    A day with crossings uses that day's median, scaled along those curves to the point facing the sun.
+  - Gas: density comes by field line (L) and latitude, so a place at distance r is on L = r / cos²(latitude). Inside 2.4 radii it is a
+    model's guess, so it's left out.
+  - Auroras: circle radii (15.2° and 16.1°) are Carbary 2012's as quoted in search results, and the offsets (1.5° and 2.5°, toward
+    03:00 local time) are the middles of the ranges in its abstract. The full paper wasn't readable from here.
+  - Lightning: the big files are read only at their first and last lines. Storm latitudes follow Imai 2026; no longitudes in the data.
+- `horizonsTrack` asks once more after a 503: Horizons turns requests away for a moment when it's busy.
 - Marks in space need `FAR_MARK`: otherwise labels shrink with distance until unreadable.
 - USGS's Uranus and Neptune maps are simulated and its Saturn map is a hand-made composite, so we don't use them.
 - `planetImages` must hold pictures in main memory (`addPlanetImage`). Cutting tiles from an `ImageBitmap` reads

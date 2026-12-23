@@ -320,6 +320,13 @@ $$EOE
     await api('/api/moons?body=uranus&time=2026-12-23T05:00:00Z');
     expect(calls.filter((u) => u.includes('horizons'))).toHaveLength(5);
   });
+  test('moons: when Horizons is busy, each request is tried once more', async () => {
+    const row = ' 2026-Dec-23 00:00, , , 147.0,  1.0,  279.0,  74.7,  0.001,  0.004,', seen = new Set();
+    upstream = [[/horizons\.api/, (u) => { const first = !seen.has(String(u)); seen.add(String(u)); return first ? new Response('busy', { status: 503 }) : text(table('East', [row])); }]];
+    const { status, body } = await api('/api/moons?body=neptune&time=1991-01-01T00:00:00Z');
+    expect(status).toBe(200);
+    expect(body.moons).toHaveLength(2);
+  }, 15_000);
   test('moons: worlds without any are a 400, and a failed answer is not kept', async () => {
     for (const b of ['mars', 'constructor']) expect((await api(`/api/moons?body=${b}`)).status).toBe(400);
     upstream = [[/horizons\.api/, () => text('No ephemeris for target "Proteus" prior to A.D. 1600')]];

@@ -14,7 +14,7 @@ import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
 import { addPlanetImage, BODIES, bodyById, imageTile, mercLat, planetImages, shownLayer, usgsTile, type Body } from './planets';
-import { linesLegend, measureLegend, paintMeasure, paintRings, ringCircle, ringMesh, type Giant, type GiantLine, type Measure, type RingSheet } from './giants';
+import { linesLegend, measureLegend, paintFog, paintMeasure, paintRings, ringCircle, ringMesh, sliceMesh, type Drawing, type Extra, type Fog, type Giant, type GiantLine, type Measure, type RingSheet } from './giants';
 import { JUPITER } from './jupiter';
 import { NEPTUNE, SATURN, URANUS } from './outer';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
@@ -78,6 +78,8 @@ const state = {
   moons: (saved.moons ?? true) as boolean,
   /** Giant planets: shade the night side. */
   planetNight: (saved.planetNight ?? true) as boolean,
+  /** Giant planets: what only one of them has, by `planet-id`; missing = that one's own default. */
+  extras: (saved.extras ?? {}) as Record<string, boolean>,
 };
 function persist() {
   try {
@@ -88,7 +90,7 @@ function persist() {
       openGroups: state.openGroups, closedControls: state.closedControls,
       body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
       planetGrid: state.planetGrid, planetCraft: state.planetCraft,
-      measures: state.measures, measureOpacity: state.measureOpacity, fieldLines: state.fieldLines, rings: state.rings, moons: state.moons, planetNight: state.planetNight,
+      measures: state.measures, measureOpacity: state.measureOpacity, fieldLines: state.fieldLines, rings: state.rings, moons: state.moons, planetNight: state.planetNight, extras: state.extras,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -152,6 +154,7 @@ const overlay = new MapboxOverlay({
       const m = object as MoonNow;
       return { html: `<b>${m.name}</b> <span class="dim">${(Math.round(m.km / 1000) * 1000).toLocaleString('en-US')} km from the center · over ${fmtLatLon(m.lat, m.lon)}${bodyById(m.name.toLowerCase()) ? ' · click to go there' : ''}</span><br>${esc(m.note)}`, className: 'tip' };
     }
+    if (layer.id === 'planet-extra-ground') return { html: object.tip, className: 'tip' };
     if (layer.id === 'planet-sites') {
       const s = object.site, when = (iso: string) => iso.slice(0, 10);
       const what = s.kind === 'entry' ? `entered the atmosphere ${when(s.at)}${object.mission.id === 'galileoprobe' ? ' · click for its readings' : ''}` : s.kind === 'impact' ? `impact ${when(s.at)}` : `landed ${when(s.at)}${s.end ? ` · last contact ${when(s.end)}` : ' · still working'}`;
@@ -703,6 +706,7 @@ function applyView() {
   document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
   (document.getElementById('proj') as HTMLSelectElement).disabled = !atlasOn;
   if (styleReady) rebuild(); // some overlays exist only in one view (the Sun's image sheet)
+  if (styleReady && currentBody()) { renderExtraNotes(currentBody()!); renderLegend(); }
   updateBodyScale();
 }
 
@@ -895,7 +899,11 @@ function renderLegend() {
     const surfaceChip = !g && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
       ? `<div class="legend-item"><b>On the surface</b><div class="chips"><span><i style="background:rgb(${KIND_RGB.lander});border:1.5px solid #fff"></i>lander working ${when}</span><span><i style="background:rgba(${KIND_RGB.lander},.6);border:1.5px solid #1e1400"></i>silent</span><span><i style="background:rgb(${KIND_RGB.rover})"></i>rover</span><span><i style="background:rgb(${TRAVERSE_RGB});border-radius:0;height:2px;width:12px"></i>drive so far</span><span><i style="background:rgb(255,95,95)"></i>impact</span></div></div>`
       : '';
-    $('#legend').innerHTML = giant + craftChip + surfaceChip + (state.planetFeatures && b && landmarks(b).length
+    // Only what is on the map right now: a lightning storm may not be flashing, and some things need the Globe view.
+    const sunAt = b && moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null;
+    const shown = b ? extrasOn(b).filter((x) => (!x.globe || state.view === 'globe') && Object.values(x.draw(bodyTime(b), sunAt ? [sunAt[0], sunAt[1]] : null)).some((v) => !Array.isArray(v) || v.length)) : [];
+    const extraChip = shown.length ? `<div class="legend-item"><b>Only on ${esc(b!.name)}</b><div class="chips">${shown.map((x) => x.legend).join('')}</div></div>` : '';
+    $('#legend').innerHTML = giant + extraChip + craftChip + surfaceChip + (state.planetFeatures && b && landmarks(b).length
       ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips">${currentBody()!.sun
         ? '<span><i style="background:rgb(255,120,60)"></i>numbered active region (sunspot group)</span>'
         : '<span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span>'}</div></div>`
@@ -1145,7 +1153,13 @@ datesBox.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && datesOpen) { datesOpen = false; renderDates(); } });
-for (const box of [panel, datesBox, info]) box.addEventListener('click', (e) => {
+for (const box of [panel, datesBox, info, $('#planet-panel')]) box.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).dataset.act === 'giant-side') {
+    const b = currentBody(), sun = b && moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null;
+    document.body.classList.add('panel-collapsed'); // it needs the whole window; ☰ brings the panel back
+    if (sun) map.flyTo({ center: [((sun[0] + 90 + 540) % 360) - 180, 0], zoom: -2, bearing: sun[1], pitch: 0 }); // the sun straight to the left
+    return;
+  }
   const t = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]')?.dataset.jump;
   if (t) setTime(t === 'live' ? null : new Date(+t));
 });
@@ -1199,7 +1213,8 @@ async function loadMoons(b: Body) {
     moonNote = '';
   } catch (err: any) {
     if (token !== moonToken || state.body !== b.id) return;
-    moonNote = `Moons and sunlight unavailable (${err.message || err}).`;
+    console.warn('moons:', err);
+    moonNote = 'The moons’ places and the sun’s direction aren’t available right now: JPL Horizons didn’t answer. Change the time or reload to try again.';
   }
   moonsChanged(b);
   renderLegend();
@@ -1217,7 +1232,29 @@ const sunlightNow = (b: Body) => {
   return g && moonData?.body === b.id ? sunlight(moonData.sun, bodyTime(b), g.flat) : null;
 };
 const moonsNow = (b: Body): MoonNow[] => (state.moons && moonData?.body === b.id ? moonsAt(moonData, bodyTime(b)) : []);
+// ---- what only one giant planet has
+const extrasOn = (b: Body): Extra[] => (giantOf(b)?.extras ?? []).filter((x) => state.extras[`${b.id}-${x.id}`] ?? x.on);
+/** Everything switched on, put together, around the moment shown. */
+function extrasNow(b: Body): Required<Omit<Drawing, 'fog'>> & { fogs: Fog[] } {
+  const at = moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null, all = extrasOn(b).map((x) => x.draw(bodyTime(b), at ? [at[0], at[1]] : null));
+  return { ground: all.flatMap((d) => d.ground ?? []), labels: all.flatMap((d) => d.labels ?? []), space: all.flatMap((d) => d.space ?? []), fogs: all.flatMap((d) => d.fog ?? []) };
+}
+const fogParts = new Map<string, { id: string; image: HTMLCanvasElement; mesh: ReturnType<typeof ringMesh> }[]>();
+/** A flat sheet along the equator and four standing slices. */
+function fogSheets(id: string, f: Fog) {
+  if (!fogParts.has(id)) {
+    const slice = paintFog(f);
+    fogParts.set(id, [{ id: 'flat', image: paintRings({ inner: f.inner, outer: f.outer, steps: 512, rgba: (r) => f.rgba(r, 0) }), mesh: ringMesh(f.inner, f.outer) },
+      ...[0, 90, 180, -90].map((lon) => ({ id: String(lon), image: slice, mesh: sliceMesh(lon, f.inner, f.outer, f.lat) }))]);
+  }
+  return fogParts.get(id)!;
+}
+function renderExtraNotes(b: Body) {
+  for (const x of extrasOn(b)) { const el = document.getElementById(`extra-${x.id}`); if (el) el.innerHTML = extraNote(x, b); }
+}
+const extraNote = (x: Extra, b: Body) => `${x.globe && state.view !== 'globe' ? 'Drawn in Globe view. ' : ''}${x.note(bodyTime(b))}${x.side && state.view === 'globe' ? ' <button class="link" data-act="giant-side">See it from the side</button>' : ''}`;
 function renderSunNote(b: Body) {
+  renderExtraNotes(b);
   const el = document.getElementById('sun-note'), s = sunlightNow(b);
   if (el) el.textContent = s ? sunNote(s) : moonNote;
 }
@@ -1392,6 +1429,11 @@ function planetAtlasSets(): PointSet[] {
     sets.push({ id: 'planet-field', version: b.id, points,
       lines: () => g.magnet.lines().flatMap((l) => l.ground.map((coords) => ({ coords, color: [...l.color, 150] as RGBA, width: 1 }))) });
   }
+  const extra = extrasNow(b).ground;
+  if (extra.length) {
+    sets.push({ id: 'planet-extra', version: `${b.id}:${bodyTime(b)}:${extra.length}:${extra[0].path[0]}`, points,
+      lines: () => extra.map((l) => ({ coords: l.path, color: l.color, width: l.width * 0.8 })) });
+  }
   if (state.planetCraft) {
     const paths = surfaceSites(b).filter((s) => s.path && s.path.length > 1);
     if (paths.length) sets.push({ id: 'planet-traverse', version: `${traverses.size}:${bodyTime(b)}`, points,
@@ -1443,6 +1485,14 @@ function planetDeckLayers() {
       ? new MeshBitmapLayer({ id: `planet-rings:${g.id}`, image: s.image, mesh: s.mesh, bounds: s.bounds as any, extensions: FAR, parameters: IN_SPACE as any })
       : new PathLayer<NonNullable<typeof circles>[number]>({ id: `planet-rings:${g.id}`, data: circles, getPath: (c) => ringCircle(c.r).flat(), getColor: (c) => c.color, getWidth: 1.4, ...SPACE_LINE }));
   }
+  const extra = extrasNow(b);
+  if (globe) {
+    for (const f of extra.fogs) for (const s of fogSheets(b.id, f)) out.push(new MeshBitmapLayer({ id: `planet-extra-fog-${s.id}:space`, image: s.image, mesh: s.mesh, bounds: [[0, 0], [0, 1], [1, 1], [1, 0]] as any, extensions: FAR, parameters: IN_SPACE as any }));
+    if (extra.space.length) out.push(new PathLayer<(typeof extra.space)[number]>({ id: 'planet-extra-lines:space', data: extra.space, getPath: (l) => l.path.flat(), getColor: (l) => l.color, getWidth: (l) => l.width, ...SPACE_LINE }));
+  }
+  if (extra.ground.length) out.push(new PathLayer<(typeof extra.ground)[number]>({ id: 'planet-extra-ground', data: extra.ground, pickable: true, getPath: (l) => l.path, getColor: (l) => l.color, getWidth: (l) => l.width, widthUnits: 'pixels', jointRounded: true }));
+  if (extra.labels.length) out.push(new TextLayer<(typeof extra.labels)[number]>({ id: 'planet-extra-labels', data: facing(extra.labels), getPosition: (l) => [l.lon, l.lat], getText: (l) => l.text, getSize: 12, getColor: (l) => l.color, getPixelOffset: [0, -14], getTextAnchor: 'middle', getAlignmentBaseline: 'center',
+    outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT }));
   // Moons: in Globe view where they really are, on their orbits; on flat maps, the point beneath each.
   const moons = moonsNow(b);
   if (g && moons.length) {
@@ -1616,6 +1666,7 @@ function setPlanetLabels(b: Body | null) {
         .map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: `rgb(${featureColor(f.kind)})` }))
       : []),
     ...(b && state.planetCraft ? surfaceSites(b).map((s) => ({ lon: s.lon, lat: s.lat, name: s.name, color: `rgba(${siteColor(s).slice(0, 3)},${s.active ? 1 : 0.65})` })) : []),
+    ...(b ? extrasNow(b).labels.map((l) => ({ lon: l.lon, lat: l.lat, name: l.text, color: `rgb(${l.color.slice(0, 3)})`, plain: true })) : []),
     ...(b ? moonsNow(b).map((m) => ({ lon: m.lon, lat: m.lat, name: m.name, color: `rgb(${MOON_RGB})` })) : []),
     ...(b && state.planetCraft ? craftMarkers(b).map((m) => ({ lon: m.lon, lat: m.lat, name: m.name, color: `rgb(${CRAFT_RGB})` })) : []),
   ];
@@ -1741,6 +1792,7 @@ function giantControls(b: Body, g: Giant) {
     <p class="hint" id="sun-note"></p>
     <label class="pl"><input type="checkbox" id="jl" ${state.fieldLines ? 'checked' : ''}> Magnetic field lines</label>
     ${state.fieldLines ? `<p class="hint">${g.linesNote}</p>` : ''}
+    ${(g.extras ?? []).map((x) => { const on = extrasOn(b).includes(x); return `<label class="pl"><input type="checkbox" data-extra="${x.id}" ${on ? 'checked' : ''}> ${x.label}</label>${on ? `<p class="hint" id="extra-${x.id}">${extraNote(x, b)}</p>` : ''}`; }).join('')}
     <h3 class="ph">Measured</h3>
     ${radio('', 'Clouds only')}${g.measures.map((x) => radio(x.id, x.label)).join('')}
     ${m ? `<label class="pl">Color strength <input type="range" id="jo" min="0.2" max="1" step="0.05" value="${state.measureOpacity}"></label><p class="hint">${m.when}. ${m.note}</p>` : ''}
@@ -1766,6 +1818,7 @@ function wireGiant(el: HTMLElement, b: Body, g: Giant) {
   el.querySelector<HTMLInputElement>('#jm')!.addEventListener('change', (e) => { state.moons = (e.target as HTMLInputElement).checked; setPlanetLabels(b); redraw(); });
   el.querySelector<HTMLInputElement>('#jn')!.addEventListener('change', (e) => { state.planetNight = (e.target as HTMLInputElement).checked; setPlanetNight(b); redraw(); });
   el.querySelector<HTMLInputElement>('#jr')?.addEventListener('change', (e) => { state.rings = (e.target as HTMLInputElement).checked; redraw(); });
+  el.querySelectorAll<HTMLInputElement>('[data-extra]').forEach((c) => c.addEventListener('change', () => { state.extras[`${b.id}-${c.dataset.extra}`] = c.checked; setPlanetLabels(b); redraw(); }));
   el.querySelectorAll<HTMLInputElement>('input[name=jm]').forEach((r) => r.addEventListener('change', () => { state.measures[b.id] = r.value; setMeasure(b); redraw(); }));
   const strength = el.querySelector<HTMLInputElement>('#jo');
   strength?.addEventListener('input', () => {

@@ -2,6 +2,7 @@
 // upper atmospheres (Cassini, JWST) and rings. Data is baked by scripts/gen-outer.py; shared machinery is in giants.ts.
 import { depthChart, wireDepthChart } from './depths';
 import { link, magnet, makeField, OPAL_LINK, type Giant, type Measure, type RGB } from './giants';
+import { SATURN_CHARTS, SATURN_EXTRAS } from './saturn';
 import { FIELD_ROWS, GLOW, OUTER_MAPS, SATURN_RINGS, SATURN_UPPER, URANUS_PROFILE, WINDS } from './outer.gen';
 
 export { OUTER_MAPS };
@@ -152,7 +153,8 @@ export const SATURN: Giant = {
     },
     note: `To scale, in Globe view. How solid each part looks is measured: Voyager 2 watched a star flicker behind the rings in 1981 (${link('https://pds-rings.seti.org/holdings/volumes/VG_28xx/VG_2801/', 'PDS Ring-Moon Systems Node')}). The color is ours. Shadows are left out.`,
   },
-  charts: [depthPanel('saturn')],
+  extras: SATURN_EXTRAS,
+  charts: [depthPanel('saturn'), ...SATURN_CHARTS],
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2018, taken from Earth orbit. Black was out of view: behind the rings (the band, and all of the south in 2018 and 2019) or turned away. ${COLORS}`,
 };
 export const URANUS: Giant = {

@@ -994,7 +994,14 @@ async function horizonsTrack(target, craft, from, to, stepMin, quantities = '14,
     CENTER: `'@${craft}'`, START_TIME: `'${fmt(from)}'`, STOP_TIME: `'${fmt(to)}'`, STEP_SIZE: `'${stepMin} m'`,
     QUANTITIES: `'${quantities}'`, CSV_FORMAT: "'YES'",
   });
-  return parseHorizons(await (await get(`https://ssd.jpl.nasa.gov/api/horizons.api?${q}`)).text());
+  const ask = () => get(`https://ssd.jpl.nasa.gov/api/horizons.api?${q}`);
+  // JPL turns requests away for a moment when it's busy: wait, then ask once more.
+  const res = await ask().catch(async (e) => {
+    if (!/HTTP 503/.test(e.message)) throw e;
+    await new Promise((r) => setTimeout(r, 1500));
+    return ask();
+  });
+  return parseHorizons(await res.text());
 }
 
 /** The large moons of the giant planets: [Horizons id, name, note]. Nereid is left out: its orbit is far from round. */

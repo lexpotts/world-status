@@ -135,6 +135,53 @@ export function paintRings(r: RingSheet): HTMLCanvasElement {
   return c;
 }
 
+/** A standing slice through the space around the planet, from pole side to pole side at one longitude, for the same picture trick:
+ * across is distance (inner to outer, equatorial radii), down is latitude (north first). */
+export function sliceMesh(lon: number, inner: number, outer: number, lat: number, across = 24, down = 30) {
+  const cols = across + 1, positions = new Float64Array((down + 1) * cols * 3), texCoords = new Float32Array((down + 1) * cols * 2), indices = new Uint32Array(across * down * 6);
+  let k = 0;
+  for (let i = 0; i <= down; i++) for (let j = 0; j <= across; j++) {
+    const o = i * cols + j, u = j / across, v = i / down;
+    positions.set([lon, lat * (1 - 2 * v), (inner + (outer - inner) * u - 1) * RE_KM * 1000], o * 3);
+    texCoords.set([u, v], o * 2);
+    if (i && j) indices.set([o - cols, o - cols - 1, o - 1, o - cols, o - 1, o], (k++) * 6);
+  }
+  return { vertexCount: indices.length, positions, indices, texCoords };
+}
+export function paintFog(f: Fog, w = 256, h = 192): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d')!, img = g.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) img.data.set(f.rgba(f.inner + ((x + 0.5) / w) * (f.outer - f.inner), f.lat * (1 - (2 * (y + 0.5)) / h)), (y * w + x) * 4);
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+// ---------------------------------------------------------------- things only one planet has data for
+/** Something thin around the planet, the same all the way around: its color by distance (equatorial radii) and latitude, up to `lat` either side. */
+export interface Fog { inner: number; outer: number; lat: number; rgba: (r: number, lat: number) => RGBA4 }
+export interface Drawing {
+  /** On the cloud tops, in every view. */
+  ground?: { path: LL[]; color: RGBA4; width: number; tip: string }[];
+  labels?: { lon: number; lat: number; text: string; color: RGBA4 }[];
+  /** Out in space, Globe view only. */
+  space?: { path: Vec[]; color: RGBA4; width: number }[];
+  fog?: Fog;
+}
+export interface Extra {
+  id: string; label: string;
+  /** Shown until switched off. */
+  on: boolean;
+  /** Only drawn in Globe view. */
+  globe?: boolean;
+  /** Offer a view from far off to the side. */
+  side?: boolean;
+  legend: string;
+  note: (t: number) => string;
+  /** `sun`: the longitude and latitude the sun is over; null until it's known. */
+  draw: (t: number, sun: LL | null) => Drawing;
+}
+
 /** One giant planet: what the panel offers and what the map draws. */
 export interface Giant {
   id: string; name: string;
@@ -145,6 +192,8 @@ export interface Giant {
   linesNote: string;
   measures: Measure[];
   rings?: Rings;
+  /** Switches for what only this planet has. */
+  extras?: Extra[];
   /** Who made the cloud maps, and what the black parts are. */
   credits: string;
   /** Fold-outs with charts at the bottom, and how to make each respond (it is given its own fold-out to look in). */
