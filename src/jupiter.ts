@@ -76,16 +76,16 @@ export function probeChart(): string {
       <circle r="4" cx="${x0}" cy="0" data-i="${i}" visibility="hidden"/>`;
   }).join('');
   const table = [1000, 500, 200, 50, 0, -50, -132].map(probeAt);
-  return `<svg viewBox="0 0 ${W} ${TOP + H + 18}" id="probe-svg" role="img" aria-label="Temperature, pressure and density measured by the Galileo probe from 1,029 km above to 133 km below the 1-bar level">
+  return `<svg viewBox="0 0 ${W} ${TOP + H + 18}" class="chart-svg" role="img" aria-label="Temperature, pressure and density measured by the Galileo probe from 1,029 km above to 133 km below the 1-bar level">
       ${[1000, 750, 500, 250, 0].map((a) => `<line x1="${LEFT}" x2="${W - 6}" y1="${yOf(a)}" y2="${yOf(a)}" class="${a ? 'g' : 'z'}"/><text x="${LEFT - 4}" y="${yOf(a) + 3}" text-anchor="end">${a}</text>`).join('')}
-      ${panels}<line id="probe-cross" x1="${LEFT}" x2="${W - 6}" y1="0" y2="0" class="c" visibility="hidden"/>
+      ${panels}<line x1="${LEFT}" x2="${W - 6}" y1="0" y2="0" class="c chart-cross" visibility="hidden"/>
     </svg>
-    <p class="hint" id="probe-read">${readout(probeAt(0))}</p>
+    <p class="hint chart-read">${readout(probeAt(0))}</p>
     <details><summary>As a table</summary><table class="probe"><tr><th>km</th><th>K</th><th>bar</th><th>kg/m³</th></tr>${table.map((r) => `<tr><td>${Math.round(r[0])}</td><td>${Math.round(r[2])}</td><td>${fmtNum(r[1])}</td><td>${fmtNum(r[3])}</td></tr>`).join('')}</table></details>
     <p class="hint">Height in km above the 1-bar level (the brighter line, Jupiter’s stand-in for a surface). Move over the chart to read values. The probe fell for 61 minutes on 7 Dec 1995 at 6.4°N and stopped answering at 22 bar. One place, one day: it happened to fall into an unusually dry, clear spot. Source: ${link('https://atmos.nmsu.edu/PDS/data/gp_0001/', 'Galileo Probe ASI, NASA PDS')}.</p>`;
 }
 export function wireProbeChart(root: ParentNode) {
-  const svg = root.querySelector<SVGSVGElement>('#probe-svg'), read = root.querySelector<HTMLElement>('#probe-read'), line = root.querySelector<SVGLineElement>('#probe-cross');
+  const svg = root.querySelector<SVGSVGElement>('.chart-svg'), read = root.querySelector<HTMLElement>('.chart-read'), line = root.querySelector<SVGLineElement>('.chart-cross');
   if (!svg || !read || !line) return;
   const show = (e: PointerEvent) => {
     const box = svg.getBoundingClientRect(), y = ((e.clientY - box.top) / box.height) * (TOP + H + 18);
@@ -99,8 +99,8 @@ export function wireProbeChart(root: ParentNode) {
 }
 
 export const JUPITER: Giant = {
-  id: 'jupiter', name: 'Jupiter', magnet: MAGNET, measures: MEASURES,
+  id: 'jupiter', name: 'Jupiter', radiusKm: 71492, flat: 66854 / 71492, magnet: MAGNET, measures: MEASURES,
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Io’s orbit. Farther out, trapped gas stretches the field into a disk this model leaves out. The magnetic axis tilts ${(90 - MAGNET.poles.north[1]).toFixed(0)}° from the spin axis. Jupiter’s compass points south.`,
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2015, taken from Earth orbit; and Cassini’s flyby in 2000 (NASA/JPL/Space Science Institute). Black at the poles was out of view.`,
-  chart: { title: 'Galileo probe: on the way down', html: probeChart, wire: wireProbeChart },
+  charts: [{ id: 'galileo', title: 'Galileo probe: on the way down', html: probeChart, wire: wireProbeChart }],
 };

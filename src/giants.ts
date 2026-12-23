@@ -138,6 +138,8 @@ export function paintRings(r: RingSheet): HTMLCanvasElement {
 /** One giant planet: what the panel offers and what the map draws. */
 export interface Giant {
   id: string; name: string;
+  /** Equatorial radius, km, and the polar radius as a fraction of it. */
+  radiusKm: number; flat: number;
   magnet: Magnet;
   /** Under the field line switch while it is on. */
   linesNote: string;
@@ -145,8 +147,8 @@ export interface Giant {
   rings?: Rings;
   /** Who made the cloud maps, and what the black parts are. */
   credits: string;
-  /** A fold-out with a chart at the bottom, and how to make it respond. */
-  chart?: { title: string; html: () => string; wire?: (root: ParentNode) => void };
+  /** Fold-outs with charts at the bottom, and how to make each respond (it is given its own fold-out to look in). */
+  charts: { id: string; title: string; html: () => string; wire: (root: ParentNode) => void }[];
 }
 export const OPAL_LINK = `<a href="https://archive.stsci.edu/hlsp/opal" target="_blank" rel="noopener">Hubble OPAL</a> (NASA/ESA, PI: Simon, GO13937, STScI; <a href="https://dx.doi.org/10.17909/T9G593" target="_blank" rel="noopener">doi:10.17909/T9G593</a>)`;
 export const HUBBLE_CREDIT = 'NASA/ESA Hubble, OPAL program (PI: Simon, GO13937), STScI';

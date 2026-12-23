@@ -307,6 +307,27 @@ $$EOE
     await api('/api/craft?body=titan&time=2005-01-14T10:05:00Z');
     expect(calls.filter((u) => u.includes('horizons'))).toHaveLength(2);
   });
+  test('moons: positions from the planet’s center and the sun’s direction, one request a moon, once per six hours', async () => {
+    const row = ' 2026-Dec-23 00:00, , , 147.0,  1.0,  279.0,  74.7,  0.001,  0.004,';
+    upstream = [[/horizons\.api/, () => text(table('East', [row]).replace('3396.19, 3396.19, 3376.2', '25559.0, 25559.0, 24973.0'))]];
+    const { body } = await api('/api/moons?body=uranus&time=2026-12-23T01:00:00Z');
+    expect(body.moons.map((m) => m.name)).toEqual(['Miranda', 'Ariel', 'Umbriel', 'Titania', 'Oberon']);
+    expect(body.moons[0].track[0][1]).toBe(147);
+    expect(Math.abs(body.moons[0].track[0][3] - 149598)).toBeLessThanOrEqual(1);
+    expect(body.sun[0].slice(1, 3)).toEqual([-81, 74.7]);
+    expect(new URL(calls.find((u) => u.includes('horizons'))).searchParams.get('QUANTITIES')).toBe("'14,15,20'");
+    mod.cache.clear();
+    await api('/api/moons?body=uranus&time=2026-12-23T05:00:00Z');
+    expect(calls.filter((u) => u.includes('horizons'))).toHaveLength(5);
+  });
+  test('moons: worlds without any are a 400, and a failed answer is not kept', async () => {
+    for (const b of ['mars', 'constructor']) expect((await api(`/api/moons?body=${b}`)).status).toBe(400);
+    upstream = [[/horizons\.api/, () => text('No ephemeris for target "Proteus" prior to A.D. 1600')]];
+    expect((await api('/api/moons?body=neptune&time=1990-01-01T00:00:00Z')).status).toBeGreaterThanOrEqual(500);
+    const n = calls.length;
+    await api('/api/moons?body=neptune&time=1990-01-01T00:00:00Z');
+    expect(calls.length).toBeGreaterThan(n);
+  });
   test('rover drives: waypoints by sol become times; bad rovers are a 400', async () => {
     const wp = (sol, lon, lat, km) => ({ type: 'Feature', properties: { sol, dist_km: km }, geometry: { type: 'Point', coordinates: [lon, lat, -4500] } });
     upstream = [[/MSL_waypoints\.json/, () => text(JSON.stringify({ features: [wp(100, 137.4, -4.6, 0.5), wp(3, 137.44, -4.59, 0), { properties: {} }] }))]];

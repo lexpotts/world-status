@@ -952,7 +952,8 @@ const ellipsoidRadius = (a, c, lat) => { const r = (lat * Math.PI) / 180; return
 
 /**
  * Parse a Horizons observer table of quantities 14 (sub-observer lon/lat) and 20 (range) in CSV.
- * Longitudes come back east-positive whatever the body's own convention.
+ * Longitudes come back east-positive whatever the body's own convention. Tables that also have quantity 15
+ * (the point beneath the sun) give `sun`: [time, longitude, the sun's angle above the equator, 0].
  */
 export function parseHorizons(text) {
   const soe = text.indexOf('$$SOE'), eoe = text.indexOf('$$EOE');
@@ -966,13 +967,14 @@ export function parseHorizons(text) {
   // 3.8° from the angle at the center, which our maps use.
   const squash = radii && +radii[3] / +radii[1] < 0.98 ? (+radii[3] / +radii[1]) ** 2 : 1;
   const radiusKm = radii ? (+radii[1] + +radii[2] + +radii[3]) / 3 : null;
-  const track = [];
+  const track = [], sun = [];
   for (const line of text.slice(soe + 5, eoe).trim().split('\n')) {
     const c = line.split(',').map((s) => s.trim());
     const m = /^(\d{4})-(\w{3})-(\d\d) (\d\d):(\d\d)/.exec(c[0]);
     if (!m || c.length < 6) continue;
     const t = Date.UTC(+m[1], MONTHS[m[2]], +m[3], +m[4], +m[5]);
-    const lon = +c[3], lat = +c[4], km = +c[5] * AU_KM;
+    const withSun = c.length >= 10;
+    const lon = +c[3], lat = +c[4], km = +c[withSun ? 7 : 5] * AU_KM;
     if (![lon, lat, km].every(Number.isFinite)) continue;
     let e = west ? -lon : lon, la = lat;
     // An observer on the ground (a lander, or a rover below the datum) is inside the reference
@@ -980,18 +982,47 @@ export function parseHorizons(text) {
     if (radii && km < ellipsoidRadius(+radii[1], +radii[3], lat) + 0.5) { e += 180; la = -lat; }
     if (squash !== 1) la = (Math.atan(squash * Math.tan((la * Math.PI) / 180)) * 180) / Math.PI;
     track.push([t, +lon180(e).toFixed(3), +la.toFixed(3), Math.max(0, Math.round(km - (radiusKm ?? 0)))]);
+    if (withSun) sun.push([t, +lon180(west ? -c[5] : +c[5]).toFixed(3), +(+c[6]).toFixed(3), 0]);
   }
-  return { radiusKm, track };
+  return { radiusKm, track, ...(sun.length ? { sun } : {}) };
 }
 
-async function horizonsTrack(target, craft, from, to, stepMin) {
+async function horizonsTrack(target, craft, from, to, stepMin, quantities = '14,20') {
   const fmt = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
   const q = new URLSearchParams({
     format: 'text', COMMAND: `'${target}'`, OBJ_DATA: "'NO'", MAKE_EPHEM: "'YES'", EPHEM_TYPE: "'OBSERVER'",
     CENTER: `'@${craft}'`, START_TIME: `'${fmt(from)}'`, STOP_TIME: `'${fmt(to)}'`, STEP_SIZE: `'${stepMin} m'`,
-    QUANTITIES: "'14,20'", CSV_FORMAT: "'YES'",
+    QUANTITIES: `'${quantities}'`, CSV_FORMAT: "'YES'",
   });
   return parseHorizons(await (await get(`https://ssd.jpl.nasa.gov/api/horizons.api?${q}`)).text());
+}
+
+/** The large moons of the giant planets: [Horizons id, name, note]. Nereid is left out: its orbit is far from round. */
+export const MOONS = {
+  jupiter: [['501', 'Io', 'Covered in volcanoes'], ['502', 'Europa', 'An ocean under ice'], ['503', 'Ganymede', 'The largest moon there is'], ['504', 'Callisto', 'Ancient and cratered']],
+  saturn: [['601', 'Mimas', 'One huge crater'], ['602', 'Enceladus', 'Sprays water into space, feeding the E ring'], ['603', 'Tethys', 'Almost pure ice'], ['604', 'Dione', 'Bright ice cliffs'],
+    ['605', 'Rhea', 'Saturn’s second-largest moon'], ['606', 'Titan', 'Thick air, methane lakes and rain'], ['608', 'Iapetus', 'Half dark, half bright, on a tilted orbit']],
+  uranus: [['705', 'Miranda', 'Cliffs up to 20 km high'], ['701', 'Ariel', 'The brightest, with wide canyons'], ['702', 'Umbriel', 'The darkest of the five'], ['703', 'Titania', 'Uranus’s largest moon'], ['704', 'Oberon', 'The farthest out of the five']],
+  neptune: [['808', 'Proteus', 'Dark and lumpy'], ['801', 'Triton', 'Orbits backward: probably captured from the Kuiper belt. Nitrogen geysers']],
+};
+const MOON_SLOT = 6 * H;
+/** Where a giant planet's moons and the sun are over a 6-hour stretch, every 15 minutes: one stretch serves everyone looking at it. */
+export async function moonsFor(bodyId, t) {
+  const list = Object.hasOwn(MOONS, bodyId) ? MOONS[bodyId] : null;
+  if (!list) throw new BadRequest('no moons for this body');
+  const slot = Math.floor((t ?? Date.now()) / MOON_SLOT) * MOON_SLOT;
+  return cached(`moons:${bodyId}:${slot}`, 30 * DAY, async () => {
+    const found = [];
+    for (let i = 0; i < list.length; i += 2) { // two at a time, as below
+      found.push(...await Promise.all(list.slice(i, i + 2).map(([id]) => horizonsTrack(BODY_CRAFT[bodyId].target, id, slot, slot + MOON_SLOT, 15, '14,15,20'))));
+    }
+    const bad = found.find((f) => f.error || !f.track.length || !f.sun);
+    if (bad) throw new Error(`JPL Horizons: ${bad.error ?? 'no positions'}`); // not kept, so it is asked again
+    return {
+      body: bodyId, from: slot, to: slot + MOON_SLOT, sun: found[0].sun,
+      moons: list.map(([, name, note], i) => ({ name, note, track: found[i].track.map(([tt, lon, lat, alt]) => [tt, lon, lat, Math.round(alt + found[i].radiusKm)]) })),
+    };
+  }, { persist: t != null });
 }
 
 /**
@@ -1346,6 +1377,7 @@ export const routes = {
   },
   '/api/sun': async (q) => { const t = parseTime(q); return [await sunInfo(+q.get('source'), t), t == null ? 300 : 86400]; },
   '/api/sun-now': async (q) => [await sunNow(parseTime(q)), 300],
+  '/api/moons': async (q) => { const t = parseTime(q); return [await moonsFor(q.get('body') ?? '', t), t == null ? 300 : 86400]; },
   '/api/craft': async (q) => { const t = parseTime(q); return [await craftFor(q.get('body') ?? '', t), t == null ? 300 : 86400]; },
   '/api/tags': async () => { const d = await tagTracks(); return [d, d.missing.length ? 0 : 86400]; },
   '/api/sightings': async (q) => { const t = parseTime(q); return [await sightings(q.get('kind') ?? '', t), t == null ? 300 : 3600]; },

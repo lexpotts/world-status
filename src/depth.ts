@@ -15,7 +15,7 @@
  *  3. Marker shape: see stackFlat (screen-sized circles drawn as billboards).
  * Satellites are genuinely at altitude and keep normal depth.
  */
-export const IN_3D = /^(sat-(?!trails)|sun-plane|field-lines:space|planet-field:space|magnetosphere)/; // satellites; the Sun's image sheet; field lines
+export const IN_3D = /^(sat-(?!trails)|sun-plane|field-lines:space|planet-field:space|planet-moon[\w-]*:space|magnetosphere)/; // satellites; the Sun's image sheet; field lines; moons
 export const FLAT_PARAMS = { depthWriteEnabled: false, depthBias: -128, depthBiasSlopeScale: -4 };
 export function stackFlat<T extends { id: string; props: any; clone: (p: any) => T }>(layers: T[]): T[] {
   return layers.map((l) => {

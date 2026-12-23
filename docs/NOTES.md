@@ -21,6 +21,8 @@ src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires,
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
 src/giants.ts        Shared by the giant planets: field lines and strength, measured maps, rings
+src/orbits.ts        Moons' orbits, night side and sunlight on the giant planets
+src/depths.ts        Temperature by depth chart (Saturn, Uranus, Neptune)
 src/outer.ts         Saturn, Uranus, Neptune: fields, winds, rings, JWST chart; src/outer.gen.ts is generated
 src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
@@ -325,6 +327,14 @@ hover and all three views pick it up. Checked, so keep it so:
   Voyager's value, which adds up to many turns since 1986.
 - **Neptune 2021** has no date in its file; 2021-09-07 is from the MAST archive.
 - **Brown et al. 2020**: the PDF's table text is shifted by one line. Rows were realigned and checked against the paper's prose.
+- **Voyager infrared (IRIS)**, "Temperature by latitude": VAX floats, 1576, 1760 or 4736 bytes a record. We average 300-400 cm⁻¹
+  because it hardly changes with viewing angle (230-300 cm⁻¹ shifts by 1-3 K). Uranus's latitudes are upside down (its sunlit
+  pole is +82°; IAU says south). Bands with under 10 spectra or over 0.6 K uncertainty are left blank. The result shows the
+  published patterns (a test checks) and agrees with the radio profiles within 3 K near where those were taken.
+- **Moons and sun** (`/api/moons`, `src/orbits.ts`): Horizons quantities 14, 15 and 20 seen from each moon, in 6-hour stretches kept in
+  the store. The sun's latitude in quantity 15 is square to the surface, which is what lighting needs, so it isn't
+  converted; `sunlight` does the flattening. Orbits are circles through the moon in its plane, so not for Nereid.
+- Marks in space need `FAR_MARK`: otherwise labels shrink with distance until unreadable.
 - USGS's Uranus and Neptune maps are simulated and its Saturn map is a hand-made composite, so we don't use them.
 - `planetImages` must hold pictures in main memory (`addPlanetImage`). Cutting tiles from an `ImageBitmap` reads
   back from the GPU 256 times a tile and froze the page for seconds.

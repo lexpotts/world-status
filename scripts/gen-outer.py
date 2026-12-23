@@ -1,5 +1,5 @@
 """Builds public/{saturn,uranus,neptune}/*.jpg and src/outer.gen.ts: dated Hubble cloud maps, magnetic
-field coefficients, winds, upper-atmosphere temperatures and Saturn's rings.
+field coefficients, winds, temperatures by latitude and depth, upper-atmosphere temperatures and Saturn's rings.
 
 Run:  python -I scripts/gen-outer.py <folder for downloads>    (needs Pillow and numpy)
 Add a line to OPAL when Hubble publishes a new year.
@@ -10,6 +10,7 @@ planetocentric latitude, IAU north up, longitudes as JPL Horizons gives them. Wh
  - Hubble's maps start at 0 E and use planetographic latitude, on all three planets.
  - Uranus's field models have +z along the spin, which is IAU *south*, and their own zero longitude.
  - Neptune's field models have their own zero longitude too.
+ - Voyager's infrared files call the pole Uranus spins around counterclockwise north, which is IAU *south*.
 """
 import base64, json, re, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +40,8 @@ COEF = 'https://raw.githubusercontent.com/mattkjames7/libinternalfield/HEAD/data
 WINDS = 'https://zenodo.org/api/records/18362806/files/ds01_2018-2025_F631N_F763M_HST_1Dcorr_winds.dat/content'
 JWST = 'https://zenodo.org/api/records/17036023/files/results_lon_{}.fits/content'
 RINGS = 'https://pds-rings.seti.org/holdings/volumes/VG_28xx/VG_2801/EASYDATA/KM050/PS1P01.TAB'
+IRIS = 'https://pds-rings.seti.org/holdings/volumes/VG_20xx/VG_2001/'
+RADIO = 'https://atmos.nmsu.edu/planetary_datasets/'
 
 
 def get(name, url):
@@ -52,6 +55,8 @@ def get(name, url):
 
 jobs = [('cassini11.dat', COEF + 'saturn/cassini11.dat'), ('gsfcq3full.dat', COEF + 'uranus/gsfcq3full.dat'), ('gsfco8full.dat', COEF + 'neptune/gsfco8full.dat'),
         ('winds.dat', WINDS), ('PS1P01.TAB', RINGS)]
+jobs += [(f, IRIS + d + '/' + f) for d, f in [('SATURN', 'VG1_SAT.DAT'), ('SATURN', 'VG2_SAT.DAT'), ('URANUS', 'VG2_URA.DAT'), ('NEPTUNE', 'VG2_NEP.DAT')]]
+jobs += [(f, RADIO + f) for f in ('saturntemppres.txt', 'uranustemppres.txt', 'neptunetempprestable.txt')]
 jobs += [(f'results_lon_{l}.fits', JWST.format(l)) for l in range(5, 360, 10)]
 jobs += [(f'{p}-{r}.tif', f'https://archive.stsci.edu/hlsps/opal/cycle{c}/{p}/hlsp_opal_hst_wfc3-uvis_{p}-{r}_{f}_v1_globalmap.tif') for p, l in OPAL.items() for c, r, f, _ in l]
 with ThreadPoolExecutor(4) as ex:
@@ -182,6 +187,52 @@ prof = {a: np.array(v) for a, v in acc.items() if a <= 5100}
 top = max(np.median(v[:, 1]) for v in prof.values())
 jwst = [(a, *[round(float(x)) for x in np.percentile(prof[a][:, 0], [50, 10, 90])], round(float(np.median(prof[a][:, 1]) / top), 2)) for a in sorted(prof)]
 
+# ---------------------------------------------------------------- temperature by latitude: Voyager's infrared spectrometer (IRIS)
+def vax(b):
+    """VAX F_floating numbers."""
+    w = np.frombuffer(b, '<u2').reshape(-1, 2).astype(np.uint32); u = (w[:, 0] << 16) | w[:, 1]; e = ((u >> 23) & 255).astype(int)
+    return np.where(e == 0, 0, np.where(u >> 31, -1., 1.) * ((u & 0x7fffff) / 2 ** 24 + .5) * np.ldexp(1., e - 128))
+
+
+NU = 150.175 + (801.63 - 150.175) / 302 * np.arange(303)  # wavenumbers, 1/cm
+BAND = (NU >= 300) & (NU <= 400)  # 25-33 microns: reads the air near 0.1-0.2 bar, and barely changes with the angle it is seen at
+KELVIN = np.linspace(30, 150, 2401)
+GLOW = [np.mean(1.191043e-12 * NU[BAND] ** 3 / np.expm1(1.438777 * NU[BAND] / k)) for k in KELVIN]  # radiance of a black body in that band
+
+
+def by_latitude(p, names, record, width, sign=1):
+    """[planetocentric latitude, K, uncertainty K] in bands `width` degrees wide: the middle radiance of the spectra in each."""
+    a = np.concatenate([np.frombuffer(files[n].read_bytes(), np.uint8).reshape(-1, record) for n in names])
+    F = lambda b: vax(a[:, b - 1:b + 3].tobytes()); I = lambda b: np.frombuffer(a[:, b - 1:b + 3].tobytes(), '<i4')
+    glow = vax(a[:, 364:364 + 1212].tobytes()).reshape(-1, 303)[:, BAND].mean(1)
+    lat, corners = F(25), np.stack([F(b) for b in (185, 193, 201, 209, 217, 225, 233, 241)], 1)
+    # The planet itself, spectrum not rejected, the whole field of view on the disk and not too wide, seen from above rather than at the edge.
+    good = (I(13) == 0) & (I(329) == 0) & (np.abs(lat) <= 90) & (np.abs(corners) <= 90).all(1) & (np.abs(corners - lat[:, None]).max(1) < 12) & (F(33) >= 0) & (F(33) < 60)
+    c = sign * centric(p, np.clip(lat, -89.9, 89.9)); out = []
+    for mid in np.arange(-90 + width / 2, 90, width):
+        x = glow[good & (np.abs(c - mid) < width / 2)]
+        if len(x) < 10: continue
+        m = np.median(x); err = 1.2533 * 1.4826 * np.median(np.abs(x - m)) / len(x) ** .5
+        k, hi = np.interp([m, m + err], GLOW, KELVIN)
+        if hi - k < .6: out.append((float(mid), round(float(k), 1), round(float(hi - k), 1), len(x)))
+    return out
+
+
+glow = {'saturn': by_latitude('saturn', ['VG1_SAT.DAT', 'VG2_SAT.DAT'], 4736, 5), 'uranus': by_latitude('uranus', ['VG2_URA.DAT'], 1576, 10, -1), 'neptune': by_latitude('neptune', ['VG2_NEP.DAT'], 1760, 10)}
+for p, l in glow.items(): print(p, 'glow', l)
+
+# ---------------------------------------------------------------- temperature by depth: Voyager 2's radio signal through each atmosphere (Lindal et al. 1985, 1987, 1990)
+def depth(name, col):
+    """[pressure in mbar, K]; `col`: which column the pressure is in."""
+    rows = [l.split() for l in files[name].read_text(encoding='latin1').splitlines()]
+    rows = [[float(x) for x in l] for l in rows if len(l) > col + 1 and all(re.fullmatch(r'-?[\d.]+', x) for x in l)]
+    out = [(r[col], r[col + 1]) for r in rows]
+    assert len(out) > 60 and all(a[0] < b[0] for a, b in zip(out, out[1:])), name
+    return out
+
+
+depths = {'saturn': depth('saturntemppres.txt', 1), 'uranus': depth('uranustemppres.txt', 1), 'neptune': depth('neptunetempprestable.txt', 0)}
+
 # ---------------------------------------------------------------- Saturn's rings: how much starlight they blocked, every 50 km from 72,000 km
 tau = np.array([float(l.split(',')[3]) for l in files['PS1P01.TAB'].read_text().splitlines() if l.strip()])
 assert len(tau) == 1411
@@ -203,6 +254,14 @@ export const WINDS: Record<'saturn' | 'uranus' | 'neptune', [number, number][]> 
   saturn: {j(saturn_wind)},
   uranus: {j(uranus)},
   neptune: {j(neptune)},
+}};
+/** Heat glow (25-33 microns) seen by the Voyagers, middle of each latitude band: [planetocentric latitude, K, uncertainty K]. */
+export const GLOW: Record<'saturn' | 'uranus' | 'neptune', [number, number, number][]> = {{
+{chr(10).join(f"  {p}: {j([x[:3] for x in l])}," for p, l in glow.items())}
+}};
+/** Voyager 2's radio measurements: [pressure in mbar, K], from the top down. */
+export const DEPTHS: Record<'saturn' | 'uranus' | 'neptune', [number, number][]> = {{
+{chr(10).join(f"  {p}: {j(l)}," for p, l in depths.items())}
 }};
 /** Saturn's upper atmosphere where Cassini watched a star set: [latitude, longitude, K]. */
 export const SATURN_UPPER: [number, number, number][] = {j(uvis)};

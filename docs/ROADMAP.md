@@ -172,15 +172,17 @@ source and date. Missing places must not look like proof that nothing is there.
   for Mars or the Moon ❔. Include units, date and method; don't expect every world to have all three.
   Jupiter is done (field, microwave heat, H₃⁺ temperature, Galileo probe). Not used yet, no license stated:
   Fletcher's Juno MWR local maps and Gemini/TEXES temperatures on GitHub. Ask the author first.
-  Saturn, Uranus and Neptune are done (field, winds, Saturn's upper atmosphere, Uranus by height from JWST). Possible additions,
+  Saturn, Uranus and Neptune are done (field, winds, temperature by latitude and depth, Saturn's upper atmosphere, Uranus by height
+  from JWST). Jupiter could get the same Voyager temperature map (`VG_2001/JUPITER`, same format). Possible additions,
   all CC BY 4.0: Cassini CIRS temperatures of Saturn's stratosphere (Mendeley 10.17632/nmmxfvhgh4.1; its site
   blocks scripts, so download it by hand), Titan's temperatures (10.17632/f3b9zj96tm), electron density around Saturn
-  (Zenodo 22658281), Uranus's upper atmosphere cooling since 1986 (Zenodo 13838225).
+  (Zenodo 22658281), Uranus's upper atmosphere cooling since 1986 (Zenodo 13838225), Neptune's infrared images 2003-2020
+  (Zenodo 6391124, Roman et al.). No license stated, ask first: Fletcher's Voyager, CassiniCIRS and NeptuneSolstice repositories.
 - [ ] **5.6 History (M).** Add dates to missions, images and paths, and extend the time control to
   worlds that have dated data. Then connect it to playback (phase 3).
 - [ ] **5.7 Rings and more moons (L).** 14 moons can already be selected. The four giant planets are in,
-  with dated cloud maps, and so are the rings of Saturn, Uranus and Neptune (Globe view; no shadows, Neptune's arcs or Jupiter's faint ring yet). Then add an overview showing moons in orbit, and
-  more moons where maps exist. Gas giants need dated cloud imagery, not surface maps.
+  with dated cloud maps, and so are the rings of Saturn, Uranus and Neptune (Globe view; no shadows, Neptune's arcs or Jupiter's faint ring yet). Large moons are shown in orbit, by date, and
+  the night side is shaded. Then add more moons where maps exist (Triton, Uranus's five). Gas giants need dated cloud imagery, not surface maps.
 
 ### The Sun
 Latest imagery, 14 channels, sunspot regions and the surface magnetogram are done. Still to do:

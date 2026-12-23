@@ -21,6 +21,12 @@ class ReachFar extends LayerExtension {
   getShaders() { return { inject: { 'vs:#main-end': 'gl_Position.z = min(gl_Position.z, gl_Position.w * 0.99999);' } }; }
 }
 export const FAR = [new ReachFar()];
+/** Marks and labels out in space keep their size in pixels: without this they shrink with distance, until names can't be read. */
+class SameSize extends LayerExtension {
+  static extensionName = 'SameSize';
+  getShaders() { return { inject: { 'vs:DECKGL_FILTER_GL_POSITION': 'if (position.w > 0.0) position *= project.focalDistance / position.w;' } }; }
+}
+export const FAR_MARK = [new SameSize(), ...FAR];
 // Drawn exactly as given ('open'): on a globe deck otherwise re-cuts paths along longitude and latitude,
 // which throws lines that pass over a pole or the date line far off course.
 // Lines face the camera (billboard); otherwise they're flat ribbons that vanish edge-on or from behind.

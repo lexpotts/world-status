@@ -119,6 +119,8 @@ on the way down in 1995. None of this is live; each says when it was measured.
 Neptune since 2015), **magnetic field** strength and lines (Cassini; Voyager 2), **winds** by latitude, and:
 - **Rings**, to scale, in Globe view. How solid Saturn's look is measured (Voyager 2, 1981). The thin rings of Uranus
   and Neptune are at their true distances but drawn much brighter and thicker than they are.
+- **Moons** in their places and orbits at the selected time, and the **night side**, with where the sun never sets (Jupiter too).
+- **Temperature by latitude** (Voyager infrared, averaged by us) and **by depth** (Voyager 2 radio), with the three planets side by side.
 - **Saturn's upper atmosphere temperature** at the 33 places Cassini measured, and nowhere else.
 - **Uranus's temperature and ions by height**, a chart from the James Webb telescope (January 2025).
 

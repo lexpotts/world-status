@@ -269,19 +269,21 @@ body.sun #time-hint { display: none; } /* Earth layer notes */
 #planet-panel .pl input { accent-color: var(--accent); margin: 0; }
 #planet-panel .hint { margin-top: 10px; }
 #cloud-map { width: 100%; }
-#probe summary { cursor: pointer; }
-#probe svg { width: 100%; touch-action: pan-y; }
-#probe svg text { fill: var(--dim); font-size: 9.5px; }
-#probe svg .t { fill: var(--text); font-size: 10.5px; }
-#probe svg .g { stroke: var(--line); stroke-width: 1; }
-#probe svg .z { stroke: var(--dim); stroke-width: 1; }
-#probe svg .c { stroke: var(--text); stroke-width: 1; opacity: 0.6; }
-#probe svg polyline { fill: none; stroke: #3987e5; stroke-width: 2; stroke-linejoin: round; }
-#probe svg polygon { fill: #3987e5; opacity: 0.22; }
-#probe svg circle { fill: #3987e5; stroke: var(--panel-solid); stroke-width: 2; }
-#probe table { width: 100%; font-size: 11.5px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-#probe th, #probe td { text-align: right; padding: 2px 4px; border-bottom: 1px solid var(--line); font-weight: 400; }
-#probe details summary { font-size: 11.5px; color: var(--dim); }
+.chart summary { cursor: pointer; }
+.chart svg { width: 100%; touch-action: pan-y; }
+.chart svg text { fill: var(--dim); font-size: 9.5px; }
+.chart svg .t { fill: var(--text); font-size: 10.5px; }
+.chart svg .g { stroke: var(--line); stroke-width: 1; }
+.chart svg .z { stroke: var(--dim); stroke-width: 1; }
+.chart svg .c { stroke: var(--text); stroke-width: 1; opacity: 0.6; }
+.chart svg polyline { fill: none; stroke: #3987e5; stroke-width: 2; stroke-linejoin: round; }
+.chart svg polygon { fill: #3987e5; opacity: 0.22; }
+.chart svg polyline.other { stroke: var(--dim); stroke-width: 1.2; opacity: 0.7; }
+.chart svg .u { fill: var(--dim); font-size: 9.5px; }
+.chart svg circle { fill: #3987e5; stroke: var(--panel-solid); stroke-width: 2; }
+.chart table { width: 100%; font-size: 11.5px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.chart th, .chart td { text-align: right; padding: 2px 4px; border-bottom: 1px solid var(--line); font-weight: 400; }
+.chart details summary { font-size: 11.5px; color: var(--dim); }
 
 .head-actions { display: flex; gap: 6px; }
 a.icon { display: inline-flex; align-items: center; justify-content: center; color: var(--text); text-decoration: none; }
