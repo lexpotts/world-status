@@ -931,7 +931,7 @@ export const BODY_CRAFT = {
   mercury: { target: '199' }, venus: { target: '299' },
   moon: { target: '301', fixed: [['399', 'Earth', 'The point facing Earth (the Moon keeps one side toward us).']] },
   mars: { target: '499' }, phobos: { target: '401' }, ceres: { target: '1;' }, vesta: { target: '4;' },
-  jupiter: { target: '599' }, io: { target: '501' }, europa: { target: '502' }, ganymede: { target: '503' }, callisto: { target: '504' },
+  jupiter: { target: '599' }, saturn: { target: '699' }, uranus: { target: '799' }, neptune: { target: '899' }, io: { target: '501' }, europa: { target: '502' }, ganymede: { target: '503' }, callisto: { target: '504' },
   titan: { target: '606' }, enceladus: { target: '602' }, mimas: { target: '601' },
   tethys: { target: '603' }, dione: { target: '604' }, rhea: { target: '605' }, iapetus: { target: '608' },
   pluto: { target: '999' }, charon: { target: '901' },

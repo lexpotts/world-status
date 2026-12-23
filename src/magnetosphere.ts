@@ -20,11 +20,11 @@ class ReachFar extends LayerExtension {
   static extensionName = 'ReachFar';
   getShaders() { return { inject: { 'vs:#main-end': 'gl_Position.z = min(gl_Position.z, gl_Position.w * 0.99999);' } }; }
 }
-const FAR = [new ReachFar()];
+export const FAR = [new ReachFar()];
 // Drawn exactly as given ('open'): on a globe deck otherwise re-cuts paths along longitude and latitude,
 // which throws lines that pass over a pole or the date line far off course.
 // Lines face the camera (billboard); otherwise they're flat ribbons that vanish edge-on or from behind.
-const IN_SPACE = { depthWriteEnabled: false, cullMode: 'none' };
+export const IN_SPACE = { depthWriteEnabled: false, cullMode: 'none' };
 export const SPACE_LINE = { widthUnits: 'pixels' as const, billboard: true, _pathType: 'open' as const, extensions: FAR, parameters: IN_SPACE as any, jointRounded: true };
 
 type LL = [number, number];

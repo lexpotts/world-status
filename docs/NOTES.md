@@ -20,6 +20,8 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
+src/giants.ts        Shared by the giant planets: field lines and strength, measured maps, rings
+src/outer.ts         Saturn, Uranus, Neptune: fields, winds, rings, JWST chart; src/outer.gen.ts is generated
 src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
 src/magnetosphere.ts Field line and magnetic bubble layers, side-view card
@@ -310,6 +312,23 @@ when Hubble publishes a new year (add a line to `OPAL`). Everything is baked to 
 - The probe's longitudes are west; its latitude is planetocentric. Galileo's impact point is read off Horizons' trajectory.
 - One rotation per year; 2022 uses the second because the first has a 21% gap.
 - Pictures become tiles through `planetimg://<key>/z/x/y` (`imageTile`), which works for any whole-planet image.
+
+## Saturn, Uranus and Neptune
+
+`python -I scripts/gen-outer.py <download folder>` rebuilds `public/{saturn,uranus,neptune}/*.jpg` (1.3 MB) and `src/outer.gen.ts`.
+Same map frame as Jupiter. Each planet is a `Giant` (`giants.ts`): add a measurement to its `measures` and the panel, legend,
+hover and all three views pick it up. Checked, so keep it so:
+- **Hubble maps**: the scallops at the edge of the lit side sit at Horizons' longitudes for Hubble's viewpoint, on all three.
+- **Uranus's field** (Q3) is published with the poles swapped relative to IAU north: latitude and longitude both change
+  sign, then +226°. **Neptune's** (O8) longitude is shifted by 92.3°. Tests compare both with what Voyager 2's
+  magnetometer read at closest approach (within 7%). Longitudes hold for the flyby only: Uranus's day is 28 s longer than
+  Voyager's value, which adds up to many turns since 1986.
+- **Neptune 2021** has no date in its file; 2021-09-07 is from the MAST archive.
+- **Brown et al. 2020**: the PDF's table text is shifted by one line. Rows were realigned and checked against the paper's prose.
+- USGS's Uranus and Neptune maps are simulated and its Saturn map is a hand-made composite, so we don't use them.
+- `planetImages` must hold pictures in main memory (`addPlanetImage`). Cutting tiles from an `ImageBitmap` reads
+  back from the GPU 256 times a tile and froze the page for seconds.
+- Saved settings: `measures`, `measureOpacity`, `fieldLines` replace `jupMeasure`, `jupOpacity`, `jupLines`, which are still read.
 
 ## Data dates
 

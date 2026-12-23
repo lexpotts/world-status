@@ -10,7 +10,7 @@ const lon180 = (x: number) => ((((x + 180) % 360) + 360) % 360) - 180;
 
 /** Body radii (mean, km). */
 export const RADIUS_KM: Record<string, number> = {
-  sun: 695700, mercury: 2439.7, venus: 6051.8, moon: 1737.4, mars: 3389.5, jupiter: 69911, phobos: 11.08,
+  sun: 695700, mercury: 2439.7, venus: 6051.8, moon: 1737.4, mars: 3389.5, jupiter: 69911, saturn: 58232, uranus: 25362, neptune: 24622, phobos: 11.08,
   ceres: 469.7, vesta: 262.7, io: 1821.6, europa: 1560.8, ganymede: 2634.1, callisto: 2410.3,
   titan: 2574.7, enceladus: 252.1, mimas: 198.2, tethys: 531.1, dione: 561.4, rhea: 763.8, iapetus: 734.5,
   pluto: 1188.3, charon: 606.0,

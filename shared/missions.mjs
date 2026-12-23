@@ -14,7 +14,7 @@
 
 const DAY = 86400_000;
 const JUPITER = ['jupiter', 'io', 'europa', 'ganymede', 'callisto'];
-const SATURN = ['titan', 'enceladus', 'mimas', 'tethys', 'dione', 'rhea', 'iapetus'];
+const SATURN = ['saturn', 'titan', 'enceladus', 'mimas', 'tethys', 'dione', 'rhea', 'iapetus'];
 const MARS_SYS = ['mars', 'phobos'];
 const iso = (t) => new Date(t).toISOString().slice(0, 16) + 'Z';
 
@@ -102,7 +102,9 @@ export const MISSIONS = [
   { id: 'cassini', name: 'Cassini', agency: 'NASA/ESA/ASI', kind: 'orbiter', horizons: '-82',
     note: 'Saturn orbiter (2004–2017): 127 Titan flybys and 23 of Enceladus, then dove into Saturn.',
     at: [...flyby('venus', '1998-04-26T13:44Z', 'Venus flyby 1'), ...flyby('venus', '1999-06-24T20:30Z', 'Venus flyby 2'),
-      ...flyby(JUPITER, '2000-12-30T10:05Z', 'Jupiter flyby'), ...orbit(SATURN, '2004-07-01T02:48Z', '2017-09-15T10:31Z')] },
+      ...flyby(JUPITER, '2000-12-30T10:05Z', 'Jupiter flyby'), ...orbit(SATURN, '2004-07-01T02:48Z', '2017-09-15T10:31Z')],
+    // Read off Horizons' trajectory at loss of signal.
+    sites: [entry('saturn', 9.1, -54.3, '2017-09-15T10:31Z', '2017-09-15T10:32Z', 'Cassini’s end')] },
   { id: 'venusexpress', name: 'Venus Express', agency: 'ESA', kind: 'orbiter', horizons: '-248',
     note: 'Studied Venus’s atmosphere for eight years; found signs of recent volcanism.', at: orbit('venus', '2006-04-11T08:17Z', '2014-11-28T00:00Z') },
   { id: 'akatsuki', name: 'Akatsuki', agency: 'JAXA', kind: 'orbiter', horizons: '-5',
@@ -247,7 +249,8 @@ export const MISSIONS = [
   { id: 'voyager1', name: 'Voyager 1', agency: 'NASA', kind: 'flyby', horizons: '-31', note: 'Discovered Io’s volcanoes; flew close to Titan, then left the planets behind.',
     at: [...flyby(JUPITER, '1979-03-05T12:05Z'), ...flyby(SATURN, '1980-11-12T23:46Z')] },
   { id: 'voyager2', name: 'Voyager 2', agency: 'NASA', kind: 'flyby', horizons: '-32', note: 'The only spacecraft to visit all four giant planets.',
-    at: [...flyby(JUPITER, '1979-07-09T22:29Z'), ...flyby(SATURN, '1981-08-26T03:24Z')] },
+    at: [...flyby(JUPITER, '1979-07-09T22:29Z'), ...flyby(SATURN, '1981-08-26T03:24Z'),
+      ...flyby('uranus', '1986-01-24T17:59Z', 'The only visit to Uranus'), ...flyby('neptune', '1989-08-25T03:56Z', 'The only visit to Neptune')] },
   { id: 'ulysses', name: 'Ulysses', agency: 'ESA/NASA', kind: 'flyby', horizons: '-55', note: 'Used Jupiter to swing out of the planets’ plane and over the Sun’s poles.', at: flyby(JUPITER, '1992-02-08T12:00Z') },
   { id: 'newhorizons', name: 'New Horizons', agency: 'NASA', kind: 'flyby', horizons: '-98', note: 'Flew past Jupiter in 2007 and Pluto and Charon in July 2015; now in the Kuiper belt.',
     at: [...flyby(JUPITER, '2007-02-28T05:43Z', 'Jupiter flyby'), ...flyby(['pluto', 'charon'], '2015-07-14T11:49Z', 'Pluto flyby'),
@@ -257,7 +260,7 @@ export const MISSIONS = [
   { id: 'juice', name: 'JUICE', agency: 'ESA', kind: 'orbiter', horizons: '-28', note: 'In cruise: arrives in 2031, then orbits Ganymede.', at: cruise(JUPITER, '2023-04-14T12:14Z', null, 'En route') },
   { id: 'clipper', name: 'Europa Clipper', agency: 'NASA', kind: 'orbiter', horizons: '-159', note: 'In cruise: arrives at Jupiter in 2030 for ~50 Europa flybys.', at: cruise(JUPITER, '2024-10-14T16:06Z', null, 'En route') },
 
-  // ------------------------------------------------------------------ Saturn’s moons
+  // ------------------------------------------------------------------ Saturn and its moons
   { id: 'huygens', name: 'Huygens', agency: 'ESA', kind: 'probe', horizons: '-150', note: 'Parachuted through Titan’s haze and landed on damp, pebbly ground: the most distant landing ever.',
     at: descent('titan', '2005-01-14T09:06Z', '2005-01-14T11:38Z'), sites: [landed('titan', -10.57, 167.67, '2005-01-14T11:38Z', '2005-01-14T12:50Z')] },
 ];
@@ -267,6 +270,9 @@ export const MOMENTS = {
   moon: [['1969-07-20T20:17Z', 'Apollo 11 lands'], ['2022-11-21T13:00Z', 'Artemis I: 130 km above the far side'], ['2026-04-06T23:00Z', 'Artemis II: crew passes the far side']],
   mars: [['2012-08-06T05:17Z', 'Curiosity lands'], ['2021-02-18T20:55Z', 'Perseverance lands']],
   jupiter: [['1994-07-16T20:13Z', 'Comet Shoemaker–Levy 9 starts hitting Jupiter'], ['1995-12-07T23:00Z', 'Galileo probe falls through the clouds'], ['2016-08-27T12:51Z', 'Juno’s first close pass: 4,200 km over the clouds']],
+  saturn: [['2004-07-01T03:00Z', 'Cassini goes into orbit'], ['2010-12-05T09:00Z', 'A storm breaks out that will circle the planet'], ['2017-04-26T09:00Z', 'Cassini’s first dive between the planet and the rings'], ['2017-09-15T10:00Z', 'Cassini’s last hour']],
+  uranus: [['1986-01-24T18:00Z', 'Voyager 2 passes 81,500 km over the clouds']],
+  neptune: [['1989-08-25T04:00Z', 'Voyager 2 passes 4,900 km over the north']],
   io: [['1979-03-05T15:14Z', 'Voyager 1 passes Io (21,000 km)'], ['1999-10-11T04:33Z', 'Galileo I24: 611 km over Io'], ['2023-12-30T08:35Z', 'Juno: 1,500 km over Io']],
   europa: [['1997-12-16T12:03Z', 'Galileo E12: 196 km over Europa'], ['2022-09-29T09:36Z', 'Juno: 352 km over Europa']],
   ganymede: [['1996-06-27T06:29Z', 'Galileo G1: first close Ganymede pass'], ['2021-06-07T16:56Z', 'Juno: 1,038 km over Ganymede']],

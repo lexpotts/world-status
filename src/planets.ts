@@ -2,7 +2,9 @@
 // list of landmark features per body (landers and every other mission: shared/missions.mjs).
 // The Sun is special (see sun.ts): live
 // images in many channels, wrapped onto its Earth-facing side.
-import { CLOUD_MAPS, HUBBLE_CREDIT } from './jupiter';
+import { HUBBLE_CREDIT } from './giants';
+import { CLOUD_MAPS } from './jupiter';
+import { OUTER_MAPS } from './outer';
 import { DEFAULT_SUN_CHANNEL, SUN_CHANNELS } from './sun';
 
 export interface PlanetLayer {
@@ -42,6 +44,11 @@ const JUPITER_MAPS: PlanetLayer[] = [...CLOUD_MAPS].reverse().map((m) => {
     features: [feat('Great Red Spot', m.grs[1], m.grs[0], `A storm wider than Earth. It drifts around the planet: this is where it was on ${longDate(m.date)}.`)],
   };
 });
+
+const outerMaps = (p: keyof typeof OUTER_MAPS): PlanetLayer[] => [L('auto', 'Closest to the selected time'), ...[...OUTER_MAPS[p]].reverse().map((m) => ({
+  id: m.id, label: `${longDate(m.date)} · Hubble`, date: m.date, image: `/${p}/${m.id}.jpg`, credit: HUBBLE_CREDIT,
+  features: m.dark ? [feat('Dark spot', m.dark[1], m.dark[0], `A dark storm the size of a continent or larger. They form, drift and fade within a few years: this is where it was on ${longDate(m.date)}.`)] : [],
+}))];
 
 export const BODIES: Body[] = [
   {
@@ -97,6 +104,21 @@ export const BODIES: Body[] = [
     layers: [L('auto', 'Closest to the selected time'), ...JUPITER_MAPS],
     facts: 'Radius 69,911 km · day 9 h 56 min · no surface: these are the cloud tops, near 1 bar and −110 °C',
     features: [feat('Great Blue Spot', -6, -84, 'A knot of strong magnetic field, invisible to the eye. Turn on “Magnetic field strength” to see it.')],
+  },
+  {
+    id: 'saturn', name: 'Saturn', family: 'Planets', map: '', maxzoom: 3, dated: true, layers: outerMaps('saturn'),
+    facts: 'Radius 58,232 km · day 10 h 33 min · no surface: these are the cloud tops, near 1 bar and −140 °C',
+    features: [feat('Polar hexagon', 75.5, 0, 'A six-sided jet stream around the north pole, wider than two Earths. It has been there since at least 1980.')],
+  },
+  {
+    id: 'uranus', name: 'Uranus', family: 'Planets', map: '', maxzoom: 3, dated: true, layers: outerMaps('uranus'),
+    facts: 'Radius 25,362 km · day 17 h 15 min · lies on its side: each pole has 42 years of light, then 42 of dark · −197 °C at 1 bar',
+    features: [],
+  },
+  {
+    id: 'neptune', name: 'Neptune', family: 'Planets', map: '', maxzoom: 3, dated: true, layers: outerMaps('neptune'),
+    facts: 'Radius 24,622 km · day about 16 h 6 min · the fastest winds of any planet · −201 °C at 1 bar',
+    features: [],
   },
   {
     id: 'phobos', name: 'Phobos', family: 'Moons of Mars', map: 'mars/phobos_simp_cyl', maxzoom: 5,
@@ -193,6 +215,12 @@ export function tileBounds(z: number, x: number, y: number) {
 /** Whole-planet pictures (left edge 180°W, plate carrée) that `planetimg://<key>/z/x/y` cuts tiles from. */
 type Picture = CanvasImageSource & { width: number; height: number };
 export const planetImages = new Map<string, Picture>();
+/** Keep a picture for tile cutting, as a copy in main memory: cutting strips from one the GPU holds takes seconds. */
+export function addPlanetImage(key: string, img: Picture) {
+  const copy = new OffscreenCanvas(img.width, img.height);
+  copy.getContext('2d', { willReadFrequently: true })!.drawImage(img, 0, 0);
+  planetImages.set(key, copy);
+}
 /** Half, quarter… size copies, so far-out tiles don't have to shrink the whole picture strip by strip. */
 const smaller = new WeakMap<object, Picture[]>();
 function atScale(img: Picture, width: number): Picture {

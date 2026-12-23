@@ -172,10 +172,14 @@ source and date. Missing places must not look like proof that nothing is there.
   for Mars or the Moon ❔. Include units, date and method; don't expect every world to have all three.
   Jupiter is done (field, microwave heat, H₃⁺ temperature, Galileo probe). Not used yet, no license stated:
   Fletcher's Juno MWR local maps and Gemini/TEXES temperatures on GitHub. Ask the author first.
+  Saturn, Uranus and Neptune are done (field, winds, Saturn's upper atmosphere, Uranus by height from JWST). Possible additions,
+  all CC BY 4.0: Cassini CIRS temperatures of Saturn's stratosphere (Mendeley 10.17632/nmmxfvhgh4.1; its site
+  blocks scripts, so download it by hand), Titan's temperatures (10.17632/f3b9zj96tm), electron density around Saturn
+  (Zenodo 22658281), Uranus's upper atmosphere cooling since 1986 (Zenodo 13838225).
 - [ ] **5.6 History (M).** Add dates to missions, images and paths, and extend the time control to
   worlds that have dated data. Then connect it to playback (phase 3).
-- [ ] **5.7 Rings and more moons (L).** 14 moons can already be selected. Jupiter is in, with dated Hubble
-  and Cassini cloud maps. Saturn, Uranus and Neptune are missing (Hubble OPAL has yearly maps of them too), so add them before rings. Then add an overview showing moons in orbit, and
+- [ ] **5.7 Rings and more moons (L).** 14 moons can already be selected. The four giant planets are in,
+  with dated cloud maps, and so are the rings of Saturn, Uranus and Neptune (Globe view; no shadows, Neptune's arcs or Jupiter's faint ring yet). Then add an overview showing moons in orbit, and
   more moons where maps exist. Gas giants need dated cloud imagery, not surface maps.
 
 ### The Sun
@@ -344,8 +348,8 @@ None of these block phase 0.
 | Lander and orbiting satellite paths | Partial: landing sites and ±1 h orbiter tracks | 0, 5.3 |
 | Historical data | Open | 5.6 |
 | Detailed place names | Partial: short lists | 5.1 |
-| Magnetic, temperature, radio | Partial: Jupiter done; Mars thermal-infrared imagery isn't a temperature map | 5.5 |
-| Rings and moons | Partial: 14 moons and Jupiter; no rings or other giant planets | 5.7 |
+| Magnetic, temperature, radio | Partial: the four giant planets done; Mars thermal-infrared imagery isn't a temperature map | 5.5 |
+| Rings and moons | Partial: 14 moons, the giant planets and their main rings; no view of moons in orbit | 5.7 |
 
 ### The Sun
 | Note | Status | Roadmap |

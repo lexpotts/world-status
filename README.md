@@ -98,7 +98,7 @@ moment where its source has history:
 ### Other worlds
 
 Pick a **World** at the top of the panel: the Sun, Mercury, Venus, the Moon, Mars, Phobos,
-Jupiter, Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
+Jupiter, Saturn, Uranus, Neptune, Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
 Dione, Rhea, Iapetus, Pluto and Charon. Each has the mission mosaics USGS
 Astrogeology publishes (e.g. Mars: Viking color, MOLA elevation, THEMIS day/night
 infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USGS
@@ -114,6 +114,17 @@ the clouds you can color:
 
 Hover to read a value. The Galileo probe's marker opens charts of the temperature, pressure and density it measured
 on the way down in 1995. None of this is live; each says when it was measured.
+
+**Saturn, Uranus and Neptune** work the same way, with yearly Hubble cloud maps (Saturn since 2018, Uranus since 2014,
+Neptune since 2015), **magnetic field** strength and lines (Cassini; Voyager 2), **winds** by latitude, and:
+- **Rings**, to scale, in Globe view. How solid Saturn's look is measured (Voyager 2, 1981). The thin rings of Uranus
+  and Neptune are at their true distances but drawn much brighter and thicker than they are.
+- **Saturn's upper atmosphere temperature** at the 33 places Cassini measured, and nowhere else.
+- **Uranus's temperature and ions by height**, a chart from the James Webb telescope (January 2025).
+
+Set the time to 24 January 1986 or 25 August 1989 to follow Voyager 2, still the only visitor to Uranus and Neptune,
+or to 15 September 2017 for Cassini's last day. The magnetic maps of Uranus and Neptune come from those single flybys: trust
+their shape and strength, not how they line up with the clouds today.
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 

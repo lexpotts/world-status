@@ -277,6 +277,7 @@ body.sun #time-hint { display: none; } /* Earth layer notes */
 #probe svg .z { stroke: var(--dim); stroke-width: 1; }
 #probe svg .c { stroke: var(--text); stroke-width: 1; opacity: 0.6; }
 #probe svg polyline { fill: none; stroke: #3987e5; stroke-width: 2; stroke-linejoin: round; }
+#probe svg polygon { fill: #3987e5; opacity: 0.22; }
 #probe svg circle { fill: #3987e5; stroke: var(--panel-solid); stroke-width: 2; }
 #probe table { width: 100%; font-size: 11.5px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #probe th, #probe td { text-align: right; padding: 2px 4px; border-bottom: 1px solid var(--line); font-weight: 400; }

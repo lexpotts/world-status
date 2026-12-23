@@ -13,8 +13,10 @@ import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, nearestTime
 import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
-import { BODIES, bodyById, imageTile, planetImages, shownLayer, usgsTile, type Body } from './planets';
-import { jupiterLines, linesLegend, MAGNETIC_POLES, measureById, measureLegend, MEASURES, paintMeasure, probeChart, wireProbeChart, type JupiterLine } from './jupiter';
+import { addPlanetImage, BODIES, bodyById, imageTile, planetImages, shownLayer, usgsTile, type Body } from './planets';
+import { linesLegend, measureLegend, paintMeasure, paintRings, ringCircle, ringMesh, type Giant, type GiantLine, type Measure, type RingSheet } from './giants';
+import { JUPITER } from './jupiter';
+import { NEPTUNE, SATURN, URANUS } from './outer';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
 import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
@@ -22,7 +24,7 @@ import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLi
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
 import { axis, fmtYears, KIND_LABEL, KIND_RGB, timeline, traverseAt, type TraverseRow } from './missions';
-import { sideView, SPACE_LINE } from './magnetosphere';
+import { FAR, IN_SPACE, sideView, SPACE_LINE } from './magnetosphere';
 import { tagCard, tagLinks } from './marine';
 
 // ------------------------------------------------------------------ state
@@ -66,10 +68,11 @@ const state = {
   planetGrid: (saved.planetGrid ?? true) as boolean,
   /** Other worlds: the spacecraft mapping them. */
   planetCraft: (saved.planetCraft ?? true) as boolean,
-  /** Jupiter: the measurement colored over the clouds ('' = none), how strongly, and the field lines. */
-  jupMeasure: (measureById(saved.jupMeasure) ? saved.jupMeasure : '') as string,
-  jupOpacity: (saved.jupOpacity ?? 0.8) as number,
-  jupLines: (saved.jupLines ?? false) as boolean,
+  /** Giant planets: the measurement colored over each one's clouds ('' = none), how strongly, the field lines and the rings. */
+  measures: (saved.measures ?? { jupiter: saved.jupMeasure ?? '' }) as Record<string, string>,
+  measureOpacity: (saved.measureOpacity ?? saved.jupOpacity ?? 0.8) as number,
+  fieldLines: (saved.fieldLines ?? saved.jupLines ?? false) as boolean,
+  rings: (saved.rings ?? true) as boolean,
 };
 function persist() {
   try {
@@ -80,7 +83,7 @@ function persist() {
       openGroups: state.openGroups, closedControls: state.closedControls,
       body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
       planetGrid: state.planetGrid, planetCraft: state.planetCraft,
-      jupMeasure: state.jupMeasure, jupOpacity: state.jupOpacity, jupLines: state.jupLines,
+      measures: state.measures, measureOpacity: state.measureOpacity, fieldLines: state.fieldLines, rings: state.rings,
     }));
   } catch { /* storage unavailable */ }
 }
@@ -142,7 +145,7 @@ const overlay = new MapboxOverlay({
     }
     if (layer.id === 'planet-sites') {
       const s = object.site, when = (iso: string) => iso.slice(0, 10);
-      const what = s.kind === 'entry' ? `entered the atmosphere ${when(s.at)} · click for its readings` : s.kind === 'impact' ? `impact ${when(s.at)}` : `landed ${when(s.at)}${s.end ? ` · last contact ${when(s.end)}` : ' · still working'}`;
+      const what = s.kind === 'entry' ? `entered the atmosphere ${when(s.at)}${object.mission.id === 'galileoprobe' ? ' · click for its readings' : ''}` : s.kind === 'impact' ? `impact ${when(s.at)}` : `landed ${when(s.at)}${s.end ? ` · last contact ${when(s.end)}` : ' · still working'}`;
       const drove = object.km != null ? ` · ${object.km.toFixed(1)} km driven by then` : '';
       return { html: `<b>${esc(object.name)}</b> <span class="dim">${esc(object.mission.agency)} · ${what}${drove}</span><br>${esc(object.mission.note)}`, className: 'tip' };
     }
@@ -876,11 +879,11 @@ function renderLegend() {
     const craftChip = state.planetCraft && craftData?.craft.length
       ? `<div class="legend-item"><b>Spacecraft</b><div class="chips"><span><i style="background:rgb(${CRAFT_RGB})"></i>point beneath it ${when}</span><span><i style="background:rgb(${CRAFT_RGB});border-radius:0;height:2px;width:12px"></i>hour before</span><span><i style="background:#fff;opacity:.5;border-radius:0;height:2px;width:12px"></i>hour after</span></div></div>`
       : '';
-    const jup = b?.id === 'jupiter' ? (measure(b) ? measureLegend(measure(b)!) : '') + (state.jupLines ? linesLegend() : '') : '';
-    const surfaceChip = b?.id !== 'jupiter' && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
+    const g = giantOf(b), giant = g ? (measure(b) ? measureLegend(measure(b)!) : '') + (state.fieldLines ? linesLegend(g) : '') : '';
+    const surfaceChip = !g && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
       ? `<div class="legend-item"><b>On the surface</b><div class="chips"><span><i style="background:rgb(${KIND_RGB.lander});border:1.5px solid #fff"></i>lander working ${when}</span><span><i style="background:rgba(${KIND_RGB.lander},.6);border:1.5px solid #1e1400"></i>silent</span><span><i style="background:rgb(${KIND_RGB.rover})"></i>rover</span><span><i style="background:rgb(${TRAVERSE_RGB});border-radius:0;height:2px;width:12px"></i>drive so far</span><span><i style="background:rgb(255,95,95)"></i>impact</span></div></div>`
       : '';
-    $('#legend').innerHTML = jup + craftChip + surfaceChip + (state.planetFeatures && currentBody()?.features.length
+    $('#legend').innerHTML = giant + craftChip + surfaceChip + (state.planetFeatures && b && landmarks(b).length
       ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips">${currentBody()!.sun
         ? '<span><i style="background:rgb(255,120,60)"></i>numbered active region (sunspot group)</span>'
         : '<span><i style="background:#0a0e16;border:1.5px solid #c8e6ff"></i>landmark</span>'}</div></div>`
@@ -1305,9 +1308,10 @@ function planetAtlasSets(): PointSet[] {
     sets.push({ id: 'planet-grid', version: '1', points,
       lines: () => PLANET_GRID.map((l) => ({ coords: l.path, color: gridColor(l.main), width: l.main ? 1.4 : 0.8 })) });
   }
-  if (b.id === 'jupiter' && state.jupLines) {
-    sets.push({ id: 'planet-field', version: '1', points,
-      lines: () => jupiterLines().flatMap((l) => l.ground.map((coords) => ({ coords, color: [...l.color, 150] as RGBA, width: 1 }))) });
+  const g = giantOf(b);
+  if (g && state.fieldLines) {
+    sets.push({ id: 'planet-field', version: b.id, points,
+      lines: () => g.magnet.lines().flatMap((l) => l.ground.map((coords) => ({ coords, color: [...l.color, 150] as RGBA, width: 1 }))) });
   }
   if (state.planetCraft) {
     const paths = surfaceSites(b).filter((s) => s.path && s.path.length > 1);
@@ -1352,11 +1356,19 @@ function planetDeckLayers() {
       }),
     );
   }
-  if (b.id === 'jupiter' && state.jupLines) {
-    const lines = jupiterLines();
+  const g = giantOf(b);
+  // Rings lie in the plane of the equator, out in space: only the Globe view has room for them.
+  if (g?.rings && state.rings && globe) {
+    const { sheet, circles } = g.rings, s = sheet && ringSheet(g.id, sheet);
+    out.push(s
+      ? new MeshBitmapLayer({ id: `planet-rings:${g.id}`, image: s.image, mesh: s.mesh, bounds: s.bounds as any, extensions: FAR, parameters: IN_SPACE as any })
+      : new PathLayer<NonNullable<typeof circles>[number]>({ id: `planet-rings:${g.id}`, data: circles, getPath: (c) => ringCircle(c.r).flat(), getColor: (c) => c.color, getWidth: 1.4, ...SPACE_LINE }));
+  }
+  if (g && state.fieldLines) {
+    const lines = g.magnet.lines();
     out.push(globe
-      ? new PathLayer<JupiterLine>({ id: 'planet-field:space', data: lines, getPath: (l) => l.path.flat(), getColor: (l) => [...l.color, 190], getWidth: 1.5, ...SPACE_LINE })
-      : new PathLayer<{ p: [number, number][]; l: JupiterLine }>({ id: 'planet-field:ground', data: lines.flatMap((l) => l.ground.map((p) => ({ p, l }))),
+      ? new PathLayer<GiantLine>({ id: 'planet-field:space', data: lines, getPath: (l) => l.path.flat(), getColor: (l) => [...l.color, 190], getWidth: 1.5, ...SPACE_LINE })
+      : new PathLayer<{ p: [number, number][]; l: GiantLine }>({ id: 'planet-field:ground', data: lines.flatMap((l) => l.ground.map((p) => ({ p, l }))),
         getPath: (d) => d.p, getColor: (d) => [...d.l.color, 130], getWidth: 1.2, widthUnits: 'pixels' }));
   }
   if (state.planetFeatures && landmarks(b).length) {
@@ -1387,7 +1399,7 @@ function planetDeckLayers() {
         widthUnits: 'pixels', getWidth: 2, getColor: [...TRAVERSE_RGB, 230],
       }),
       new ScatterplotLayer({
-        id: 'planet-sites', data: shown, pickable: true, stroked: true, onClick: ({ object }: any) => { if (object?.site.kind === 'entry') openProbe(); },
+        id: 'planet-sites', data: shown, pickable: true, stroked: true, onClick: ({ object }: any) => { if (object?.mission.id === 'galileoprobe') openProbe(); },
         getPosition: (d: any) => [d.lon, d.lat], radiusUnits: 'pixels', getRadius: (d: any) => (d.site.kind === 'impact' ? 3.5 : 5),
         getFillColor: (d: any) => siteColor(d), getLineColor: (d: any) => (d.active ? [255, 255, 255, 255] : [30, 20, 0, 230]), lineWidthMinPixels: 1.2,
       }),
@@ -1530,17 +1542,26 @@ function setPlanetBase(b: Body) {
   loadPlanetTexture(b, layer);
 }
 
-// ---- worlds with dated maps (Jupiter's clouds), and what was measured there colored on top
+// ---- worlds with dated maps (the giant planets' clouds), and what was measured there colored on top
 let datedShown = '';
+const GIANTS: Giant[] = [JUPITER, SATURN, URANUS, NEPTUNE];
+function giantOf(b: Body | null) { return GIANTS.find((g) => g.id === b?.id); }
+const ringSheets = new Map<string, { image: HTMLCanvasElement; mesh: ReturnType<typeof ringMesh>; bounds: number[][] }>();
+function ringSheet(id: string, sheet: RingSheet) {
+  if (!ringSheets.has(id)) ringSheets.set(id, { image: paintRings(sheet), mesh: ringMesh(sheet.inner, sheet.outer), bounds: [[0, 0], [0, 1], [1, 1], [1, 0]] });
+  return ringSheets.get(id)!;
+}
 /** Landmarks: fixed ones, plus those that move, where they were on the map shown. */
 const landmarks = (b: Body) => (b.dated ? [...b.features, ...(drawnLayer(b).features ?? [])] : b.features);
 const drawnLayer = (b: Body) => shownLayer(b, planetLayerId(b), bodyTime(b));
-const measure = (b: Body | null) => (b?.id === 'jupiter' ? measureById(state.jupMeasure) : undefined);
-const datedCredits = 'Clouds: <a href="https://archive.stsci.edu/hlsp/opal" target="_blank" rel="noopener">Hubble OPAL</a> (NASA/ESA, PI: Simon, GO13937, STScI; <a href="https://dx.doi.org/10.17909/T9G593" target="_blank" rel="noopener">doi:10.17909/T9G593</a>), one map a year since 2015, taken from Earth orbit; and Cassini’s flyby in 2000 (NASA/JPL/Space Science Institute). Black at the poles was out of view.';
+const measure = (b: Body | null) => giantOf(b)?.measures.find((m) => m.id === state.measures[b!.id]);
 const measureImages = new Map<string, HTMLCanvasElement>();
-function measureImage(id: string) {
-  if (!measureImages.has(id)) measureImages.set(id, paintMeasure(measureById(id)!));
-  return measureImages.get(id)!;
+/** Pictures are keyed by planet and measurement: two planets both have a "field". */
+const measureKey = (b: Body, m: Measure) => `${b.id}-${m.id}`;
+function measureImage(b: Body, m: Measure) {
+  const key = measureKey(b, m);
+  if (!measureImages.has(key)) measureImages.set(key, paintMeasure(m));
+  return measureImages.get(key)!;
 }
 function dropMeasure() {
   if (map.getLayer('planet-measure')) map.removeLayer('planet-measure');
@@ -1551,10 +1572,10 @@ function setMeasure(b: Body) {
   dropMeasure();
   const m = measure(b);
   if (m) {
-    planetImages.set(m.id, measureImage(m.id));
-    map.addSource('planet-measure', { type: 'raster', tiles: [`planetimg://${m.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: 3 });
+    if (!planetImages.has(measureKey(b, m))) addPlanetImage(measureKey(b, m), measureImage(b, m));
+    map.addSource('planet-measure', { type: 'raster', tiles: [`planetimg://${measureKey(b, m)}/{z}/{x}/{y}`], tileSize: 256, maxzoom: 3 });
     const ids = map.getStyle().layers.map((l) => l.id);
-    map.addLayer({ id: 'planet-measure', type: 'raster', source: 'planet-measure', paint: { 'raster-fade-duration': 0, 'raster-opacity': state.jupOpacity } }, ids[ids.indexOf('planet') + 1]);
+    map.addLayer({ id: 'planet-measure', type: 'raster', source: 'planet-measure', paint: { 'raster-fade-duration': 0, 'raster-opacity': state.measureOpacity } }, ids[ids.indexOf('planet') + 1]);
   }
   paintDatedAtlas(b);
 }
@@ -1565,31 +1586,35 @@ function paintDatedAtlas(b: Body) {
   c.width = base.width; c.height = base.height;
   const g = c.getContext('2d')!;
   g.drawImage(base, 0, 0);
-  if (m) { g.globalAlpha = state.jupOpacity; g.drawImage(measureImage(m.id), 0, 0, c.width, c.height); }
+  if (m) { g.globalAlpha = state.measureOpacity; g.drawImage(measureImage(b, m), 0, 0, c.width, c.height); }
   atlas.setTexture(c);
 }
+const datedKey = (b: Body, l: { id: string }) => `${b.id}-${l.id}`;
 async function setDatedBase(b: Body) {
   const l = drawnLayer(b), token = ++textureToken;
   const status = (text: string) => { const el = document.getElementById('planet-status'); if (el) el.textContent = text; };
   setPlanetLabels(b);
   renderDatedStatus(b);
-  if (datedShown === l.id && map.getLayer('planet')) return; // the time moved, but this is still the closest map
+  const key = datedKey(b, l);
+  if (datedShown === key && map.getLayer('planet')) return; // the time moved, but this is still the closest map
   try {
-    if (!planetImages.has(l.id)) {
+    if (!planetImages.has(key)) {
       const res = await fetch(l.image!);
       if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`HTTP ${res.status}`);
-      planetImages.set(l.id, await createImageBitmap(await res.blob()));
+      const picture = await createImageBitmap(await res.blob());
+      addPlanetImage(key, picture);
+      picture.close();
     }
   } catch (err: any) {
     if (token === textureToken) status(`Could not load this cloud map: ${err.message || err}`);
     return;
   }
   if (token !== textureToken || state.body !== b.id) return;
-  datedShown = l.id;
-  for (const x of b.layers) if (x.id !== l.id) planetImages.delete(x.id); // ~25 MB each once decoded
+  datedShown = key;
+  for (const w of BODIES) if (w.dated) for (const x of w.layers) if (datedKey(w, x) !== key) planetImages.delete(datedKey(w, x)); // ~25 MB each once decoded
   if (map.getLayer('planet')) map.removeLayer('planet');
   if (map.getSource('planet')) map.removeSource('planet');
-  map.addSource('planet', { type: 'raster', tiles: [`planetimg://${l.id}/{z}/{x}/{y}`], tileSize: 256, maxzoom: b.maxzoom, attribution: esc(l.credit ?? '') });
+  map.addSource('planet', { type: 'raster', tiles: [`planetimg://${key}/{z}/{x}/{y}`], tileSize: 256, maxzoom: b.maxzoom, attribution: esc(l.credit ?? '') });
   map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 0 } }, map.getStyle().layers[0]?.id);
   setMeasure(b);
   rebuild();
@@ -1609,15 +1634,16 @@ function measureTip(at: number[] | undefined, x: number, y: number): string | nu
   const v = m.value(at[0], at[1]);
   return `<b>${m.short}</b> ${v == null ? 'not measured here' : `${v.toFixed(m.digits)} ${m.unit}`}`;
 }
-function jupiterControls() {
-  const m = measureById(state.jupMeasure);
-  const radio = (id: string, label: string) => `<label class="pl"><input type="radio" name="jm" value="${id}" ${state.jupMeasure === id ? 'checked' : ''}> ${label}</label>`;
-  return `<label class="pl"><input type="checkbox" id="jl" ${state.jupLines ? 'checked' : ''}> Magnetic field lines</label>
-    ${state.jupLines ? `<p class="hint">In Globe view they arch through space to scale: zoom out to see them. The outermost reach Io’s orbit. Farther out, trapped gas stretches the field into a disk this model leaves out. The magnetic axis tilts ${(90 - MAGNETIC_POLES.north[1]).toFixed(0)}° from the spin axis. Jupiter’s compass points south.</p>` : ''}
+function giantControls(b: Body, g: Giant) {
+  const m = measure(b), cur = m?.id ?? '';
+  const radio = (id: string, label: string) => `<label class="pl"><input type="radio" name="jm" value="${id}" ${cur === id ? 'checked' : ''}> ${label}</label>`;
+  return `${g.rings ? `<label class="pl"><input type="checkbox" id="jr" ${state.rings ? 'checked' : ''}> Rings</label>${state.rings ? `<p class="hint">${g.rings.note}</p>` : ''}` : ''}
+    <label class="pl"><input type="checkbox" id="jl" ${state.fieldLines ? 'checked' : ''}> Magnetic field lines</label>
+    ${state.fieldLines ? `<p class="hint">${g.linesNote}</p>` : ''}
     <h3 class="ph">Measured</h3>
-    ${radio('', 'Clouds only')}${MEASURES.map((x) => radio(x.id, x.label)).join('')}
-    ${m ? `<label class="pl">Color strength <input type="range" id="jo" min="0.2" max="1" step="0.05" value="${state.jupOpacity}"></label><p class="hint">${m.when}. ${m.note}</p>` : ''}
-    <details id="probe"><summary class="ph">Galileo probe: on the way down</summary>${probeChart()}</details>`;
+    ${radio('', 'Clouds only')}${g.measures.map((x) => radio(x.id, x.label)).join('')}
+    ${m ? `<label class="pl">Color strength <input type="range" id="jo" min="0.2" max="1" step="0.05" value="${state.measureOpacity}"></label><p class="hint">${m.when}. ${m.note}</p>` : ''}
+    ${g.chart ? `<details id="probe"><summary class="ph">${g.chart.title}</summary>${g.chart.html()}</details>` : ''}`;
 }
 function openProbe() {
   const d = document.querySelector<HTMLDetailsElement>('#probe');
@@ -1626,20 +1652,22 @@ function openProbe() {
   d.open = true;
   d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
-function wireJupiter(el: HTMLElement, b: Body) {
-  wireProbeChart(el);
+function wireGiant(el: HTMLElement, b: Body, g: Giant) {
+  g.chart?.wire?.(el);
   const redraw = () => {
     const probeOpen = el.querySelector<HTMLDetailsElement>('#probe')?.open, top = el.scrollTop;
     persist(); renderPlanetPanel(); renderLegend(); rebuild(); atlas.redraw();
-    el.querySelector<HTMLDetailsElement>('#probe')!.open = !!probeOpen;
+    const probe = el.querySelector<HTMLDetailsElement>('#probe');
+    if (probe) probe.open = !!probeOpen;
     el.scrollTop = top;
   };
-  el.querySelector<HTMLInputElement>('#jl')!.addEventListener('change', (e) => { state.jupLines = (e.target as HTMLInputElement).checked; redraw(); });
-  el.querySelectorAll<HTMLInputElement>('input[name=jm]').forEach((r) => r.addEventListener('change', () => { state.jupMeasure = r.value; setMeasure(b); redraw(); }));
+  el.querySelector<HTMLInputElement>('#jl')!.addEventListener('change', (e) => { state.fieldLines = (e.target as HTMLInputElement).checked; redraw(); });
+  el.querySelector<HTMLInputElement>('#jr')?.addEventListener('change', (e) => { state.rings = (e.target as HTMLInputElement).checked; redraw(); });
+  el.querySelectorAll<HTMLInputElement>('input[name=jm]').forEach((r) => r.addEventListener('change', () => { state.measures[b.id] = r.value; setMeasure(b); redraw(); }));
   const strength = el.querySelector<HTMLInputElement>('#jo');
   strength?.addEventListener('input', () => {
-    state.jupOpacity = +strength.value;
-    if (map.getLayer('planet-measure')) map.setPaintProperty('planet-measure', 'raster-opacity', state.jupOpacity);
+    state.measureOpacity = +strength.value;
+    if (map.getLayer('planet-measure')) map.setPaintProperty('planet-measure', 'raster-opacity', state.measureOpacity);
   });
   strength?.addEventListener('change', () => { persist(); paintDatedAtlas(b); });
 }
@@ -1739,7 +1767,7 @@ function renderPlanetPanel() {
   const b = currentBody();
   const el = $('#planet-panel');
   if (!b) { el.innerHTML = ''; return; }
-  const cur = planetLayerId(b);
+  const cur = planetLayerId(b), giant = giantOf(b);
   const channel = b.sun ? SUN_CHANNELS.find((c) => String(c.source) === cur) : null;
   el.innerHTML = b.sun ? `
     <p class="facts">${esc(b.facts)}</p>
@@ -1758,13 +1786,13 @@ function renderPlanetPanel() {
       ? `<select id="cloud-map" aria-label="Cloud map">${b.layers.map((l) => `<option value="${l.id}" ${l.id === cur ? 'selected' : ''}>${esc(l.label)}</option>`).join('')}</select><p class="hint" id="planet-status"></p>`
       : b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
     <h3 class="ph">Overlays</h3>
-    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${b.features.length ? '' : 'disabled'}> Landmarks <span class="dim">(${landmarks(b).length})</span></label>
-    ${b.id === 'jupiter' ? jupiterControls() : ''}
+    <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${landmarks(b).length ? '' : 'disabled'}> Landmarks <span class="dim">(${landmarks(b).length})</span></label>
+    ${giant ? giantControls(b, giant) : ''}
     ${contextControls(b)}
-    <p class="hint">${b.dated ? datedCredits : `Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control moves the spacecraft, not the maps; Earth layers apply to Earth only.`}</p>
+    <p class="hint">${giant ? giant.credits : `Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control moves the spacecraft, not the maps; Earth layers apply to Earth only.`}</p>
     ${b.dated ? '' : '<p class="hint" id="planet-status"></p>'}`;
   if (b.sun) renderSunStatus(b);
-  if (b.id === 'jupiter') wireJupiter(el, b);
+  if (giant) wireGiant(el, b, giant);
   renderDatedStatus(b);
   renderCraftList(b);
   renderMissions(b);

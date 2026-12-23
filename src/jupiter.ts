@@ -3,55 +3,12 @@
 // Data is baked by scripts/gen-jupiter.py. No map drawing here; see main.ts.
 // Longitudes are System III, east positive; latitudes planetocentric; lengths in Jupiter's equatorial radii.
 import { CLOUD_MAPS, DEEP_HEAT, JRM33_ROWS, PROBE, UPPER_TEMP } from './jupiter.gen';
-import { add, cross, dipoleAxis, fieldLocal, fromLonLat, RE_KM, traceLine, unit, type Field, type Vec } from './geomagnetic';
-import { splitDateLine } from './magnetosphere';
-
-type RGB = [number, number, number];
-type LL = [number, number];
-const RAD = Math.PI / 180;
+import { link, magnet, makeField, OPAL_LINK, type Giant, type Measure, type RGB } from './giants';
 
 // ---------------------------------------------------------------- magnetic field (JRM33)
-/** Polar radius as a fraction of the equatorial one: Jupiter spins itself 6.5% flat. */
-const FLAT = 66854 / 71492;
-/** Distance of the 1-bar level from the center at a latitude (equatorial radii). */
-export const surfaceRadius = (lat: number) => 1 / Math.hypot(Math.cos(lat * RAD), Math.sin(lat * RAD) / FLAT);
-const floorAt = (p: Vec) => surfaceRadius(Math.asin(p[2] / Math.hypot(...p)) / RAD);
-const NMAX = 13;
-export const JUPITER_FIELD: Field = (() => {
-  const g = new Float64Array(((NMAX + 1) * (NMAX + 2)) / 2), h = new Float64Array(g.length);
-  for (const [k, n, m, v] of JRM33_ROWS) (k === 'g' ? g : h)[(n * (n + 1)) / 2 + m] = v;
-  return { year: 2021, g, h };
-})();
-/** Field strength at the 1-bar level, in gauss (Earth's surface: 0.25 to 0.65). */
-export const fieldStrength = (lon: number, lat: number) => Math.hypot(...fieldLocal(JUPITER_FIELD, fromLonLat(lon, lat, surfaceRadius(lat)))) / 1e5;
-
 /** How far out each set of lines crosses the magnetic equator, and its color. Io orbits at 5.9. */
-export const SHELLS: [number, RGB][] = [[1.5, [255, 120, 90]], [2.2, [255, 190, 90]], [3.2, [190, 230, 110]], [4.4, [90, 220, 190]], [5.9, [90, 170, 255]]];
-export interface JupiterLine { path: Vec[]; ground: LL[][]; color: RGB; shell: number }
-/** [lon, lat, height in meters on the map's Earth-sized globe]. */
-const toMap = (v: Vec): Vec => {
-  const r = Math.hypot(...v), f = floorAt(v);
-  return [Math.atan2(v[1], v[0]) / RAD, Math.asin(v[2] / r) / RAD, Math.max(0, r / f - 1) * RE_KM * 1000];
-};
-let lineCache: JupiterLine[] | null = null;
-export function jupiterLines(): JupiterLine[] {
-  if (lineCache) return lineCache;
-  const axis = dipoleAxis(JUPITER_FIELD), e1 = unit(cross([0, 0, 1], axis)), e2 = cross(axis, e1);
-  lineCache = [];
-  for (const [L, color] of SHELLS) for (let ml = 0; ml < 360; ml += 30) {
-    const b = ml * RAD, seed = add([e1[0] * L * Math.cos(b), e1[1] * L * Math.cos(b), e1[2] * L * Math.cos(b)], e2, L * Math.sin(b));
-    const trace = (dir: number) => traceLine(JUPITER_FIELD, seed, 12, dir, floorAt);
-    const path = [...trace(-1).reverse(), ...trace(1).slice(1)].map(toMap);
-    lineCache.push({ path, ground: splitDateLine(path.map((p): LL => [p[0], p[1]])), color, shell: L });
-  }
-  return lineCache;
-}
-/** Ends of the bar magnet that best fits the field, tilted 10° from the spin axis. */
-export const MAGNETIC_POLES = (() => {
-  const a = dipoleAxis(JUPITER_FIELD), up: Vec = a[2] > 0 ? a : [-a[0], -a[1], -a[2]];
-  const lon = Math.atan2(up[1], up[0]) / RAD, lat = Math.asin(up[2]) / RAD;
-  return { north: [lon, lat] as LL, south: [lon > 0 ? lon - 180 : lon + 180, -lat] as LL };
-})();
+const SHELLS: [number, RGB][] = [[1.5, [255, 120, 90]], [2.2, [255, 190, 90]], [3.2, [190, 230, 110]], [4.4, [90, 220, 190]], [5.9, [90, 170, 255]]];
+const MAGNET = magnet(makeField(JRM33_ROWS, 2021), 66854 / 71492, SHELLS); // spins itself 6.5% flat
 
 // ---------------------------------------------------------------- measured maps
 /** Microwave brightness temperature of the 2° band at a latitude, K; null poleward of 60°. */
@@ -67,23 +24,11 @@ export function upperTemp(lon: number, lat: number): number | null {
   return b ? 500 + 4 * (b - 1) : null;
 }
 
-export interface Measure {
-  id: string; label: string; short: string; unit: string; when: string;
-  domain: [number, number];
-  /** Low to high. */
-  ramp: RGB[];
-  value: (lon: number, lat: number) => number | null;
-  digits: number;
-  /** Cells computed across and down; `smooth` blends between them (no gaps in the data). */
-  grid: [number, number]; smooth: boolean;
-  note: string;
-}
-const link = (url: string, text: string) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
-export const MEASURES: Measure[] = [
+const MEASURES: Measure[] = [
   {
     id: 'field', label: 'Magnetic field strength', short: 'Magnetic field', unit: 'gauss', when: 'Juno, 2016–2021', domain: [0, 22], digits: 1,
     ramp: [[18, 16, 60], [48, 52, 150], [70, 120, 215], [130, 190, 240], [235, 248, 255]],
-    value: fieldStrength, grid: [180, 90], smooth: true,
+    value: MAGNET.strength, grid: [180, 90], smooth: true,
     note: `Strength at the 1-bar level (about the cloud tops) in the JRM33 model, built from Juno’s magnetometer. Earth’s surface field is 0.25 to 0.65 gauss. The bright patch just south of the equator near 85°W is the “Great Blue Spot”: a knot of field, invisible to the eye. Source: ${link('https://doi.org/10.1029/2021JE007055', 'Connerney et al. 2022')}.`,
   },
   {
@@ -99,39 +44,6 @@ export const MEASURES: Measure[] = [
     note: `Temperature of the glowing H₃⁺ gas hundreds of km above the clouds. Measured from Earth with the Keck II telescope in Hawaii, not by a spacecraft. Blank areas (two thirds of the planet) were not measured. A pulse of solar wind had just hit, so it was hotter than usual. Source: ${link('https://zenodo.org/records/14061030', 'O’Donoghue et al. 2025, Zenodo')} (CC BY 4.0).`,
   },
 ];
-export const measureById = (id: string) => MEASURES.find((m) => m.id === id);
-
-export function rampColor(m: Measure, v: number): RGB {
-  const x = Math.max(0, Math.min(1, (v - m.domain[0]) / (m.domain[1] - m.domain[0]))) * (m.ramp.length - 1), i = Math.min(m.ramp.length - 2, Math.floor(x));
-  return [0, 1, 2].map((k) => Math.round(m.ramp[i][k] + (m.ramp[i + 1][k] - m.ramp[i][k]) * (x - i))) as RGB;
-}
-/** Colors for every cell, north first, clear where nothing was measured. */
-export function measurePixels(m: Measure): Uint8ClampedArray<ArrayBuffer> {
-  const [w, h] = m.grid, out = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const v = m.value(((x + 0.5) / w) * 360 - 180, 90 - ((y + 0.5) / h) * 180);
-    if (v != null) out.set([...rampColor(m, v), 255], (y * w + x) * 4);
-  }
-  return out;
-}
-export function paintMeasure(m: Measure): HTMLCanvasElement {
-  const make = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const cells = make(...m.grid), out = make(1440, 720), g = out.getContext('2d')!;
-  cells.getContext('2d')!.putImageData(new ImageData(measurePixels(m), ...m.grid), 0, 0);
-  g.imageSmoothingEnabled = m.smooth;
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(cells, 0, 0, 1440, 720);
-  return out;
-}
-export const measureLegend = (m: Measure) =>
-  `<div class="legend-item"><b>${m.short} <span class="dim">(${m.unit})</span></b><div class="ramp" style="background:linear-gradient(90deg,${m.ramp.map((c) => `rgb(${c})`).join(',')})"></div><div class="ramp-labels"><span>${m.domain[0]}</span><span>${(m.domain[0] + m.domain[1]) / 2}</span><span>${m.domain[1]}</span></div><div class="dim">${m.when}</div></div>`;
-export const linesLegend = () =>
-  `<div class="legend-item"><b>Magnetic field lines</b><div class="chips">${SHELLS.map(([L, c]) => `<span><i style="background:rgb(${c})"></i>${L}</span>`).join('')}<span>reach, Jupiter radii from center</span></div></div>`;
-
-// ---------------------------------------------------------------- cloud maps
-export const HUBBLE_CREDIT = 'NASA/ESA Hubble, OPAL program (PI: Simon, GO13937), STScI';
-/** The map taken closest to a moment. */
-export const nearestMap = (t: number) => CLOUD_MAPS.reduce((a, b) => (Math.abs(Date.parse(b.date) - t) < Math.abs(Date.parse(a.date) - t) ? b : a));
 export { CLOUD_MAPS };
 
 // ---------------------------------------------------------------- the Galileo probe's readings
@@ -185,3 +97,10 @@ export function wireProbeChart(root: ParentNode) {
   svg.addEventListener('pointermove', show);
   svg.addEventListener('pointerdown', show);
 }
+
+export const JUPITER: Giant = {
+  id: 'jupiter', name: 'Jupiter', magnet: MAGNET, measures: MEASURES,
+  linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Io’s orbit. Farther out, trapped gas stretches the field into a disk this model leaves out. The magnetic axis tilts ${(90 - MAGNET.poles.north[1]).toFixed(0)}° from the spin axis. Jupiter’s compass points south.`,
+  credits: `Clouds: ${OPAL_LINK}, one map a year since 2015, taken from Earth orbit; and Cassini’s flyby in 2000 (NASA/JPL/Space Science Institute). Black at the poles was out of view.`,
+  chart: { title: 'Galileo probe: on the way down', html: probeChart, wire: wireProbeChart },
+};

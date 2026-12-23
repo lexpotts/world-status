@@ -3,12 +3,14 @@
 import fs from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { angleBetween } from '../../src/context';
-import { CLOUD_MAPS, deepHeat, fieldStrength, fmtNum, jupiterLines, MAGNETIC_POLES, MEASURES, measurePixels, probeAt, probeChart, surfaceRadius, upperTemp } from '../../src/jupiter';
+import { measurePixels } from '../../src/giants';
+import { CLOUD_MAPS, deepHeat, fmtNum, JUPITER, probeAt, probeChart, upperTemp } from '../../src/jupiter';
 import { PROBE } from '../../src/jupiter.gen';
 import { bodyById, shownLayer } from '../../src/planets';
 import { sitesAt } from '../../shared/missions.mjs';
 import { timeline } from '../../src/missions';
 
+const { measures: MEASURES } = JUPITER, { strength: fieldStrength, lines: jupiterLines, poles: MAGNETIC_POLES, surfaceRadius } = JUPITER.magnet;
 const jup = bodyById('jupiter')!;
 
 describe('magnetic field', () => {
