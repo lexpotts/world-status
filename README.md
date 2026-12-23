@@ -125,10 +125,13 @@ Neptune since 2015), **magnetic field** strength and lines (Cassini; Voyager 2),
   there), its **magnetic bubble** at the size measured on the day, and the **charged gas from Enceladus** (the last two in Globe view).
 - **Saturn's upper atmosphere temperature** at the 33 places Cassini measured, and nowhere else.
 - **Uranus's temperature and ions by height**, a chart from the James Webb telescope (January 2025).
+- **Only on Uranus:** its **magnetic field turned to the selected date**, where its **auroras** form (with the eight sightings by
+  Hubble), its **magnetic bubble** (Globe view), and a chart of its **upper atmosphere cooling** since 1986.
 
 Set the time to 24 January 1986 or 25 August 1989 to follow Voyager 2, still the only visitor to Uranus and Neptune,
-or to 15 September 2017 for Cassini's last day. The magnetic maps of Uranus and Neptune come from those single flybys: trust
-their shape and strength, not how they line up with the clouds today.
+or to 15 September 2017 for Cassini's last day. The magnetic maps of Uranus and Neptune come from those single flybys.
+Uranus's is turned to the right place for any date, to within about 5°. For Neptune, trust the shape and strength, not how it
+lines up with the clouds today.
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 

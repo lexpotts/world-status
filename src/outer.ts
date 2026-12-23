@@ -3,6 +3,7 @@
 import { depthChart, wireDepthChart } from './depths';
 import { link, magnet, makeField, OPAL_LINK, type Giant, type Measure, type RGB } from './giants';
 import { SATURN_CHARTS, SATURN_EXTRAS } from './saturn';
+import { fieldTurn, URANUS_CHARTS, URANUS_EXTRAS } from './uranus';
 import { FIELD_ROWS, GLOW, OUTER_MAPS, SATURN_RINGS, SATURN_UPPER, URANUS_PROFILE, WINDS } from './outer.gen';
 
 export { OUTER_MAPS };
@@ -130,6 +131,7 @@ const depthPanel = (p: Outer) => ({ id: 'depth', title: 'Temperature by depth', 
 // ---------------------------------------------------------------- the planets
 const tilt = (m: typeof SATURN_MAGNET) => (90 - m.poles.north[1]).toFixed(0);
 const DRIFT = 'The field is right about latitude, but how it lines up with the clouds east to west is only known for the days of the flyby: the planet’s spin isn’t timed well enough to carry it forward.';
+const TURNED = `Measured by Voyager 2 in 1986, and turned here to where it points at the selected time. That became possible in 2025, when Hubble’s record of the auroras gave the length of a day to a fraction of a second (${link('https://doi.org/10.1038/s41550-025-02492-z', 'Lamy et al. 2025')}).`;
 const COLORS = 'Colors are stretched to show faint detail, and differently each year: compare shapes between years, not colors.';
 
 export const SATURN: Giant = {
@@ -158,15 +160,15 @@ export const SATURN: Giant = {
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2018, taken from Earth orbit. Black was out of view: behind the rings (the band, and all of the south in 2018 and 2019) or turned away. ${COLORS}`,
 };
 export const URANUS: Giant = {
-  id: 'uranus', name: 'Uranus', radiusKm: 25559, flat: 24973 / 25559, magnet: URANUS_MAGNET,
-  linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Miranda’s orbit. The magnetic axis tilts ${tilt(URANUS_MAGNET)}° from the spin axis and misses the planet’s center by a third of its radius. ${DRIFT}`,
+  id: 'uranus', name: 'Uranus', radiusKm: 25559, flat: 24973 / 25559, magnet: URANUS_MAGNET, turn: fieldTurn, extras: URANUS_EXTRAS,
+  linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Miranda’s orbit. The magnetic axis tilts ${tilt(URANUS_MAGNET)}° from the spin axis and misses the planet’s center by a third of its radius. ${TURNED}`,
   measures: [
-    fieldMeasure(URANUS_MAGNET, 1.3, 'Voyager 2, 24 Jan 1986', `From one flyby, so only its broad shape is known. ${DRIFT} Source: ${link('https://doi.org/10.1029/JA092iA13p15329', 'Connerney et al. 1987')} (“Q3” model).`),
+    { ...fieldMeasure(URANUS_MAGNET, 1.3, 'Voyager 2, 24 Jan 1986', `From one flyby, so only its broad shape is known. ${TURNED} Source: ${link('https://doi.org/10.1029/JA092iA13p15329', 'Connerney et al. 1987')} (“Q3” model).`), turns: true },
     glowMeasure('uranus', [51, 56], 'Voyager 2, Jan 1986', 'Though the sun had shone on the south pole for 20 years, the dark north was just as warm. Colder bands circle both halves near 35°. Good to about half a degree.'),
     windMeasure('uranus', 270, 'Keck and Gemini telescopes, 2012–2014', `Blank south of 46°S, where it was winter and no clouds could be followed. The curve assumes both halves match. Source: ${link('https://arxiv.org/abs/1512.05009', 'Sromovsky et al. 2015')}, fit 1.`),
   ],
   rings: narrowRings(URANUS_RINGS, 25559, `Ten narrow rings, in Globe view, at their true distances (${link('https://nssdc.gsfc.nasa.gov/planetary/factsheet/uranringfact.html', 'NASA fact sheet')}). Drawn thicker and brighter than they are: most are under 10 km wide and dark as coal. Two faint outer rings are left out.`),
-  charts: [depthPanel('uranus'), { id: 'jwst', title: 'JWST: heat above the clouds', html: uranusChart, wire: wireUranusChart }],
+  charts: [depthPanel('uranus'), { id: 'jwst', title: 'JWST: heat above the clouds', html: uranusChart, wire: wireUranusChart }, ...URANUS_CHARTS],
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2014, taken from Earth orbit. Uranus lies on its side: the north has been in summer sunlight, and the black south turned away, in every map. ${COLORS}`,
 };
 export const NEPTUNE: Giant = {

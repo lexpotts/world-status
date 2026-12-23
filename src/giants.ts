@@ -61,6 +61,15 @@ export function magnet(field: Field, flat: number, shells: [number, RGB][]): Mag
   };
 }
 
+/** Field lines turned east by some degrees. */
+export function turnLines(lines: GiantLine[], east: number): GiantLine[] {
+  const move = (lon: number) => ((((lon + east + 180) % 360) + 360) % 360) - 180;
+  return lines.map((l) => {
+    const path = l.path.map((p): Vec => [move(p[0]), p[1], p[2]]);
+    return { ...l, path, ground: splitDateLine(path.map((p): LL => [p[0], p[1]])) };
+  });
+}
+
 // ---------------------------------------------------------------- measured maps
 export interface Measure {
   id: string; label: string; short: string; unit: string; when: string;
@@ -71,6 +80,8 @@ export interface Measure {
   digits: number;
   /** Cells computed across and down; `smooth` blends between them (no gaps in the data). */
   grid: [number, number]; smooth: boolean;
+  /** Turns with the magnetic field (`Giant.turn`), not with the maps. */
+  turns?: boolean;
   note: string;
 }
 export const link = (url: string, text: string) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
@@ -163,6 +174,7 @@ export interface Fog { inner: number; outer: number; lat: number; rgba: (r: numb
 export interface Drawing {
   /** On the cloud tops, in every view. */
   ground?: { path: LL[]; color: RGBA4; width: number; tip: string }[];
+  dots?: { lon: number; lat: number; color: RGBA4; radius: number; tip: string }[];
   labels?: { lon: number; lat: number; text: string; color: RGBA4 }[];
   /** Out in space, Globe view only. */
   space?: { path: Vec[]; color: RGBA4; width: number }[];
@@ -188,6 +200,8 @@ export interface Giant {
   /** Equatorial radius, km, and the polar radius as a fraction of it. */
   radiusKm: number; flat: number;
   magnet: Magnet;
+  /** How far east of its place in `magnet` the field has turned by a moment, degrees: only where the planet's spin is known better than the maps count it. */
+  turn?: (t: number) => number;
   /** Under the field line switch while it is on. */
   linesNote: string;
   measures: Measure[];

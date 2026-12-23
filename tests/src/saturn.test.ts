@@ -82,5 +82,5 @@ describe('lightning storms', () => {
 test('charts draw without gaps, and only Saturn has these', () => {
   for (const h of [stormChart(), bubbleChart(), gasChart()]) expect(h).not.toMatch(/NaN|undefined|Infinity/);
   expect(new Set(SATURN.charts.map((c) => c.id)).size).toBe(4);
-  expect(URANUS.extras ?? NEPTUNE.extras).toBeUndefined();
+  for (const g of [URANUS, NEPTUNE]) for (const id of ['storms', 'gas']) expect((g.extras ?? []).map((x) => x.id)).not.toContain(id);
 });

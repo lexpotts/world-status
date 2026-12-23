@@ -1,6 +1,7 @@
 // What only Saturn has data for: its magnetic bubble, the gas from Enceladus, auroras and lightning storms, all from Cassini.
 // Data is baked by scripts/gen-saturn.py. No map drawing here; see planetDeckLayers in main.ts.
-import { add, cross, fromLonLat, outline, toLonLatAlt, unit, type Vec } from './geomagnetic';
+import { BUBBLE_LEGEND, bubbleDrawing } from './bubble';
+import { add, cross, fromLonLat, outline, unit } from './geomagnetic';
 import { link, type Drawing, type Extra, type Giant, type LL } from './giants';
 import { splitDateLine } from './magnetosphere';
 import { EDGE_DAYS, EDGE_DOTS, EDGE_NOSE, FLARE, GAS, SHOCK_DAYS, SHOCK_DOTS, SHOCK_NOSE, STORMS } from './saturn.gen';
@@ -29,18 +30,9 @@ export function bubbleSize(t: number): Bubble {
   const edge = e ? e[1] : s![1] / ratio;
   return { edge, shock: s && s[1] > edge * 1.05 ? s[1] : edge * ratio, days: Math.abs((e ?? s)![0] - d) };
 }
-const EDGE: RGBA4 = [90, 180, 255, 190], SHOCK: RGBA4 = [255, 170, 90, 80], TAIL = -20;
 function bubble(t: number, sun: LL): Drawing {
-  const size = bubbleSize(t), x = fromLonLat(...sun), e1 = unit(cross([0, 0, 1], x)), e2 = cross(x, e1);
-  const at = (a: number, rho: number, az: number): Vec => toLonLatAlt(add(add([x[0] * a, x[1] * a, x[2] * a], e1, rho * Math.cos(az)), e2, rho * Math.sin(az)));
-  const space: NonNullable<Drawing['space']> = [];
-  const shell = (o: LL[], color: RGBA4, ribs: number, width: number) => {
-    for (let i = 0; i < ribs; i++) space.push({ path: o.map(([a, r]) => at(a, r, (i / ribs) * 2 * Math.PI)), color, width });
-    for (let i = 10; i < o.length; i += 10) space.push({ path: Array.from({ length: 49 }, (_, k) => at(...o[i], (k / 48) * 2 * Math.PI)), color, width: width * 0.8 });
-  };
-  shell(outline(edgeAt(size.edge), TAIL), EDGE, 12, 1.5);
-  shell(outline(shockAt(size.shock), TAIL), SHOCK, 8, 1);
-  return { space };
+  const size = bubbleSize(t);
+  return bubbleDrawing(edgeAt(size.edge), shockAt(size.shock), sun, -20);
 }
 const mkm = (r: number) => `${((r * RS_KM) / 1e6).toFixed(1)} million km`;
 function bubbleNote(t: number) {
@@ -180,7 +172,7 @@ export const SATURN_EXTRAS: Extra[] = [
   { id: 'storms', label: 'Lightning storms', on: true, legend: '<span><i style="background:rgb(255,226,110)"></i>latitude of a lightning storm</span>', draw: storms, note: stormNote },
   {
     id: 'bubble', label: 'Magnetic bubble', on: false, globe: true, side: true, draw: (t, sun) => (sun ? bubble(t, sun) : {}), note: bubbleNote,
-    legend: '<span><i style="background:rgb(90,180,255)"></i>edge of the magnetic bubble</span><span><i style="background:rgb(255,170,90)"></i>bow shock</span>',
+    legend: BUBBLE_LEGEND,
   },
   {
     id: 'gas', label: 'Charged gas from Enceladus', on: false, globe: true, legend: '<span><i style="background:rgb(150,235,225)"></i>charged gas, 1 to 100 electrons per cubic cm</span>',

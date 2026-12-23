@@ -24,6 +24,8 @@ src/giants.ts        Shared by the giant planets: field lines and strength, meas
 src/orbits.ts        Moons' orbits, night side and sunlight on the giant planets
 src/depths.ts        Temperature by depth chart (Saturn, Uranus, Neptune)
 src/saturn.ts        Only Saturn: magnetic bubble, Enceladus's gas, auroras, lightning storms; src/saturn.gen.ts is generated
+src/uranus.ts        Only Uranus: field by date, auroras, magnetic bubble, cooling; src/uranus.gen.ts is from scripts/gen-uranus.py
+src/bubble.ts        Lines for a giant planet's magnetic bubble and shock (Saturn and Uranus)
 src/outer.ts         Saturn, Uranus, Neptune: fields, winds, rings, JWST chart; src/outer.gen.ts is generated
 src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
@@ -324,8 +326,15 @@ hover and all three views pick it up. Checked, so keep it so:
 - **Hubble maps**: the scallops at the edge of the lit side sit at Horizons' longitudes for Hubble's viewpoint, on all three.
 - **Uranus's field** (Q3) is published with the poles swapped relative to IAU north: latitude and longitude both change
   sign, then +226°. **Neptune's** (O8) longitude is shifted by 92.3°. Tests compare both with what Voyager 2's
-  magnetometer read at closest approach (within 7%). Longitudes hold for the flyby only: Uranus's day is 28 s longer than
-  Voyager's value, which adds up to many turns since 1986.
+  magnetometer read at closest approach (within 7%). Neptune's longitudes hold for the flyby only.
+- **Uranus's field turns against the maps.** Map longitudes count a 17.24 h day; the real one is 17.247864 h (Lamy et al.
+  2025, from Hubble's auroras), so the field moves 0.2285° east a day. `fieldTurn` in `src/uranus.ts` gives the angle,
+  `Giant.turn` applies it to lines, poles and the strength map (`Measure.turns`), in whole degrees. Off by up to 4.3° in 2026.
+- **Uranus's auroras** (`src/uranus.ts`): rings are footprints of Q3 lines reaching 5, 8 and 20 radii; Lamy et al. 2017 used the
+  AH5 model for theirs. Their table's "2014-11-14" is 24 Nov, and their latitudes have the opposite sign to IAU's. Hubble's
+  spots wound back to 1986 land by Voyager's pole, which checks our signs, but the spin was itself worked out from Hubble's auroras.
+- **Uranus's bubble**: 17.3 radii at the flyby, yearly averages 1985–2024 from Zenodo 13838225, 22.2 otherwise. The shock's
+  curve is Saturn's, and its distance keeps the flyby's ratio to the edge.
 - **Neptune 2021** has no date in its file; 2021-09-07 is from the MAST archive.
 - **Brown et al. 2020**: the PDF's table text is shifted by one line. Rows were realigned and checked against the paper's prose.
 - **Voyager infrared (IRIS)**, "Temperature by latitude": VAX floats, 1576, 1760 or 4736 bytes a record. We average 300-400 cm⁻¹
