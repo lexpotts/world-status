@@ -43,6 +43,7 @@ export const SERVICES = {
   usgs_planetary: { label: 'USGS Astrogeology', match: /planetarymaps\.usgs\.gov/ },
   helioviewer: { label: 'Helioviewer (solar images)', match: /api\.helioviewer\.org/ },
   horizons: { label: 'JPL Horizons (spacecraft positions)', match: /ssd\.jpl\.nasa\.gov\/api\/horizons/ },
+  roverweather: { label: 'NASA Curiosity weather', match: /mars\.nasa\.gov\/rss\/api/ },
   mmgis: { label: 'NASA MMGIS (rover drives)', match: /mars\.nasa\.gov\/mmgis-maps/ },
   inaturalist: {
     label: 'iNaturalist (whale and shark sightings)', match: /api\.inaturalist\.org/,

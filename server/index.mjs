@@ -1004,8 +1004,9 @@ async function horizonsTrack(target, craft, from, to, stepMin, quantities = '14,
   return parseHorizons(await res.text());
 }
 
-/** The large moons of the giant planets: [Horizons id, name, note]. Nereid is left out: its orbit is far from round. */
+/** Moons drawn around their planet: [Horizons id, name, note]. Nereid is left out: its orbit is far from round. */
 export const MOONS = {
+  mars: [['401', 'Phobos', 'Circles Mars three times a day, slowly spiraling in'], ['402', 'Deimos', 'Small and smooth, slowly drifting away']],
   jupiter: [['501', 'Io', 'Covered in volcanoes'], ['502', 'Europa', 'An ocean under ice'], ['503', 'Ganymede', 'The largest moon there is'], ['504', 'Callisto', 'Ancient and cratered']],
   saturn: [['601', 'Mimas', 'One huge crater'], ['602', 'Enceladus', 'Sprays water into space, feeding the E ring'], ['603', 'Tethys', 'Almost pure ice'], ['604', 'Dione', 'Bright ice cliffs'],
     ['605', 'Rhea', 'Saturn’s second-largest moon'], ['606', 'Titan', 'Thick air, methane lakes and rain'], ['608', 'Iapetus', 'Half dark, half bright, on a tilted orbit']],
@@ -1013,7 +1014,7 @@ export const MOONS = {
   neptune: [['808', 'Proteus', 'Dark and lumpy'], ['801', 'Triton', 'Orbits backward: probably captured from the Kuiper belt. Nitrogen geysers']],
 };
 const MOON_SLOT = 6 * H;
-/** Where a giant planet's moons and the sun are over a 6-hour stretch, every 15 minutes: one stretch serves everyone looking at it. */
+/** Where a planet's moons and the sun are over a 6-hour stretch, every 15 minutes: one stretch serves everyone looking at it. */
 export async function moonsFor(bodyId, t) {
   const list = Object.hasOwn(MOONS, bodyId) ? MOONS[bodyId] : null;
   if (!list) throw new BadRequest('no moons for this body');
@@ -1051,6 +1052,19 @@ export function parseWaypoints(rover, geo) {
   }
   return rows.sort((a, b) => a[0] - b[0]);
 }
+/** Curiosity's daily weather, from the feed behind its public weather page: [noon that day, low and high air temperature in °C, pressure in Pa], oldest first. */
+export const ROVER_WEATHER_URL = 'https://mars.nasa.gov/rss/api/?feed=weather&category=msl&feedtype=json';
+export function parseRoverWeather(feed) {
+  const num = (v) => (v == null || v === '' || !Number.isFinite(+v) ? null : +v);
+  const rows = [];
+  for (const s of feed?.soles ?? []) {
+    const t = Date.parse(`${s.terrestrial_date}T12:00:00Z`), low = num(s.min_temp), high = num(s.max_temp), pa = num(s.pressure);
+    if (Number.isFinite(t) && (low != null || high != null || pa != null)) rows.push([t, low, high, pa]);
+  }
+  if (!rows.length) throw new Error('Curiosity weather: no readings in the answer');
+  return rows.sort((a, b) => a[0] - b[0]);
+}
+const roverWeather = () => cached('mars-weather', DAY, async () => ({ rows: parseRoverWeather(await (await get(ROVER_WEATHER_URL)).json()) }), { persist: true });
 async function traverse(rover) {
   if (!TRAVERSE_URL[rover]) throw new BadRequest('unknown rover');
   return cached(`traverse:${rover}`, DAY, async () => ({ rover, rows: parseWaypoints(rover, await (await get(TRAVERSE_URL[rover])).json()) }), { persist: true });
@@ -1390,6 +1404,7 @@ export const routes = {
   '/api/sightings': async (q) => { const t = parseTime(q); return [await sightings(q.get('kind') ?? '', t), t == null ? 300 : 3600]; },
   '/api/whale-reports': async (q) => [await whaleReports(parseTime(q)), 60],
   '/api/traverse': async (q) => [await traverse(q.get('rover') ?? ''), 3600],
+  '/api/mars-weather': async () => [await roverWeather(), 3600],
   '/api/volcanoes': async () => [await cached('gvp', 24 * H, loadVolcanoes, { persist: true }), 3600],
   '/api/seaice': async (q) => {
     const d = q.get('date') ? Date.parse(q.get('date')) : null;

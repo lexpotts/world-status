@@ -1,5 +1,5 @@
-// What the giant planets share: magnetic field lines and strength around a flattened planet, measured
-// maps colored over the clouds, and rings. Each planet's own data: jupiter.ts and outer.ts. No map drawing here; see main.ts.
+// What the planets with measurements (the four giants and Mars) share: magnetic field lines and strength around a flattened planet, measured
+// maps colored over the clouds, and rings. Each planet's own data: jupiter.ts, outer.ts and mars.ts. No map drawing here; see main.ts.
 // Longitudes are east positive; latitudes planetocentric, IAU north up; lengths in the planet's equatorial radii.
 import { add, cross, dipoleAxis, fieldLocal, fromLonLat, RE_KM, toLonLatAlt, traceLine, unit, type Field, type Vec } from './geomagnetic';
 import { splitDateLine } from './magnetosphere';
@@ -86,12 +86,16 @@ export interface Measure {
   domain: [number, number];
   /** Low to high. */
   ramp: RGB[];
-  value: (lon: number, lat: number) => number | null;
+  value: (lon: number, lat: number, frame?: number) => number | null;
   digits: number;
   /** Cells computed across and down; `smooth` blends between them (no gaps in the data). */
   grid: [number, number]; smooth: boolean;
-  /** Turns with the magnetic field (`Giant.turn`), not with the maps. */
+  /** Turns with the magnetic field (`World.turn`), not with the maps. */
   turns?: boolean;
+  /** Changes with time: which picture to show at a moment. `value` is then given that number. */
+  frame?: (t: number) => number;
+  /** What `when` should say at a moment, if that changes. */
+  whenAt?: (t: number) => string;
   note: string;
 }
 export const link = (url: string, text: string) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
@@ -100,27 +104,28 @@ export function rampColor(m: Measure, v: number): RGB {
   return [0, 1, 2].map((k) => Math.round(m.ramp[i][k] + (m.ramp[i + 1][k] - m.ramp[i][k]) * (x - i))) as RGB;
 }
 /** Colors for every cell, north first, clear where nothing was measured. */
-export function measurePixels(m: Measure): Uint8ClampedArray<ArrayBuffer> {
+export function measurePixels(m: Measure, frame?: number): Uint8ClampedArray<ArrayBuffer> {
   const [w, h] = m.grid, out = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const v = m.value(((x + 0.5) / w) * 360 - 180, 90 - ((y + 0.5) / h) * 180);
+    const v = m.value(((x + 0.5) / w) * 360 - 180, 90 - ((y + 0.5) / h) * 180, frame);
     if (v != null) out.set([...rampColor(m, v), 255], (y * w + x) * 4);
   }
   return out;
 }
-export function paintMeasure(m: Measure): HTMLCanvasElement {
+export function paintMeasure(m: Measure, frame?: number): HTMLCanvasElement {
   const make = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   const cells = make(...m.grid), out = make(1440, 720), g = out.getContext('2d')!;
-  cells.getContext('2d')!.putImageData(new ImageData(measurePixels(m), ...m.grid), 0, 0);
+  cells.getContext('2d')!.putImageData(new ImageData(measurePixels(m, frame), ...m.grid), 0, 0);
   g.imageSmoothingEnabled = m.smooth;
   g.imageSmoothingQuality = 'high';
   g.drawImage(cells, 0, 0, 1440, 720);
   return out;
 }
-export const measureLegend = (m: Measure) =>
-  `<div class="legend-item"><b>${m.short} <span class="dim">(${m.unit})</span></b><div class="ramp" style="background:linear-gradient(90deg,${m.ramp.map((c) => `rgb(${c})`).join(',')})"></div><div class="ramp-labels"><span>${m.domain[0]}</span><span>${(m.domain[0] + m.domain[1]) / 2}</span><span>${m.domain[1]}</span></div><div class="dim">${m.when}</div></div>`;
-export const linesLegend = (g: Giant) =>
-  `<div class="legend-item"><b>Magnetic field lines</b><div class="chips">${g.magnet.shells.map(([L, c]) => `<span><i style="background:rgb(${c})"></i>${L}</span>`).join('')}<span>reach, ${g.name} radii from center</span></div></div>`;
+export const measureWhen = (m: Measure, t: number) => m.whenAt?.(t) ?? m.when;
+export const measureLegend = (m: Measure, t: number) =>
+  `<div class="legend-item"><b>${m.short} <span class="dim">(${m.unit})</span></b><div class="ramp" style="background:linear-gradient(90deg,${m.ramp.map((c) => `rgb(${c})`).join(',')})"></div><div class="ramp-labels"><span>${m.domain[0]}</span><span>${(m.domain[0] + m.domain[1]) / 2}</span><span>${m.domain[1]}</span></div><div class="dim">${measureWhen(m, t)}</div></div>`;
+export const linesLegend = (g: World) =>
+  `<div class="legend-item"><b>Magnetic field lines</b><div class="chips">${g.linesLegend ?? `${g.magnet.shells.map(([L, c]) => `<span><i style="background:rgb(${c})"></i>${L}</span>`).join('')}<span>reach, ${g.name} radii from center</span>`}</div></div>`;
 
 
 // ---------------------------------------------------------------- rings
@@ -204,12 +209,21 @@ export interface Extra {
   draw: (t: number, sun: LL | null) => Drawing;
 }
 
-/** One giant planet: what the panel offers and what the map draws. */
-export interface Giant {
+/** One planet with measurements: what the panel offers and what the map draws. */
+export interface World {
   id: string; name: string;
   /** Equatorial radius, km, and the polar radius as a fraction of it. */
   radiusKm: number; flat: number;
-  magnet: Magnet;
+  magnet: Pick<Magnet, 'lines' | 'shells'>;
+  /** Color key for the field lines, if it isn't how far out they reach. */
+  linesLegend?: string;
+  /** What the map without a measurement is called. */
+  plain?: string;
+  /** Fetch big tables the first time the planet is opened; until `ready`, measurements aren't drawn. */
+  load?: () => Promise<void>;
+  ready?: () => boolean;
+  /** Zoom for the view from the side (most bubbles need the farthest, -2). */
+  sideZoom?: number;
   /** How far east of its place in `magnet` the field has turned by a moment, degrees: only where the planet's spin is known better than the maps count it. */
   turn?: (t: number) => number;
   /** Under the field line switch while it is on. */
@@ -223,5 +237,7 @@ export interface Giant {
   /** Fold-outs with charts at the bottom, and how to make each respond (it is given its own fold-out to look in). */
   charts: { id: string; title: string; html: () => string; wire: (root: ParentNode) => void }[];
 }
+/** A giant planet, whose whole field is known. */
+export interface Giant extends World { magnet: Magnet }
 export const OPAL_LINK = `<a href="https://archive.stsci.edu/hlsp/opal" target="_blank" rel="noopener">Hubble OPAL</a> (NASA/ESA, PI: Simon, GO13937, STScI; <a href="https://dx.doi.org/10.17909/T9G593" target="_blank" rel="noopener">doi:10.17909/T9G593</a>)`;
 export const HUBBLE_CREDIT = 'NASA/ESA Hubble, OPAL program (PI: Simon, GO13937), STScI';

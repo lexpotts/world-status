@@ -14,7 +14,8 @@ import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
 import { addPlanetImage, BODIES, bodyById, imageTile, mercLat, planetImages, shownLayer, usgsTile, type Body } from './planets';
-import { linesLegend, measureLegend, paintFog, paintMeasure, paintRings, ringCircle, ringMesh, sliceMesh, turnLines, type Drawing, type Extra, type Fog, type Giant, type GiantLine, type Measure, type RingSheet } from './giants';
+import { linesLegend, measureLegend, measureWhen, paintFog, paintMeasure, paintRings, ringCircle, ringMesh, sliceMesh, turnLines, type Drawing, type Extra, type Fog, type GiantLine, type Measure, type RingSheet, type World } from './giants';
+import { MARS } from './mars';
 import { JUPITER } from './jupiter';
 import { NEPTUNE, SATURN, URANUS } from './outer';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
@@ -696,7 +697,7 @@ function applyView() {
   if (atlasOn) {
     atlas.setProjection(state.atlasProj);
     const b = currentBody();
-    if (b?.dated) paintDatedAtlas(b);
+    if (b?.dated) paintAtlas(b);
     atlas.redraw();
   }
   else if (styleReady) {
@@ -895,8 +896,8 @@ function renderLegend() {
     const craftChip = state.planetCraft && craftData?.craft.length
       ? `<div class="legend-item"><b>Spacecraft</b><div class="chips"><span><i style="background:rgb(${CRAFT_RGB})"></i>point beneath it ${when}</span><span><i style="background:rgb(${CRAFT_RGB});border-radius:0;height:2px;width:12px"></i>hour before</span><span><i style="background:#fff;opacity:.5;border-radius:0;height:2px;width:12px"></i>hour after</span></div></div>`
       : '';
-    const g = giantOf(b), giant = g ? (measure(b) ? measureLegend(measure(b)!) : '') + (state.fieldLines ? linesLegend(g) : '') + (state.moons && moonData?.body === b!.id ? `<div class="legend-item"><b>Moons</b><div class="chips"><span><i style="background:rgb(${MOON_RGB})"></i>${state.view === 'globe' ? `in place ${when}` : `point beneath it ${when}`}</span></div></div>` : '') : '';
-    const surfaceChip = !g && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
+    const g = giantOf(b), giant = g ? (measure(b) ? measureLegend(measure(b)!, bodyTime(b!)) : '') + (state.fieldLines ? linesLegend(g) : '') + (state.moons && moonData?.body === b!.id ? `<div class="legend-item"><b>Moons</b><div class="chips"><span><i style="background:rgb(${MOON_RGB})"></i>${state.view === 'globe' ? `in place ${when}` : `point beneath it ${when}`}</span></div></div>` : '') : '';
+    const surfaceChip = (!g || g.id === 'mars') && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
       ? `<div class="legend-item"><b>On the surface</b><div class="chips"><span><i style="background:rgb(${KIND_RGB.lander});border:1.5px solid #fff"></i>lander working ${when}</span><span><i style="background:rgba(${KIND_RGB.lander},.6);border:1.5px solid #1e1400"></i>silent</span><span><i style="background:rgb(${KIND_RGB.rover})"></i>rover</span><span><i style="background:rgb(${TRAVERSE_RGB});border-radius:0;height:2px;width:12px"></i>drive so far</span><span><i style="background:rgb(255,95,95)"></i>impact</span></div></div>`
       : '';
     // Only what is on the map right now: a lightning storm may not be flashing, and some things need the Globe view.
@@ -1157,10 +1158,11 @@ for (const box of [panel, datesBox, info, $('#planet-panel')]) box.addEventListe
   if ((e.target as HTMLElement).dataset.act === 'giant-side') {
     const b = currentBody(), sun = b && moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null;
     document.body.classList.add('panel-collapsed'); // it needs the whole window; ☰ brings the panel back
-    if (sun) map.flyTo({ center: [((sun[0] + 90 + 540) % 360) - 180, 0], zoom: -2, bearing: sun[1], pitch: 0 }); // the sun straight to the left
+    if (sun) map.flyTo({ center: [((sun[0] + 90 + 540) % 360) - 180, 0], zoom: giantOf(b)?.sideZoom ?? -2, bearing: sun[1], pitch: 0 }); // the sun straight to the left
     return;
   }
-  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]')?.dataset.jump;
+  const { jump: t, measure: show } = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]')?.dataset ?? {};
+  if (show) document.querySelector<HTMLInputElement>(`#planet-panel input[name=jm][value="${show}"]:not(:checked)`)?.click(); // "see that storm" needs its map
   if (t) setTime(t === 'live' ? null : new Date(+t));
 });
 
@@ -1191,9 +1193,9 @@ function startCraft(b: Body) {
   setPlanetLabels(b);
   loadCraft(b);
   loadTraverses(b);
-  if (!state.time) craftTimer = window.setInterval(() => { loadCraft(b); loadMoons(b); }, 10 * 60_000);
+  if (!state.time) craftTimer = window.setInterval(() => { loadCraft(b); loadMoons(b); followMeasure(b); }, 10 * 60_000);
 }
-// ---- moons of the giant planets, and the sun's direction, around the moment shown
+// ---- moons of the planets with measurements, and the sun's direction, around the moment shown
 const MOON_RGB: [number, number, number] = [235, 225, 200];
 let moonData: MoonData | null = null;
 let moonNote = '';
@@ -1235,7 +1237,7 @@ const moonsNow = (b: Body): MoonNow[] => (state.moons && moonData?.body === b.id
 /** How far the field has turned from where its model has it, in whole degrees: its pictures are redrawn when this changes. */
 const turnNow = (b: Body) => Math.round(giantOf(b)?.turn?.(bodyTime(b)) ?? 0);
 let turned: { key: string; lines: GiantLine[] } | null = null;
-function fieldLinesNow(b: Body, g: Giant): GiantLine[] {
+function fieldLinesNow(b: Body, g: World): GiantLine[] {
   if (!g.turn) return g.magnet.lines();
   const key = `${b.id}:${turnNow(b)}`;
   if (turned?.key !== key) turned = { key, lines: turnLines(g.magnet.lines(), turnNow(b)) };
@@ -1595,7 +1597,11 @@ function loadPlanetTexture(b: Body, layer: string) {
   const token = ++textureToken;
   atlas.setTexture(null);
   const img = new Image();
-  img.onload = () => { if (token === textureToken && state.body === b.id) atlas.setTexture(img); };
+  img.onload = () => {
+    if (token !== textureToken || state.body !== b.id) return;
+    tiledBase = { key: datedKey(b, { id: layer }), image: img };
+    if (measure(b)) paintAtlas(b); else atlas.setTexture(img);
+  };
   img.onerror = () => { if (token === textureToken) $('#planet-status').textContent = 'Could not load the whole-body image for Atlas view.'; };
   img.src = `/api/planet-texture?map=${encodeURIComponent(b.map)}&layer=${encodeURIComponent(layer)}`;
 }
@@ -1696,11 +1702,13 @@ function setPlanetBase(b: Body) {
   });
   map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 150 } }, map.getStyle().layers[0]?.id);
   loadPlanetTexture(b, layer);
+  if (giantOf(b)) { setMeasure(b); setPlanetNight(b); }
 }
 
 // ---- worlds with dated maps (the giant planets' clouds), and what was measured there colored on top
 let datedShown = '';
-const GIANTS: Giant[] = [JUPITER, SATURN, URANUS, NEPTUNE];
+/** Planets with measurements: the four giants, and Mars. */
+const GIANTS: World[] = [MARS, JUPITER, SATURN, URANUS, NEPTUNE];
 function giantOf(b: Body | null) { return GIANTS.find((g) => g.id === b?.id); }
 const ringSheets = new Map<string, { image: HTMLCanvasElement; mesh: ReturnType<typeof ringMesh>; bounds: number[][] }>();
 function ringSheet(id: string, sheet: RingSheet) {
@@ -1713,15 +1721,18 @@ const drawnLayer = (b: Body) => shownLayer(b, planetLayerId(b), bodyTime(b));
 const measure = (b: Body | null) => giantOf(b)?.measures.find((m) => m.id === state.measures[b!.id]);
 const measureImages = new Map<string, HTMLCanvasElement>();
 /** Pictures are keyed by planet and measurement: two planets both have a "field". */
-const measureKey = (b: Body, m: Measure) => `${b.id}-${m.id}${m.turns ? `_${turnNow(b)}` : ''}`;
+const measureFrame = (b: Body, m: Measure) => m.frame?.(bodyTime(b));
+const measureKey = (b: Body, m: Measure) => `${b.id}-${m.id}${m.turns ? `_${turnNow(b)}` : m.frame ? `_${measureFrame(b, m)}` : ''}`;
 function measureImage(b: Body, m: Measure) {
   const key = measureKey(b, m);
   if (!measureImages.has(key)) {
+    // Of pictures that change with time, only the latest is kept.
+    for (const old of [...measureImages.keys()]) if (old.startsWith(`${b.id}-${m.id}_`)) { measureImages.delete(old); planetImages.delete(old); }
+    if (m.frame) { measureImages.set(key, paintMeasure(m, measureFrame(b, m))); return measureImages.get(key)!; }
     const plain = measureImages.get(`${b.id}-${m.id}`) ?? paintMeasure(m);
     measureImages.set(`${b.id}-${m.id}`, plain);
     if (m.turns) {
-      // The same picture slid east, wrapping around. Only the latest is kept.
-      for (const old of [...measureImages.keys()]) if (old.startsWith(`${b.id}-${m.id}_`)) { measureImages.delete(old); planetImages.delete(old); }
+      // The same picture slid east, wrapping around.
       const c = document.createElement('canvas'), x = ((turnNow(b) + 360) % 360) * (plain.width / 360);
       c.width = plain.width; c.height = plain.height;
       const g = c.getContext('2d')!;
@@ -1731,7 +1742,9 @@ function measureImage(b: Body, m: Measure) {
   }
   return measureImages.get(key)!;
 }
+let measureShown = '';
 function dropMeasure() {
+  measureShown = '';
   if (map.getLayer('planet-measure')) map.removeLayer('planet-measure');
   if (map.getSource('planet-measure')) map.removeSource('planet-measure');
 }
@@ -1739,16 +1752,29 @@ function dropMeasure() {
 function setMeasure(b: Body) {
   dropMeasure();
   const m = measure(b);
-  if (m) {
+  if (m && map.getLayer('planet') && giantOf(b)?.ready?.() !== false) {
+    measureShown = measureKey(b, m);
     if (!planetImages.has(measureKey(b, m))) addPlanetImage(measureKey(b, m), measureImage(b, m));
     map.addSource('planet-measure', { type: 'raster', tiles: [`planetimg://${measureKey(b, m)}/{z}/{x}/{y}`], tileSize: 256, maxzoom: 3 });
     const ids = map.getStyle().layers.map((l) => l.id);
     map.addLayer({ id: 'planet-measure', type: 'raster', source: 'planet-measure', paint: { 'raster-fade-duration': 0, 'raster-opacity': state.measureOpacity } }, ids[Math.max(ids.indexOf('planet'), ids.indexOf('planet-night')) + 1]);
   }
-  paintDatedAtlas(b);
+  paintAtlas(b);
 }
-function paintDatedAtlas(b: Body) {
-  const base = planetImages.get(datedShown), m = measure(b);
+/** The time moved: redraw a measurement that changes with it, if its picture is now another. */
+function followMeasure(b: Body) {
+  const m = measure(b);
+  if (!m?.turns && !m?.frame) return;
+  const el = document.getElementById('measure-when');
+  if (el) el.textContent = measureWhen(m, bodyTime(b));
+  if (map.getLayer('planet') && measureShown !== measureKey(b, m)) setMeasure(b);
+}
+/** The Atlas's own copy of the base map, for worlds that aren't dated. */
+let tiledBase: { key: string; image: HTMLImageElement } | null = null;
+/** Put the base map, with any measurement over it, on the Atlas. */
+function paintAtlas(b: Body) {
+  const m = giantOf(b)?.ready?.() !== false ? measure(b) : undefined;
+  const base = b.dated ? planetImages.get(datedShown) : tiledBase?.key === datedKey(b, { id: planetLayerId(b) }) ? tiledBase.image : undefined;
   if (!base || state.view !== 'atlas') return; // built when the Atlas is opened
   const c = document.createElement('canvas');
   c.width = base.width; c.height = base.height;
@@ -1801,23 +1827,23 @@ function measureTip(at: number[] | undefined, x: number, y: number): string | nu
   if (!m || !at || !(Math.abs(at[1]) <= 90)) return null;
   const back = map.project([at[0], at[1]]);
   if (Math.hypot(back.x - x, back.y - y) > 3) return null; // off the globe
-  const v = m.value(((at[0] - (m.turns ? turnNow(currentBody()!) : 0) + 540) % 360 + 360) % 360 - 180, at[1]);
+  const v = m.value(((at[0] - (m.turns ? turnNow(currentBody()!) : 0) + 540) % 360 + 360) % 360 - 180, at[1], measureFrame(currentBody()!, m));
   return `<b>${m.short}</b> ${v == null ? 'not measured here' : `${v.toFixed(m.digits)} ${m.unit}`}`;
 }
-function giantControls(b: Body, g: Giant) {
+function giantControls(b: Body, g: World) {
   const m = measure(b), cur = m?.id ?? '';
   const radio = (id: string, label: string) => `<label class="pl"><input type="radio" name="jm" value="${id}" ${cur === id ? 'checked' : ''}> ${label}</label>`;
   return `${g.rings ? `<label class="pl"><input type="checkbox" id="jr" ${state.rings ? 'checked' : ''}> Rings</label>${state.rings ? `<p class="hint">${g.rings.note}</p>` : ''}` : ''}
     <label class="pl"><input type="checkbox" id="jm" ${state.moons ? 'checked' : ''}> Moons</label>
-    ${state.moons ? '<p class="hint">The large ones, where they are at the selected time. In Globe view they are out in space, distances to scale (zoom out to see them all) and drawn far bigger than they are; on flat maps, the mark is the point beneath each.</p>' : ''}
+    ${state.moons ? `<p class="hint">${b.id === 'mars' ? 'Phobos and Deimos' : 'The large ones'}, where they are at the selected time. In Globe view they are out in space, distances to scale (zoom out to see them all) and drawn far bigger than they are; on flat maps, the mark is the point beneath each.</p>` : ''}
     <label class="pl"><input type="checkbox" id="jn" ${state.planetNight ? 'checked' : ''}> Night side</label>
     <p class="hint" id="sun-note"></p>
     <label class="pl"><input type="checkbox" id="jl" ${state.fieldLines ? 'checked' : ''}> Magnetic field lines</label>
     ${state.fieldLines ? `<p class="hint">${g.linesNote}</p>` : ''}
     ${(g.extras ?? []).map((x) => { const on = extrasOn(b).includes(x); return `<label class="pl"><input type="checkbox" data-extra="${x.id}" ${on ? 'checked' : ''}> ${x.label}</label>${on ? `<p class="hint" id="extra-${x.id}">${extraNote(x, b)}</p>` : ''}`; }).join('')}
     <h3 class="ph">Measured</h3>
-    ${radio('', 'Clouds only')}${g.measures.map((x) => radio(x.id, x.label)).join('')}
-    ${m ? `<label class="pl">Color strength <input type="range" id="jo" min="0.2" max="1" step="0.05" value="${state.measureOpacity}"></label><p class="hint">${m.when}. ${m.note}</p>` : ''}
+    ${radio('', g.plain ?? 'Clouds only')}${g.measures.map((x) => radio(x.id, x.label)).join('')}
+    ${m ? `<label class="pl">Color strength <input type="range" id="jo" min="0.2" max="1" step="0.05" value="${state.measureOpacity}"></label><p class="hint"><span id="measure-when">${measureWhen(m, bodyTime(b))}</span>. ${m.note}</p>` : ''}
     ${g.charts.map((c) => `<details class="chart" data-chart="${c.id}"><summary class="ph">${c.title}</summary>${c.html()}</details>`).join('')}`;
 }
 function openProbe() {
@@ -1827,7 +1853,7 @@ function openProbe() {
   d.open = true;
   d.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
-function wireGiant(el: HTMLElement, b: Body, g: Giant) {
+function wireGiant(el: HTMLElement, b: Body, g: World) {
   const chartEls = () => [...el.querySelectorAll<HTMLDetailsElement>('details.chart')];
   chartEls().forEach((d, i) => g.charts[i].wire(d));
   const redraw = () => {
@@ -1847,7 +1873,7 @@ function wireGiant(el: HTMLElement, b: Body, g: Giant) {
     state.measureOpacity = +strength.value;
     if (map.getLayer('planet-measure')) map.setPaintProperty('planet-measure', 'raster-opacity', state.measureOpacity);
   });
-  strength?.addEventListener('change', () => { persist(); paintDatedAtlas(b); });
+  strength?.addEventListener('change', () => { persist(); paintAtlas(b); });
 }
 
 /** Switch the whole app between Earth and another world. */
@@ -1882,6 +1908,11 @@ function applyBody() {
     }
     setPlanetBase(b);
     startCraft(b);
+    const g = giantOf(b);
+    if (g?.load && !g.ready?.()) g.load().then(() => {
+      if (state.body !== b.id) return;
+      setMeasure(b); renderPlanetPanel(); setPlanetLabels(b); renderLegend(); rebuild(); atlas.redraw();
+    }, (err) => { console.warn(err); if (state.body === b.id) $('#planet-status').textContent = 'The weather and ground maps could not be loaded. Reload to try again.'; });
     if (b.sun) {
       // Face the Earth-facing side; refresh live images every 10 minutes.
       map.jumpTo({ center: [0, 0] });
@@ -2045,7 +2076,7 @@ function renderTimeLabel() {
   document.body.classList.toggle('historical', !live);
   $('#live-btn').setAttribute('aria-pressed', String(live));
   $('#time-hint').textContent = state.body !== 'earth'
-    ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : currentBody()?.dated ? 'Spacecraft as they were at this time, over the cloud map taken closest to it.' : 'Spacecraft, landers and rovers as they were at this time. The maps don’t change.')
+    ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : currentBody()?.dated ? 'Spacecraft as they were at this time, over the cloud map taken closest to it.' : `Spacecraft, landers and rovers as they were at this time.${giantOf(currentBody()) ? ' Weather and frost follow the season.' : ' The maps don’t change.'}`)
     : live
     ? 'Live. Satellite imagery shows its newest complete day; anything older is marked with its date.'
     : 'Layers with nothing for this time say so and offer their nearest date. “Data dates” shows what each one covers.';
@@ -2087,7 +2118,7 @@ function setTime(t: Date | null) {
     }
     if (b) { // other worlds: only the spacecraft move
       if (b.dated) setPlanetBase(b);
-      if (measure(b)?.turns && map.getLayer('planet')) setMeasure(b); // it moves even when the cloud map stays
+      followMeasure(b); // it can change even when the base map stays
       startCraft(b);
       renderMissions(b);
       renderLegend();

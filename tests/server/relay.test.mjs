@@ -328,12 +328,20 @@ $$EOE
     expect(body.moons).toHaveLength(2);
   }, 15_000);
   test('moons: worlds without any are a 400, and a failed answer is not kept', async () => {
-    for (const b of ['mars', 'constructor']) expect((await api(`/api/moons?body=${b}`)).status).toBe(400);
+    for (const b of ['venus', 'constructor']) expect((await api(`/api/moons?body=${b}`)).status).toBe(400);
     upstream = [[/horizons\.api/, () => text('No ephemeris for target "Proteus" prior to A.D. 1600')]];
     expect((await api('/api/moons?body=neptune&time=1990-01-01T00:00:00Z')).status).toBeGreaterThanOrEqual(500);
     const n = calls.length;
     await api('/api/moons?body=neptune&time=1990-01-01T00:00:00Z');
     expect(calls.length).toBeGreaterThan(n);
+  });
+  test('rover weather: gaps are left out or null, oldest first, and an empty feed is not kept', async () => {
+    const day = (terrestrial_date, min_temp, max_temp, pressure) => ({ terrestrial_date, min_temp, max_temp, pressure });
+    upstream = [[/rss\/api/, () => text(JSON.stringify({ soles: [] }))]];
+    expect((await api('/api/mars-weather')).status).toBeGreaterThanOrEqual(500);
+    upstream = [[/rss\/api/, () => text(JSON.stringify({ soles: [day('2026-08-25', '-71', '-5', '777'), day('2012-08-20', '--', '-16', '--'), day('2012-08-07', '--', '--', '--')] }))]];
+    const { body } = await api('/api/mars-weather');
+    expect(body.rows).toEqual([[Date.parse('2012-08-20T12:00Z'), null, -16, null], [Date.parse('2026-08-25T12:00Z'), -71, -5, 777]]);
   });
   test('rover drives: waypoints by sol become times; bad rovers are a 400', async () => {
     const wp = (sol, lon, lat, km) => ({ type: 'Feature', properties: { sol, dist_km: km }, geometry: { type: 'Point', coordinates: [lon, lat, -4500] } });

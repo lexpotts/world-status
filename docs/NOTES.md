@@ -20,13 +20,14 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
-src/giants.ts        Shared by the giant planets: field lines and strength, measured maps, rings
+src/giants.ts        Shared by the worlds with measurements (giant planets, Mars): field lines and strength, measured maps, rings
 src/orbits.ts        Moons' orbits, night side and sunlight on the giant planets
 src/depths.ts        Temperature by depth chart (Saturn, Uranus, Neptune)
 src/saturn.ts        Only Saturn: magnetic bubble, Enceladus's gas, auroras, lightning storms; src/saturn.gen.ts is generated
 src/uranus.ts        Only Uranus: field by date, auroras, magnetic bubble, cooling; src/uranus.gen.ts is from scripts/gen-uranus.py
 src/neptune.ts       Only Neptune: field by date, auroras, bubble, clouds, dark spots, heat; src/neptune.gen.ts is from scripts/gen-neptune.py
-src/bubble.ts        Lines for a giant planet's magnetic bubble and shock (Saturn, Uranus, Neptune)
+src/mars.ts          Mars: calendar, weather and ground maps, frost, quakes, charts; src/mars.gen.ts and public/mars/*.bin are from scripts/gen-mars.py
+src/bubble.ts        Lines for a planet's magnetic bubble and shock (Saturn, Uranus, Neptune, Mars)
 src/outer.ts         Saturn, Uranus, Neptune: fields, winds, rings, JWST chart; src/outer.gen.ts is generated
 src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
@@ -322,7 +323,7 @@ when Hubble publishes a new year (add a line to `OPAL`). Everything is baked to 
 ## Saturn, Uranus and Neptune
 
 `python -I scripts/gen-outer.py <download folder>` rebuilds `public/{saturn,uranus,neptune}/*.jpg` (1.3 MB) and `src/outer.gen.ts`.
-Same map frame as Jupiter. Each planet is a `Giant` (`giants.ts`): add a measurement to its `measures` and the panel, legend,
+Same map frame as Jupiter. Each planet is a `World` (`giants.ts`; `Giant` if its whole field is known): add a measurement to its `measures` and the panel, legend,
 hover and all three views pick it up. Checked, so keep it so:
 - **Hubble maps**: the scallops at the edge of the lit side sit at Horizons' longitudes for Hubble's viewpoint, on all three.
 - **Uranus's field** (Q3) is published with the poles swapped relative to IAU north: latitude and longitude both change
@@ -371,6 +372,26 @@ hover and all three views pick it up. Checked, so keep it so:
 - `planetImages` must hold pictures in main memory (`addPlanetImage`). Cutting tiles from an `ImageBitmap` reads
   back from the GPU 256 times a tile and froze the page for seconds.
 - Saved settings: `measures`, `measureOpacity`, `fieldLines` replace `jupMeasure`, `jupOpacity`, `jupLines`, which are still read.
+
+## Mars
+
+`python scripts/fetch-mars.py <folder>` (reads 400 MB out of a 73 GB archive), then `python scripts/gen-mars.py <folder>` (about 4 minutes,
+mostly tracing field loops) rebuild `src/mars.gen.ts` and `public/mars/{maps,weather}.bin` (2.4 MB). Both need `numpy` and `pyfive`.
+The app fetches the `.bin` files and Curiosity's weather when Mars is first opened (`World.load`, `World.ready`).
+- **Pictures that change with time**: a `Measure` with `frame(t)` gets that number in `value`; `followMeasure` in `main.ts` repaints when it
+  changes. Only the latest picture is kept.
+- **Calendar** (`marsTime`): Allison & McEwen 2000. Tests compare it with the seasons in the dust archive, two landings, and
+  the sun's longitude from Horizons.
+- **OpenMARS clock**: the model's sun keeps an even clock with no equation of time, so its hours are used as hours by the true sun.
+- **OpenMARS licenses**: Mars years 28-35 are CC BY 4.0. The older set (24-27) is NC-ND, so it isn't used.
+- **Temperature, pressure and frost** are one year (Mars year 32, 2013-15) in 24 seasons. Pressures over 1,275 Pa (deep Hellas) are cut off.
+- **Dust**: the "usual" dust leaves out Mars years 28 and 34, which had the planet-wide storms.
+- **Field**: degree 110 model at the ground, checked with InSight's site (107 nT here; it measured about 2,000, as small patches can't be seen from orbit).
+- **Viking tables** end with rows that aren't entry data (guesses down to the ground, then parachute readings in other columns). We stop at them.
+- **Quakes**: 17 are typed from Drilleau et al. 2022 (PMC9788261). S1222a and S1000a are worked out from published distance and
+  direction from InSight; the same sum gives the published place of S0173a.
+- **Solar wind boundary**: bow shock numbers (Vignes et al. 2000) were confirmed in a 2022 review. The inner boundary's (0.78, 0.90, 0.96) were
+  typed from memory, as the paper couldn't be opened; they give 1.29 and 1.47 radii, in line with published 1.2-1.3. Check them if you get the paper.
 
 ## Data dates
 

@@ -137,6 +137,17 @@ speed, but where it points is only known around the 1989 flyby and, roughly, Jun
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 
+**Mars** keeps its photo and elevation maps, and over any of them you can color:
+- **Ground temperature** and **air pressure** for the selected hour and season (a weather model steered by spacecraft
+  readings, for a typical year), and **dust** as it was, every five Mars days from September 2006 to February 2021. Other
+  dates show the usual dust for the season.
+- **Magnetic field at the ground**, left in old rock, with its loops as field lines; **water in the top meter** of soil
+  (50°S to 50°N); and **crust thickness**.
+- The **season and edge of the winter frost**, **marsquakes** and meteoroid impacts InSight located, Curiosity's **weather by
+  day** since 2012, and where the **solar wind** is turned aside (Globe view).
+- Charts of dust with the two **planet-wide storms** (2007 and 2018, click to go there), Curiosity's temperature and pressure, and the
+  air five landers fell through. Phobos and Deimos are in their places.
+
 Every world has an optional 30° grid (equator, prime meridian and poles) and a scale bar in its own
 kilometers. Where [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) has data, you also see spacecraft:
 the point beneath each one now and its path for the hour before and after. Grid and tracks work in
