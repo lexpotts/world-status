@@ -91,6 +91,6 @@ describe('temperatures', () => {
     }
   });
   test('every planet’s fold-outs have their own names', () => {
-    for (const g of [JUPITER, SATURN, URANUS, NEPTUNE]) { expect(new Set(g.charts.map((c) => c.id)).size).toBe(g.charts.length); for (const c of g.charts) expect(c.html()).toContain('chart-svg'); }
+    for (const g of [JUPITER, SATURN, URANUS, NEPTUNE]) { expect(new Set(g.charts.map((c) => c.id)).size).toBe(g.charts.length); for (const c of g.charts) expect(c.html()).toMatch(/chart-svg|<img/); }
   });
 });

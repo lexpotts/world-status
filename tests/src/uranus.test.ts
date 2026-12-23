@@ -1,10 +1,12 @@
 // What only Uranus has: its field turned to any date, auroras, its magnetic bubble and how it cooled.
 import { describe, expect, test } from 'vitest';
-import { turnLines } from '../../src/giants';
+import { footprints as feet, makeField, turnLines } from '../../src/giants';
 import { URANUS } from '../../src/outer';
-import { bubbleSize, coolingChart, edgeAt, fieldTurn, footprints, shockAt, SIGHTINGS, turnError, URANUS_EXTRAS } from '../../src/uranus';
+import { bubbleSize, coolingChart, edgeAt, fieldTurn, shockAt, SIGHTINGS, turnError, URANUS_EXTRAS } from '../../src/uranus';
+import { FIELD_ROWS } from '../../src/outer.gen';
 import { COOLING } from '../../src/uranus.gen';
 
+const footprints = (r: number) => feet(makeField(FIELD_ROWS.uranus, 1986), r);
 const RAD = Math.PI / 180, T = (s: string) => Date.parse(s);
 const apart = (a: [number, number], b: [number, number]) => Math.acos(Math.min(1, Math.sin(a[1] * RAD) * Math.sin(b[1] * RAD) + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.cos((a[0] - b[0]) * RAD))) / RAD;
 const extra = (id: string) => URANUS_EXTRAS.find((x) => x.id === id)!;

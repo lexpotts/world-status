@@ -3,6 +3,7 @@
 import { depthChart, wireDepthChart } from './depths';
 import { link, magnet, makeField, OPAL_LINK, type Giant, type Measure, type RGB } from './giants';
 import { SATURN_CHARTS, SATURN_EXTRAS } from './saturn';
+import { fieldTurn as neptuneTurn, NEPTUNE_CHARTS, NEPTUNE_EXTRAS } from './neptune';
 import { fieldTurn, URANUS_CHARTS, URANUS_EXTRAS } from './uranus';
 import { FIELD_ROWS, GLOW, OUTER_MAPS, SATURN_RINGS, SATURN_UPPER, URANUS_PROFILE, WINDS } from './outer.gen';
 
@@ -130,7 +131,7 @@ const depthPanel = (p: Outer) => ({ id: 'depth', title: 'Temperature by depth', 
 
 // ---------------------------------------------------------------- the planets
 const tilt = (m: typeof SATURN_MAGNET) => (90 - m.poles.north[1]).toFixed(0);
-const DRIFT = 'The field is right about latitude, but how it lines up with the clouds east to west is only known for the days of the flyby: the planet’s spin isn’t timed well enough to carry it forward.';
+const DRIFT = `It turns at its own speed, a little slower than the clouds, so it slips almost 5° a day west across this map. Its day is only known to about 20 seconds, so which way it points is known for just two periods: a year or so around the 1989 flyby, and roughly (to 40° or so) the months around June 2023, when the James Webb telescope saw an aurora near its south magnetic pole (${link('https://doi.org/10.1038/s41550-025-02507-9', 'Melin et al. 2025')}). At other times its east–west place is a guess.`;
 const TURNED = `Measured by Voyager 2 in 1986, and turned here to where it points at the selected time. That became possible in 2025, when Hubble’s record of the auroras gave the length of a day to a fraction of a second (${link('https://doi.org/10.1038/s41550-025-02492-z', 'Lamy et al. 2025')}).`;
 const COLORS = 'Colors are stretched to show faint detail, and differently each year: compare shapes between years, not colors.';
 
@@ -172,14 +173,14 @@ export const URANUS: Giant = {
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2014, taken from Earth orbit. Uranus lies on its side: the north has been in summer sunlight, and the black south turned away, in every map. ${COLORS}`,
 };
 export const NEPTUNE: Giant = {
-  id: 'neptune', name: 'Neptune', radiusKm: 24764, flat: 24341 / 24764, magnet: NEPTUNE_MAGNET,
+  id: 'neptune', name: 'Neptune', radiusKm: 24764, flat: 24341 / 24764, magnet: NEPTUNE_MAGNET, turn: neptuneTurn, extras: NEPTUNE_EXTRAS,
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The magnetic axis tilts ${tilt(NEPTUNE_MAGNET)}° from the spin axis and misses the planet’s center by about half its radius. ${DRIFT}`,
   measures: [
-    fieldMeasure(NEPTUNE_MAGNET, 1.2, 'Voyager 2, 25 Aug 1989', `From one flyby, so only its broad shape is known. ${DRIFT} Source: ${link('https://doi.org/10.1029/91JA01165', 'Connerney et al. 1991')} (“O8” model).`),
+    { ...fieldMeasure(NEPTUNE_MAGNET, 1.2, 'Voyager 2, 25 Aug 1989', `From one flyby, so only its broad shape is known. ${DRIFT} Source: ${link('https://doi.org/10.1029/91JA01165', 'Connerney et al. 1991')} (“O8” model).`), turns: true },
     glowMeasure('neptune', [52, 60], 'Voyager 2, Aug 1989', 'It is warmest at the equator and toward the south pole, then in summer, with a cold band near 50°S. Blank in the far north, which was out of view.'),
     windMeasure('neptune', 400, 'Voyager 2, 1989', `A smooth curve through the speeds of clouds, which scatter widely around it; it assumes both halves match, and is cut off at 70°. Source: Sromovsky et al. 1993, as given in ${link('https://doi.org/10.1016/j.icarus.2018.04.009', 'Tollefson et al. 2018')}.`),
   ],
   rings: narrowRings(NEPTUNE_RINGS, 24764, `Four of the rings, in Globe view, at their true distances (${link('https://nssdc.gsfc.nasa.gov/planetary/factsheet/nepringfact.html', 'NASA fact sheet')}). Drawn far brighter than they are: they are mostly dust. The outer one, Adams, has thicker arcs that are left out.`),
-  charts: [depthPanel('neptune')],
+  charts: [depthPanel('neptune'), ...NEPTUNE_CHARTS],
   credits: `Clouds: ${OPAL_LINK}, one map or two a year since 2015, taken from Earth orbit. The black north is turned away from us, in winter. ${COLORS}`,
 };

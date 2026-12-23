@@ -127,11 +127,13 @@ Neptune since 2015), **magnetic field** strength and lines (Cassini; Voyager 2),
 - **Uranus's temperature and ions by height**, a chart from the James Webb telescope (January 2025).
 - **Only on Uranus:** its **magnetic field turned to the selected date**, where its **auroras** form (with the eight sightings by
   Hubble), its **magnetic bubble** (Globe view), and a chart of its **upper atmosphere cooling** since 1986.
+- **Only on Neptune:** where its **auroras** form, with the one the James Webb telescope saw in June 2023, its **magnetic bubble**
+  (Globe view), **clouds against the solar cycle** since 1994, every **dark spot** since 1989, and **heat pictures** of its warming south pole.
 
 Set the time to 24 January 1986 or 25 August 1989 to follow Voyager 2, still the only visitor to Uranus and Neptune,
 or to 15 September 2017 for Cassini's last day. The magnetic maps of Uranus and Neptune come from those single flybys.
-Uranus's is turned to the right place for any date, to within about 5°. For Neptune, trust the shape and strength, not how it
-lines up with the clouds today.
+Uranus's is turned to the right place for any date, to within about 5°. Neptune's turns at the right
+speed, but where it points is only known around the 1989 flyby and, roughly, June 2023; the panel says when it is a guess.
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 

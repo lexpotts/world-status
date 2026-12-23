@@ -1,8 +1,7 @@
 // What only Uranus has data for: where its magnetic field points on any date, auroras, its magnetic bubble and how it cooled.
 // Data is baked by scripts/gen-uranus.py. No map drawing here; see planetDeckLayers in main.ts.
 import { BUBBLE_LEGEND, bubbleDrawing } from './bubble';
-import { add, cross, dipoleAxis, toLonLatAlt, traceLine, unit, type Vec } from './geomagnetic';
-import { link, makeField, type Drawing, type Extra, type Giant, type LL } from './giants';
+import { footprints, link, makeField, type Drawing, type Extra, type Giant, type LL } from './giants';
 import { splitDateLine } from './magnetosphere';
 import { FIELD_ROWS } from './outer.gen';
 import { COOLING, EDGE_YEARS } from './uranus.gen';
@@ -23,16 +22,6 @@ export const turnError = (t: number) => Math.abs(((360 * 24) / DAY_HOURS) * (0.0
 
 // ---------------------------------------------------------------- auroras
 const FIELD = makeField(FIELD_ROWS.uranus, 1986);
-/** Where field lines that cross the magnetic equator at `reach` radii come down, around both poles, as the maps were in 1986. */
-export function footprints(reach: number, steps = 72): [LL[], LL[]] {
-  const a = dipoleAxis(FIELD), e1 = unit(cross([0, 0, 1], a)), e2 = cross(a, e1);
-  const ring = (dir: number) => Array.from({ length: steps + 1 }, (_, i): LL => {
-    const b = ((i % steps) / steps) * 2 * Math.PI, seed: Vec = add([e1[0] * reach * Math.cos(b), e1[1] * reach * Math.cos(b), e1[2] * reach * Math.cos(b)], e2, reach * Math.sin(b));
-    const p = traceLine(FIELD, seed, 60, dir), end = toLonLatAlt(p[p.length - 1]);
-    return [end[0], end[1]];
-  });
-  return [ring(1), ring(-1)];
-}
 /** The band auroras are expected in, outer edge first: lines reaching 5 to 20 radii (Lamy et al. 2017). */
 const REACH = [5, 8, 20];
 let rings: [LL[], LL[]][] | null = null;
@@ -51,7 +40,7 @@ const SEEN: [string, number, number, number, number, number][] = [
 export const SIGHTINGS = SEEN.map(([iso, east, lat, err, kr, middle]) => ({ t: Date.parse(iso), lat, err, kr, lon: lon180(middle + east - fieldTurn(Date.parse(iso))) }));
 const GLOW: RGBA4 = [150, 90, 255, 60], LINE: RGBA4 = [215, 170, 255, 200], SPOT: RGBA4 = [255, 245, 170, 255];
 function auroras(t: number): Drawing {
-  rings ??= REACH.map((r) => footprints(r));
+  rings ??= REACH.map((r) => footprints(FIELD, r));
   const turn = fieldTurn(t), move = (p: LL): LL => [lon180(p[0] + turn), p[1]];
   const tip = '<b>Where auroras form</b><br>Around the magnetic pole here, which is far from the pole the planet spins on. They come as patches that light up for minutes, not a full ring.';
   return {

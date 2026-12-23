@@ -1,7 +1,7 @@
 // What the giant planets share: magnetic field lines and strength around a flattened planet, measured
 // maps colored over the clouds, and rings. Each planet's own data: jupiter.ts and outer.ts. No map drawing here; see main.ts.
 // Longitudes are east positive; latitudes planetocentric, IAU north up; lengths in the planet's equatorial radii.
-import { add, cross, dipoleAxis, fieldLocal, fromLonLat, RE_KM, traceLine, unit, type Field, type Vec } from './geomagnetic';
+import { add, cross, dipoleAxis, fieldLocal, fromLonLat, RE_KM, toLonLatAlt, traceLine, unit, type Field, type Vec } from './geomagnetic';
 import { splitDateLine } from './magnetosphere';
 
 export type RGB = [number, number, number];
@@ -61,6 +61,16 @@ export function magnet(field: Field, flat: number, shells: [number, RGB][]): Mag
   };
 }
 
+/** Where field lines that cross the magnetic equator at `reach` radii come down, around both poles, where the model has them. */
+export function footprints(f: Field, reach: number, steps = 72): [LL[], LL[]] {
+  const a = dipoleAxis(f), e1 = unit(cross([0, 0, 1], a)), e2 = cross(a, e1);
+  const ring = (dir: number) => Array.from({ length: steps + 1 }, (_, i): LL => {
+    const b = ((i % steps) / steps) * 2 * Math.PI, seed: Vec = add([e1[0] * reach * Math.cos(b), e1[1] * reach * Math.cos(b), e1[2] * reach * Math.cos(b)], e2, reach * Math.sin(b));
+    const p = traceLine(f, seed, 60, dir), end = toLonLatAlt(p[p.length - 1]);
+    return [end[0], end[1]];
+  });
+  return [ring(1), ring(-1)];
+}
 /** Field lines turned east by some degrees. */
 export function turnLines(lines: GiantLine[], east: number): GiantLine[] {
   const move = (lon: number) => ((((lon + east + 180) % 360) + 360) % 360) - 180;
