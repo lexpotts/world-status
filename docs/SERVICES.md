@@ -56,6 +56,9 @@ No key needed: everything else below.
 | **NASA GIBS** WMTS | All daily/sub-daily imagery, temperature, air quality, ocean, sea ice, SO₂ | browser | none | No key or published limit; fair use. Layer names occasionally retire or get renamed. Daily mosaics lag ~1 day; 10-min geostationary layers keep ~3 months. | Live tests check every layer id we use still exists. |
 | **Iowa Environmental Mesonet** tiles | US radar since 1995 | browser | none | Free, no key; asks for fair use and credit. Pictures every 5 min; a missing one answers 503. | Tiles of the picture shown, a new one every 5 min. |
 | **ndbc.noaa.gov** latest_obs | Wave height at buoys | relay | none | Public domain. | One 93 kB file every 15 min. |
+| **tidesandcurrents.noaa.gov** | Tides and coastal flooding | relay | none | Public domain, no key. One gauge per request. | About 240 small requests, at most every 20 min while the layer is on, else every 3 h; as many again once a month for the gauges' reference heights. |
+| **imis.bfs.de** odlinfo | Background radiation, Germany | relay | none | Free, no key; credit BfS. | One 0.9 MB file, at most every 30 min. |
+| **opendata.fmi.fi** STUK | Background radiation, Finland | relay | none | CC BY 4.0, no key for this. | One 0.2 MB file, at most every 30 min. |
 | **ssd-api.jpl.nasa.gov** cad | Asteroids passing close | relay | none | Free, no key; asks for one request at a time. | One small request per day looked at, kept 6 h. |
 | **ngdc.noaa.gov** hazel | Past tsunamis, deadly earthquakes | relay | none | Public domain. Slow: 2 to 10 s a page. | About 20 pages once a month, kept on disk. |
 | **volcanoes.usgs.gov** HANS | US volcano alerts | relay | none | Public domain. | One 2 kB file every 15 min. |

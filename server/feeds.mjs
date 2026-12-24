@@ -92,6 +92,35 @@ export function parseWaves(text) {
     return { id: c[0], lat: v('LAT'), lon: v('LON'), t: ms(Date.UTC(y, mo - 1, d, h, mi)), name: `Buoy ${c[0]}`, waveM: v('WVHT'), periodS: v('DPD'), from: v('MWD'), windMs: v('WSPD'), windFrom: v('WDIR'), seaC: v('WTMP'), airC: v('ATMP') };
   }).filter((r) => r.waveM != null && r.waveM < 30);
 }
+/** Germany's hourly gamma dose rates (BfS), microsieverts an hour. Stations that are broken or being tested are left out. */
+export const parseGermanDose = (j) => j.features.filter((f) => f.properties.site_status === 1 && num(f.properties.value) != null).map(({ geometry: g, properties: p }) => ({
+  id: `de-${p.id}`, lon: g.coordinates[0], lat: g.coordinates[1], t: utc(p.end_measure), name: str(p.name), country: 'Germany', usv: num(p.value), skyUsv: num(p.value_cosmic) }));
+/** Finland's 10-minute dose rates (STUK, through the weather service): a list of names, one of places and times, one of values, in the same order. */
+export function parseFinnishDose(xml) {
+  const names = [...xml.matchAll(/<gml:Point gml:id="point-([^"]+)"[\s\S]*?<gml:name>([^<]*)<\/gml:name>\s*<gml:pos>([^<]*)</g)].map(([, id, name, pos]) => ({ id, name, at: pos.trim().split(/\s+/).map(Number) }));
+  const table = (tag) => (xml.match(new RegExp(`<${tag}>([^<]*)<`))?.[1] ?? '').trim().split('\n').map((l) => l.trim().split(/\s+/).map(num)).filter((r) => r.length > 1);
+  const fields = [...xml.matchAll(/<swe:field name="([^"]+)"/g)].map((m) => m[1]), k = fields.indexOf('DR_PT10M_avg'), places = table('gmlcov:positions'), values = table('gml:doubleOrNilReasonTupleList');
+  if (k < 0 || places.length !== values.length) throw new Error('Finnish radiation list has changed');
+  const nameAt = new Map(names.map((n) => [n.at.join(), n]));
+  return places.map(([lat, lon, s], i) => { const n = nameAt.get(`${lat},${lon}`); return { id: `fi-${n?.id ?? `${lat},${lon}`}`, lon, lat, t: s * 1000, name: n?.name, country: 'Finland', usv: values[i][k] }; }).filter((r) => r.usv != null);
+}
+/**
+ * One US tide gauge: the last hour of readings against its usual higher high tide and its flood levels.
+ * All heights here are meters above the gauge's own zero.
+ */
+export function parseTide(s, j, now = Date.now()) {
+  const all = (j.data ?? []).map((d) => ({ t: utc(d.t), v: num(d.v) })).filter((d) => d.t != null && d.v != null), last = all[all.length - 1];
+  if (!last || now - last.t > 3 * H) return null;
+  const hours = (last.t - all[0].t) / H, rate = hours >= 0.4 ? (last.v - all[0].v) / hours : null; // m an hour
+  const flood = ['major', 'moderate', 'minor'].find((k) => s.flood[k] != null && last.v >= s.flood[k]);
+  return { id: s.id, lon: s.lon, lat: s.lat, t: last.t, name: s.name, state: s.state, aboveM: round(last.v - s.high, 100), rate: rate == null ? null : round(rate, 100), flood, toFloodM: !flood && s.flood.minor != null ? round(s.flood.minor - last.v, 100) : null };
+}
+/** `f` over a list, `n` at a time; what fails is left out. */
+async function each(list, n, f) {
+  const out = [], left = [...list];
+  await Promise.all(Array.from({ length: n }, async () => { for (let x; (x = left.shift());) { const r = await Promise.resolve(f(x)).catch(() => null); if (r) out.push(r); } }));
+  return out;
+}
 /** "SOUTH OF JAVA" → "South of Java"; text that isn't all capitals stays. */
 export const calm = (s) => (s && s === s.toUpperCase() ? s.toLowerCase().replace(/\s+/g, ' ').replace(/(^|[\s(.,:/-])([a-z\u00e0-\u00ff])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (Of|The|And|Near|Off|In) (?=\S)/g, (w) => w.toLowerCase()) : s);
 const CAUSES = ['unknown', 'earthquake', 'probably an earthquake', 'earthquake and landslide', 'volcano and earthquake', 'volcano, earthquake and landslide', 'volcano', 'volcano and landslide', 'landslide', 'weather', 'explosion', 'tide'];
@@ -248,6 +277,28 @@ export const FEEDS = {
     load: async ({ get }) => parseOsmc(await (await get('https://osmc.noaa.gov/erddap/tabledap/OSMC_flattened.csv0?platform_code%2Cplatform_type%2Ccountry%2Ctime%2Clatitude%2Clongitude%2Csst%2Cslp&time%3E%3Dnow-12hours')).text()) },
   waves: { ttl: 15 * MIN, keep: { everyMs: 3 * H, days: 90, tier: 'medium' },
     load: async ({ get }) => parseWaves(await (await get('https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt')).text()) },
+  // NOAA answers for one gauge at a time: about 240 small requests, eight at once.
+  tides: { ttl: 20 * MIN, keep: { everyMs: 3 * H, days: 90, tier: 'medium' },
+    load: async ({ get, cached }) => {
+      const api = 'https://api.tidesandcurrents.noaa.gov', ask = async (u) => (await get(`${api}/${u}`)).json();
+      const gauges = await cached('tide-gauges', 30 * DAY, async () => {
+        const { stations } = await ask('mdapi/prod/webapi/stations.json?type=waterlevels&expand=floodlevels&units=metric');
+        const list = await each(stations.filter((s) => s.tidal), 8, async (s) => {
+          const high = num((await ask(`mdapi/prod/webapi/stations/${s.id}/datums.json?units=metric`)).datums?.find((d) => d.name === 'MHHW')?.value), f = s.floodlevels ?? {};
+          return high == null ? null : { id: s.id, lon: s.lng, lat: s.lat, name: s.name, state: str(s.state), high, flood: Object.fromEntries(['minor', 'moderate', 'major'].map((k) => [k, num(f[`nws_${k}`]) ?? num(f[`nos_${k}`])])) };
+        });
+        if (list.length < 150) throw new Error('too few tide gauges answered');
+        return list;
+      }, { persist: true });
+      const rows = await each(gauges, 8, async (s) => parseTide(s, await ask(`api/prod/datagetter?range=1&station=${s.id}&product=water_level&datum=STND&time_zone=gmt&units=metric&format=json`)));
+      if (!rows.length) throw new Error('no tide gauge answered');
+      return rows;
+    } },
+  radiation: { ttl: 30 * MIN, keep: { everyMs: 6 * H, days: 365, tier: 'medium' },
+    load: async ({ get }) => (await some([
+      async () => parseGermanDose(await (await get('https://www.imis.bfs.de/ogc/opendata/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=opendata:odlinfo_odl_1h_latest&outputFormat=application/json')).json()),
+      async () => parseFinnishDose(await (await get('https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=stuk::observations::external-radiation::latest::multipointcoverage')).text()),
+    ])).filter((r) => r.t > Date.now() - DAY) },
   // Each center publishes only its newest bulletin; `hold` keeps the earlier ones on the map for a week.
   tsunami: { ttl: 2 * MIN, hold: 7 * DAY, keep: { everyMs: H, days: 365, tier: 'medium' },
     load: async ({ get }) => (await Promise.all(['PAAQ', 'PHEB'].map(async (c) => parseTsunami(await (await get(`https://www.tsunami.gov/events/xml/${c}Atom.xml`)).text())))).flat() },

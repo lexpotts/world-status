@@ -43,7 +43,7 @@ const DAILY: Dates = { step: 'day' }; // satellite days, from GIBS_DATED
 
 const FEED = (id: string): Dates => ({ archive: `feed:${id}`, last: 0 }); // recorded by the relay
 export const DATES: Record<string, Dates> = {
-  military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), rivers: FEED('rivers'), 'air-sensors': FEED('air'), sigmets: FEED('sigmets'), waves: FEED('waves'), tsunami: FEED('tsunami'), 'volcano-alerts': FEED('volcano-alerts'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
+  military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), rivers: FEED('rivers'), 'air-sensors': FEED('air'), sigmets: FEED('sigmets'), waves: FEED('waves'), tides: FEED('tides'), radiation: FEED('radiation'), tsunami: FEED('tsunami'), 'volcano-alerts': FEED('volcano-alerts'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
   'past-tsunamis': ANY('About 1600 BCE to now'), 'past-quakes': ANY('About 2000 BCE to now'), disasters: { from: D('2015-01-01') }, fireballs: { from: D('1988-04-15') }, launches: ANY('Any date, and 30 days ahead'),
   ...Object.fromEntries(Object.keys(GIBS_DATED).map((id) => [id, DAILY])),
   'merra-t': { step: 'month' }, chlorophyll: { step: 'day', wait: DAY },

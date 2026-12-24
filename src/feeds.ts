@@ -161,6 +161,29 @@ const waves = feedLayer({
   tip: (r, now) => `<b>Waves ${r.waveM?.toFixed(1) ?? '?'} m</b> ${dim(esc(r.name))}<br>${line(r.periodS && `${r.periodS} s apart`, r.from != null && `coming from ${point(r.from)}`)}<br>${line(r.windMs != null && `wind ${Math.round(r.windMs * 3.6)} km/h`, r.seaC != null && `sea ${r.seaC} °C`, r.airC != null && `air ${r.airC} °C`)}<br>${dim(`measured ${since(now - r.t!)}`)}`,
 });
 
+const FLOOD: Record<string, [RGBA, string]> = { minor: [[255, 200, 60, 255], 'minor flooding'], moderate: [[255, 120, 50, 255], 'moderate flooding'], major: [[240, 50, 110, 255], 'major flooding'] };
+const RISING: RGBA = [90, 200, 250, 255], FALLING: RGBA = [120, 130, 215, 255], TURNING: RGBA = [185, 200, 210, 255];
+const tideColor = (r: Row): RGBA => FLOOD[r.flood]?.[0] ?? (r.rate == null || Math.abs(r.rate) < 0.05 ? TURNING : r.rate > 0 ? RISING : FALLING);
+const tides = feedLayer({
+  id: 'tides', feed: 'tides', name: 'Tides & coastal flooding', group: 'Ocean & ice',
+  desc: 'Measured water level at about 200 tide gauges on the coasts of the US and its islands: rising or falling, how it compares with a usual high tide, and whether it has reached the local flood level. Readings are preliminary; follow local warnings, not this map.',
+  source: { label: 'NOAA Tides & Currents', url: 'https://tidesandcurrents.noaa.gov/' }, history: RELAY('3 hours', 90), refreshMs: 20 * 60_000,
+  legend: chips([[RISING, 'rising'], [FALLING, 'falling'], [TURNING, 'hardly moving'], ...Object.values(FLOOD)]),
+  count: (r) => { const n = r.filter((x) => x.flood).length; return `${fmt(r.length)} gauges, ${n ? `${n} at flood level` : 'none at flood level'}`; },
+  color: tideColor, size: (r) => (r.flood ? 7 : 4),
+  link: (r) => `https://tidesandcurrents.noaa.gov/stationhome.html?id=${encodeURIComponent(r.id)}`,
+  tip: (r, now) => `<b>${r.flood ? `${FLOOD[r.flood][1].replace(/^./, (c) => c.toUpperCase())} level` : r.rate == null ? 'Water level' : Math.abs(r.rate) < 0.05 ? 'Hardly moving' : r.rate > 0 ? 'Tide rising' : 'Tide falling'}</b> ${esc(r.name)}${r.state ? `, ${esc(r.state)}` : ''}${r.aboveM != null ? `<br>${Math.abs(r.aboveM).toFixed(2)} m ${r.aboveM < 0 ? 'below' : 'above'} a usual high tide` : ''}${r.toFloodM != null ? `<br>${r.toFloodM.toFixed(2)} m below the local flood level` : ''}${r.rate != null && Math.abs(r.rate) >= 0.05 ? `<br>${r.rate > 0 ? 'up' : 'down'} ${Math.round(Math.abs(r.rate) * 100)} cm an hour` : ''}<br>${dim(`measured ${since(now - r.t!)}`)}`,
+});
+const DOSE: [number, RGBA][] = [[0.05, [90, 130, 230, 255]], [0.1, [90, 210, 190, 255]], [0.2, [230, 220, 90, 255]], [0.5, [255, 130, 50, 255]], [1, [240, 40, 110, 255]]];
+const radiation = feedLayer({
+  id: 'radiation', feed: 'radiation', name: 'Background radiation', group: 'Air quality',
+  desc: 'Gamma radiation outdoors, measured by the official warning networks of Germany (hourly) and Finland (every 10 minutes); other countries do not share theirs this openly. Natural levels are mostly 0.05 to 0.2 µSv/h, from space and from the ground: granite reads higher, snow cover lower, and rain can raise it for a few hours.',
+  source: { label: 'BfS (Germany) and STUK / FMI (Finland)', url: 'https://odlinfo.bfs.de/' }, history: RELAY('6 hours', 365), refreshMs: 30 * 60_000,
+  legend: legendRamp(DOSE.map(([, c]) => css(c)), ['0.05', '0.1', '0.2', '0.5', '1+ µSv/h']),
+  count: (r) => `${fmt(r.length)} stations`, color: (r) => ramp(DOSE, r.usv ?? 0), size: (r) => (r.usv > 0.3 ? 6 : 3.2),
+  tip: (r, now) => `<b>${r.usv != null ? `${r.usv.toFixed(2)} µSv/h` : 'No reading'}</b> ${line(esc(r.name), r.country && esc(r.country))}<br>${r.usv == null ? '' : r.usv <= 0.3 ? 'within the usual natural range' : 'above the usual natural range; one station alone is often a fault or a test'}${r.skyUsv != null ? `<br>${dim(`about ${r.skyUsv.toFixed(2)} of it from space`)}` : ''}<br>${dim(`measured ${since(now - r.t!)}`)}`,
+});
+
 // ---------------------------------------------------------------- hazards
 const TSUNAMI: [RegExp, RGBA, string][] = [[/warning|threat/, [255, 50, 90, 255], 'warning'], [/advisory/, [255, 150, 50, 255], 'advisory'], [/watch/, [255, 225, 90, 255], 'watch'], [/./, [120, 200, 220, 255], 'information: usually no danger']];
 const tsunamiOf = (r: Row) => TSUNAMI.find(([re]) => re.test(r.level))!;
@@ -241,7 +264,7 @@ const rivers = feedLayer({
   count: (r) => { const n = r.filter((x) => !x.doubt && /minor|moderate|major/.test(x.status)).length; return `${fmt(n)} flooding, of ${fmt(r.length)} gauges`; },
   color: (r) => (r.doubt ? DOUBT : (RIVER[r.status] ?? RIVER.no_flooding)[0]), size: (r) => (r.doubt ? 3 : (({ major: 8, moderate: 7, minor: 6, action: 4.5 }) as Record<string, number>)[r.status] ?? 2.4),
   link: (r) => `https://water.noaa.gov/gauges/${encodeURIComponent(r.id.toLowerCase())}`,
-  tip: (r, now) => `<b>${esc(r.name)}</b>${r.state ? `, ${esc(r.state)}` : ''}<br>${r.level != null ? `${fmt(r.level)} ${esc(r.units ?? '')}` : 'Level not given'}: ${r.doubt ? 'far above any flood, so the gauge is probably broken' : (RIVER[r.status] ?? RIVER.no_flooding)[1]}${r.flood != null ? `<br>${dim(`floods from ${fmt(r.flood)}${r.major != null ? `, major from ${fmt(r.major)}` : ''} ${esc(r.units ?? '')}`)}` : ''}${r.t != null ? `<br>${dim(since(now - r.t))}` : ''}`,
+  tip: (r, now) => `<b>${esc(r.name)}</b>${r.state && !/^United/.test(r.state) ? `, ${esc(r.state)}` : ''}<br>${r.level != null ? `${fmt(r.level)} ${esc(r.units ?? '')}` : 'Level not given'}: ${r.doubt ? 'far above any flood, so the gauge is probably broken' : (RIVER[r.status] ?? RIVER.no_flooding)[1]}${r.flood != null ? `<br>${dim(`floods from ${fmt(r.flood)}${r.major != null ? `, major from ${fmt(r.major)}` : ''} ${esc(r.units ?? '')}`)}` : ''}${r.t != null ? `<br>${dim(since(now - r.t))}` : ''}`,
 });
 const LEVEL: Record<string, RGBA> = { red: [255, 60, 60, 255], orange: [255, 160, 50, 255], green: [120, 200, 130, 255] };
 const disasters = feedLayer({
@@ -327,4 +350,4 @@ const launches = feedLayer({
   tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
 });
 
-export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, waves, tsunami, pastTsunamis, pastQuakes, volcanoAlerts, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, waves, tides, radiation, tsunami, pastTsunamis, pastQuakes, volcanoAlerts, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];

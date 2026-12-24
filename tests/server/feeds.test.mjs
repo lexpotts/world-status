@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseSigmets, calm, parseHistory, parseTsunami, parseVolcanoAlerts, parseWaves, parseSondes, ringCenter } from '../../server/feeds.mjs';
+import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseGermanDose, parseFinnishDose, parseTide, parseSigmets, calm, parseHistory, parseTsunami, parseVolcanoAlerts, parseWaves, parseSondes, ringCenter } from '../../server/feeds.mjs';
 import { Store } from '../../server/store.mjs';
 
 const NOW = Date.parse('2026-12-24T06:00:00Z'), H = 3600_000;
@@ -29,6 +29,23 @@ describe('one shape for every row', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: '46001', lon: -148, waveM: 5.5, periodS: 11, from: 200, windMs: 9, windFrom: null, seaC: 6, t: Date.UTC(2026, 11, 24, 7, 50) });
     expect(() => parseWaves('<html>down</html>')).toThrow();
+  });
+  test('tide gauges: height against a usual high tide, direction, flood level', () => {
+    const s = { id: '8518750', lon: -74.01, lat: 40.7, name: 'The Battery', state: 'NY', high: 2.543, flood: { minor: 3.197, moderate: 3.578, major: null } };
+    const at = (...v) => ({ data: v.map((x, i) => ({ t: `2026-12-24 05:${String(i * 30).padStart(2, '0')}`, v: x })) });
+    expect(parseTide(s, at('3.000', '3.100'), NOW)).toMatchObject({ aboveM: 0.56, rate: 0.2, flood: undefined, toFloodM: 0.1, t: Date.parse('2026-12-24T05:30Z') });
+    expect(parseTide(s, at('3.700', '3.600'), NOW)).toMatchObject({ flood: 'moderate', rate: -0.2, toFloodM: null });
+    expect(parseTide(s, at('3.1', ''), NOW)).toMatchObject({ rate: null, aboveM: 0.56 });
+    expect(parseTide(s, { error: { message: 'No data was found.' } }, NOW)).toBeNull(); expect(parseTide(s, at('3'), NOW + 9 * H)).toBeNull();
+    expect(parseTide({ ...s, flood: {} }, at('9', '9'), NOW)).toMatchObject({ flood: undefined, toFloodM: null });
+  });
+  test('radiation: German stations in service with a value; Finnish lists matched by place', () => {
+    const de = (o) => ({ geometry: { coordinates: [11.36, 53.13] }, properties: { id: 'DEZ2312', name: 'Polz', site_status: 1, end_measure: '2026-12-24T05:00:00Z', value: 0.072, value_cosmic: 0.042, ...o } });
+    expect(parseGermanDose({ features: [de(), de({ value: null }), de({ site_status: 2 })] })).toEqual([{ id: 'de-DEZ2312', lon: 11.36, lat: 53.13, t: NOW - H, name: 'Polz', country: 'Germany', usv: 0.072, skyUsv: 0.042 }]);
+    const fi = (values) => `<gml:Point gml:id="point-1" x="y">\n<gml:name>Espoo</gml:name>\n<gml:pos>60.20780 24.74090 </gml:pos></gml:Point><gml:Point gml:id="point-2"><gml:name>Kerava</gml:name><gml:pos>60.40690 25.11210 </gml:pos></gml:Point>
+      <gmlcov:positions>\n 60.40690 25.11210  1798121400\n 60.20780 24.74090  1798121400\n </gmlcov:positions><gml:doubleOrNilReasonTupleList>\n ${values} \n</gml:doubleOrNilReasonTupleList><swe:field name="DR_PT10M_avg"/><swe:field name="DRS1_PT10M_avg"/>`;
+    expect(parseFinnishDose(fi('0.107 0.008\n NaN 0.015'))).toEqual([{ id: 'fi-2', lon: 25.1121, lat: 60.4069, t: 1798121400000, name: 'Kerava', country: 'Finland', usv: 0.107 }]);
+    expect(() => parseFinnishDose(fi('0.107 0.008'))).toThrow(); expect(() => parseFinnishDose('<ExceptionReport/>')).toThrow();
   });
   test('tsunami bulletins: level, place, magnitude, and only links to tsunami.gov', () => {
     const xml = (o = {}) => `<feed><author><name>NWS PACIFIC TSUNAMI WARNING CENTER HONOLULU HI</name></author><entry><title>ABOUT 16 MILES EAST OF GUGUAN</title><updated>2026-12-18T22:42:32Z</updated><geo:lat>17.34</geo:lat><geo:long>146.1</geo:long><summary><div><strong>Category:</strong> ${o.cat ?? 'Information'}<br/><strong>Preliminary Magnitude: </strong>5.6(Mwp)<br/><b>Note:</b> <br/><strong>Definition: </strong><a href="${o.url ?? 'https://www.tsunami.gov/events/PHEB/2026/12/18/26352050/1/WEGM42/WEGM42.txt'}">x</a></div></summary><id>u1</id></entry></feed>`;
