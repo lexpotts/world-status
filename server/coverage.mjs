@@ -1,5 +1,7 @@
 // Which times each source has data for (no network, no state). Ranges are [from, to) in ms, sorted
 // and merged. The relay (index.mjs) fetches and caches; tests feed these directly.
+import { FEED_REACH } from './feeds.mjs';
+
 const MIN = 60_000, H = 3600_000, DAY = 24 * H;
 
 export const gibsDomainUrl = (layer, level) =>
@@ -36,6 +38,7 @@ export const ARCHIVE_REACH = {
   'tle:stations': [DAY, 2 * DAY], 'tle:visual': [DAY, 2 * DAY], 'tle:gps-ops': [DAY, 2 * DAY],
   'fires:viirs': [0, DAY], 'whales:acartia': [0, DAY],
   'swpc:kp': [0, 3 * H], 'swpc:wind': [0, H],
+  ...FEED_REACH,
 };
 /** Saved times → ranges a request can be answered in. */
 export const archiveRanges = (times, [before, after]) => mergeRanges(times.map((t) => [t - before, t + after]));

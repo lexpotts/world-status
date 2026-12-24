@@ -19,3 +19,16 @@ export const GIBS_DATED = {
   'sea-ice': ['GHRSST_L4_MUR_Sea_Ice_Concentration', 7],
   so2: ['OMI_SO2_Middle_Troposphere', 6],
 };
+
+// Satellites fail and retire (Terra's daily images stop on 2 December 2026). The same product from another
+// satellite fills the days the first one lacks: app layer id → [GIBS layer, level, satellite], best first.
+export const GIBS_BACKUP = {
+  truecolor: [['MODIS_Aqua_CorrectedReflectance_TrueColor', 9, 'Aqua']],
+  'truecolor-aqua': [['VIIRS_NOAA21_CorrectedReflectance_TrueColor', 9, 'NOAA-21']],
+  'truecolor-viirs': [['VIIRS_NOAA21_CorrectedReflectance_TrueColor', 9, 'NOAA-21']],
+  cloudtop: [['MODIS_Aqua_Cloud_Top_Temp_Day', 6, 'Aqua']],
+  snow: [['MODIS_Aqua_NDSI_Snow_Cover', 8, 'Aqua'], ['VIIRS_NOAA20_NDSI_Snow_Cover', 8, 'NOAA-20']],
+  lst: [['MODIS_Aqua_Land_Surface_Temp_Day', 7, 'Aqua']],
+};
+/** Every GIBS product that can serve an app layer, preferred first. */
+export const gibsSources = (id) => (GIBS_DATED[id] ? [GIBS_DATED[id], ...(GIBS_BACKUP[id] ?? [])] : []);

@@ -1,0 +1,202 @@
+import { PathLayer, ScatterplotLayer } from '@deck.gl/layers';
+import type { AtlasLine, Ctx, DeckDef, RGBA } from './types';
+import { esc, fmt, json, legendRamp, ramp } from './util';
+
+// Layers drawn from the relay's point feeds (server/feeds.mjs). Every feed answers with the same kind of
+// rows, so a layer here is only its words, colors and hover text.
+
+const HOUR = 3600_000, DAY = 24 * HOUR;
+type XY = [number, number];
+export interface Row { id: string; lon: number; lat: number; t: number | null; name: string; ring?: XY[]; until?: number; [k: string]: any }
+export interface Feed { feed: string; time: number; rows: Row[]; recorded?: boolean }
+
+const css = (c: RGBA) => `rgb(${c.slice(0, 3)})`;
+const chips = (list: [RGBA, string][], extra = '') => `<div class="chips">${list.map(([c, l]) => `<span><i style="background:${css(c)}"></i>${l}</span>`).join('')}${extra}</div>`;
+const stamp = (t?: number | null) => (t == null ? 'time not given' : `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+const day = (t?: number | null) => (t == null ? 'date not given' : new Date(t).toISOString().slice(0, 10));
+export function since(ms: number) {
+  if (!Number.isFinite(ms)) return 'at an unknown time';
+  const a = Math.abs(ms), s = a < 90_000 ? `${Math.round(a / 1000)} s` : a < 90 * 60_000 ? `${Math.round(a / 60_000)} min` : a < 2 * DAY ? `${Math.round(a / HOUR)} h` : a < 700 * DAY ? `${fmt(Math.round(a / DAY))} days` : `${fmt(Math.round(a / 365.25 / DAY))} years`;
+  return ms < 0 ? `in ${s}` : `${s} ago`;
+}
+const point = (deg: number) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
+
+/** An outline with points every degree or so (the globe would cut corners), split where it crosses ±180°. */
+export function outline(ring: XY[]): XY[][] {
+  const out: XY[][] = [];
+  let cur: XY[] = [];
+  const w = (x: number) => ((((x + 180) % 360) + 360) % 360) - 180;
+  for (let i = 0; i < ring.length; i++) {
+    const [x0, y0] = ring[i], next = ring[(i + 1) % ring.length], dx = w(next[0] - x0), dy = next[1] - y0;
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+    if (!dx && !dy) continue;
+    for (let k = 0; k <= n; k++) {
+      const p: XY = [w(x0 + (dx * k) / n), y0 + (dy * k) / n], prev = cur[cur.length - 1];
+      if (prev && prev[0] === p[0] && prev[1] === p[1]) continue;
+      if (prev && Math.abs(p[0] - prev[0]) > 180) { // cross exactly on the line, on both sides
+        const side = Math.sign(prev[0]) || 1, step = Math.abs(w(p[0] - prev[0])), f = step ? (180 - Math.abs(prev[0])) / step : 0, lat = prev[1] + (p[1] - prev[1]) * f;
+        cur.push([side * 180, lat]); out.push(cur); cur = [[-side * 180, lat]];
+      }
+      cur.push(p);
+    }
+  }
+  if (cur.length > 1) out.push(cur);
+  return out.filter((p) => p.length > 1);
+}
+
+interface Spec {
+  id: string; feed: string; name: string; group: string; desc: string; source: { label: string; url: string }; history: string; legend: string; refreshMs: number;
+  count: (rows: Row[]) => string;
+  color: (r: Row, now: number) => RGBA;
+  size?: (r: Row, now: number) => number;
+  tip: (r: Row, now: number) => string;
+  /** Rows to show at the selected moment, for feeds that send more than that. */
+  pick?: (rows: Row[], now: number) => Row[];
+  link?: (r: Row) => string | null;
+  /** Outlined circles: things that are places or areas rather than single spots. */
+  hollow?: boolean;
+}
+const outlines = new WeakMap<Row, XY[][]>();
+const outlineOf = (r: Row) => { let o = outlines.get(r); if (!o) outlines.set(r, (o = outline(r.ring!))); return o; };
+
+export function feedLayer(s: Spec): DeckDef<Feed> {
+  const shown = (d: Feed, ctx: Ctx) => (s.pick ? s.pick(d.rows, ctx.now.getTime()) : d.rows);
+  const size = s.size ?? (() => 4);
+  return {
+    id: s.id, name: s.name, group: s.group, kind: 'deck', desc: s.desc, source: s.source, history: s.history, legend: s.legend, refreshMs: s.refreshMs,
+    load: (ctx) => json<Feed>(`/api/feed?id=${s.feed}${ctx.time ? `&time=${ctx.time.toISOString()}` : ''}`),
+    count: (d) => s.count(d.rows),
+    render: (d, ctx) => {
+      const now = ctx.now.getTime(), tick = Math.floor(now / 600_000), rows = shown(d, ctx), areas = rows.filter((r) => r.ring);
+      const click = ({ object }: any) => { const r = object?.r ?? object, u = r && s.link?.(r); if (u) window.open(u, '_blank', 'noopener'); return true; };
+      const a = (c: RGBA, k: number): RGBA => [c[0], c[1], c[2], Math.round(c[3] * k)];
+      return [
+        ...(areas.length ? [new PathLayer<{ r: Row; path: XY[] }>({
+          id: `${s.id}:area`, data: areas.flatMap((r) => outlineOf(r).map((path) => ({ r, path }))), pickable: true, onClick: click,
+          getPath: (x) => x.path, getColor: (x) => s.color(x.r, now), getWidth: 1.6, widthUnits: 'pixels', updateTriggers: { getColor: tick },
+        })] : []),
+        new ScatterplotLayer<Row>({
+          id: s.id, data: rows, pickable: true, onClick: click, stroked: true, radiusUnits: 'pixels', lineWidthUnits: 'pixels',
+          getPosition: (r) => [r.lon, r.lat], getRadius: (r) => size(r, now), getLineWidth: s.hollow ? 1.5 : 0.8,
+          getFillColor: (r) => (s.hollow ? a(s.color(r, now), 0.35) : s.color(r, now)), getLineColor: (r) => (s.hollow ? s.color(r, now) : [10, 15, 25, 200]),
+          updateTriggers: { getFillColor: tick, getLineColor: tick, getRadius: tick },
+        }),
+      ];
+    },
+    atlas: function* (d, ctx) { const now = ctx.now.getTime(); for (const r of shown(d, ctx)) yield { lon: r.lon, lat: r.lat, color: s.color(r, now), size: size(r, now) * 0.6 }; },
+    atlasLines: (d, ctx) => shown(d, ctx).filter((r) => r.ring).flatMap((r): AtlasLine[] => outlineOf(r).map((coords) => ({ coords, color: s.color(r, ctx.now.getTime()), width: 1.2 }))),
+    tooltip: (o, _d, now) => { const r: Row | undefined = o?.r ?? o; return r ? s.tip(r, now) + (s.link?.(r) ? '<br><span class="dim">click for the source’s page</span>' : '') : null; },
+  };
+}
+
+const RELAY = (every: string, days: number) => `Recorded by this app every ${every} while it runs, kept ${days} days.`;
+const dim = (s: string) => `<span class="dim">${s}</span>`;
+const line = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
+
+// ---------------------------------------------------------------- moving things
+const military = feedLayer({
+  id: 'military', feed: 'military', name: 'Military aircraft', group: 'Movement',
+  desc: 'Aircraft registered to armed forces that are broadcasting their position publicly right now, as marked by volunteers. Many military flights broadcast nothing, so an empty area doesn’t mean there are none.',
+  source: { label: 'adsb.lol (ODbL)', url: 'https://www.adsb.lol/' }, history: RELAY('30 minutes', 90), refreshMs: 2 * 60_000,
+  legend: chips([[[255, 196, 92, 255], 'in the air'], [[150, 150, 150, 255], 'on the ground']]),
+  count: (r) => `${fmt(r.length)} aircraft`, color: (r) => (r.ground ? [150, 150, 150, 220] : [255, 196, 92, 255]), size: () => 4.5,
+  link: (r) => `https://globe.adsb.lol/?icao=${encodeURIComponent(r.id)}`,
+  tip: (r, now) => `<b>${esc(r.name)}</b> ${dim(esc(line(r.type, r.reg !== r.name && r.reg)))}<br>${line(r.ground ? 'on the ground' : r.altM != null && `${fmt(Math.round(r.altM * 3.281))} ft`, r.kn != null && `${Math.round(r.kn)} kt`, r.track != null && `heading ${point(r.track)}`)}<br>${dim(`position ${since(now - r.t!)}`)}`,
+});
+const trains = feedLayer({
+  id: 'trains', feed: 'trains', name: 'Trains (US, Canada, Finland)', group: 'Movement',
+  desc: 'Passenger trains reporting their position: Amtrak and VIA Rail in North America, and every GPS-tracked train in Finland. Few countries publish this without an account.',
+  source: { label: 'Amtraker (unofficial); Fintraffic / digitraffic.fi, CC BY 4.0', url: 'https://www.digitraffic.fi/en/railway-traffic/' }, history: RELAY('30 minutes', 30), refreshMs: 60_000,
+  legend: chips([[[110, 231, 183, 255], 'moving'], [[150, 160, 170, 255], 'stopped']]),
+  count: (r) => `${fmt(r.length)} trains`, color: (r) => ((r.kmh ?? 0) > 2 ? [110, 231, 183, 255] : [150, 160, 170, 220]), size: () => 4,
+  tip: (r, now) => `<b>${esc(r.name)}</b> ${dim(esc(r.operator ?? ''))}<br>${r.from && r.to ? `${esc(r.from)} to ${esc(r.to)}<br>` : ''}${line(r.kmh != null && `${Math.round(r.kmh)} km/h`, r.next && `next: ${esc(r.next)}`)}<br>${dim(`reported ${since(now - r.t!)}`)}`,
+});
+const sondes = feedLayer({
+  id: 'sondes', feed: 'sondes', name: 'Weather balloons', group: 'Weather',
+  desc: 'Radiosondes in flight, heard by volunteer ground stations. Most weather services launch twice a day around 00 and 12 UTC, so numbers rise and fall.',
+  source: { label: 'SondeHub (CC BY-SA 2.0)', url: 'https://sondehub.org/' }, history: RELAY('hour', 60), refreshMs: 2 * 60_000,
+  legend: chips([[[125, 211, 252, 255], 'rising'], [[251, 146, 60, 255], 'falling after bursting']]),
+  count: (r) => `${fmt(r.length)} balloons`, color: (r) => ((r.climb ?? 0) >= 0 ? [125, 211, 252, 255] : [251, 146, 60, 255]), size: () => 5,
+  link: (r) => `https://sondehub.org/${encodeURIComponent(r.id)}`,
+  tip: (r, now) => `<b>${esc(r.name)}</b><br>${line(r.altM != null && `${(r.altM / 1000).toFixed(1)} km up`, r.climb != null && `${r.climb >= 0 ? 'rising' : 'falling'} ${Math.abs(r.climb)} m/s`, r.tempC != null && `${r.tempC} °C`)}<br>${line(r.ms != null && r.track != null && `drifting ${point(r.track)} at ${r.ms} m/s`)}<br>${dim(`heard ${since(now - r.t!)}`)}`,
+});
+
+// ---------------------------------------------------------------- measurements
+const TEMP: [number, RGBA][] = [[-40, [190, 120, 255, 255]], [-20, [90, 110, 255, 255]], [0, [120, 210, 255, 255]], [15, [130, 220, 130, 255]], [28, [255, 190, 60, 255]], [40, [235, 50, 50, 255]]];
+const FLIGHT: Record<string, string> = { VFR: 'good visibility', MVFR: 'limited visibility', IFR: 'poor visibility', LIFR: 'very poor visibility' };
+const WX: [RegExp, string][] = [[/TS/, 'thunderstorm'], [/FC/, 'funnel cloud'], [/FZ(RA|DZ)/, 'freezing rain'], [/SN|SG/, 'snow'], [/PL|IC|GR|GS/, 'ice or hail'], [/RA/, 'rain'], [/DZ/, 'drizzle'], [/UP/, 'precipitation'], [/FG/, 'fog'], [/BR/, 'mist'], [/HZ/, 'haze'], [/FU/, 'smoke'], [/DU|SA|DS|SS|PO/, 'dust or sand'], [/VA/, 'volcanic ash'], [/SQ/, 'squalls']];
+export const weatherWords = (wx?: string) => (wx ? WX.filter(([re]) => re.test(wx)).map(([, w]) => w).slice(0, 3).join(', ') : '');
+const stations = feedLayer({
+  id: 'stations', feed: 'stations', name: 'Weather stations', group: 'Weather',
+  desc: 'Measured weather at about 5,000 airports worldwide, reported at least hourly at most of them: temperature, wind, pressure, visibility and what is falling. Real readings, unlike the model maps.',
+  source: { label: 'NOAA Aviation Weather Center (METAR)', url: 'https://aviationweather.gov/' }, history: RELAY('3 hours', 60), refreshMs: 10 * 60_000,
+  legend: legendRamp(TEMP.map(([, c]) => css(c)), ['−40 °C', '−20', '0', '15', '28', '40+']),
+  count: (r) => `${fmt(r.length)} stations`, color: (r) => (r.tempC == null ? [140, 150, 160, 200] : ramp(TEMP, r.tempC)), size: (r) => (r.wx ? 4.2 : 3),
+  tip: (r, now) => `<b>${r.tempC != null ? `${r.tempC} °C` : 'No temperature'}</b> ${esc(r.name)} ${dim(esc(r.id))}<br>${line(r.kn === 0 ? 'calm' : r.kn != null && `wind ${r.dir ? `from ${point(r.dir)} ` : ''}${Math.round(r.kn * 1.852)} km/h${r.gustKn ? `, gusts ${Math.round(r.gustKn * 1.852)}` : ''}`, r.hPa != null && `${fmt(Math.round(r.hPa))} hPa`)}<br>${line(weatherWords(r.wx), FLIGHT[r.cat], r.dewC != null && `dew point ${r.dewC} °C`)}<br>${dim(`measured ${since(now - r.t!)}`)}`,
+});
+const PLATFORM: Record<string, [RGBA, string]> = {
+  drifter: [[90, 200, 250, 255], 'drifting buoys'], buoy: [[255, 214, 102, 255], 'anchored buoys'], ship: [[110, 231, 183, 255], 'ships'], float: [[196, 155, 255, 255], 'diving floats'],
+  coast: [[176, 190, 197, 255], 'coast stations'], tsunami: [[255, 95, 95, 255], 'tsunami buoys'], robot: [[255, 138, 209, 255], 'robot vessels'], other: [[140, 150, 160, 255], 'other'],
+};
+const ocean = feedLayer({
+  id: 'ocean-sensors', feed: 'ocean', name: 'Ocean buoys, floats & ships', group: 'Ocean & ice',
+  desc: 'Where the ocean is being measured: every drifting buoy, anchored buoy, diving float, coast station and volunteer ship that reported in the last 12 hours, with its sea temperature and air pressure.',
+  source: { label: 'NOAA Observing System Monitoring Center', url: 'https://www.osmc.noaa.gov/' }, history: RELAY('6 hours', 90), refreshMs: 30 * 60_000,
+  legend: chips(Object.values(PLATFORM)),
+  count: (r) => `${fmt(r.length)} reporting`, color: (r) => (PLATFORM[r.kind] ?? PLATFORM.other)[0], size: () => 3,
+  tip: (r, now) => `<b>${r.sstC != null ? `Sea ${r.sstC.toFixed(1)} °C` : esc(r.type ?? 'Ocean station')}</b> ${dim(esc(line(r.type, r.id)))}<br>${line(r.hPa != null && `${r.hPa.toFixed(1)} hPa air pressure`, r.country && esc(r.country.toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())))}<br>${dim(`reported ${since(now - r.t!)}`)}`,
+});
+
+// ---------------------------------------------------------------- hazards
+const HAZARD: Record<string, [RGBA, string]> = { TS: [[255, 92, 92, 255], 'thunderstorms'], TURB: [[255, 190, 70, 255], 'turbulence'], ICE: [[125, 211, 252, 255], 'icing'], VA: [[214, 130, 255, 255], 'volcanic ash'], MTW: [[160, 220, 130, 255], 'mountain waves'], TC: [[255, 95, 178, 255], 'tropical cyclone'] };
+const hazardOf = (r: Row): [RGBA, string] => HAZARD[r.hazard] ?? [[190, 200, 210, 255], String(r.hazard ?? 'other hazard').toLowerCase()];
+const flightLevel = (ft: number) => (ft ? `${fmt(ft)} ft` : 'the ground');
+const sigmets = feedLayer({
+  id: 'sigmets', feed: 'sigmets', name: 'Flight hazard warnings', group: 'Hazards', hollow: true,
+  desc: 'Areas where aircraft are currently warned of thunderstorms, severe turbulence, icing, volcanic ash or cyclones (SIGMETs), from weather offices outside the United States. Not for flight planning.',
+  source: { label: 'NOAA Aviation Weather Center', url: 'https://aviationweather.gov/gfa/' }, history: RELAY('hour', 90), refreshMs: 5 * 60_000,
+  legend: chips(Object.values(HAZARD)), pick: (rows, now) => rows.filter((r) => (r.until ?? Infinity) >= now - 10 * 60_000),
+  count: (r) => `${fmt(r.length)} warnings`, color: (r) => hazardOf(r)[0], size: () => 5,
+  tip: (r, now) => `<b>${esc(r.severity === 'SEV' ? 'Severe ' : '')}${esc(hazardOf(r)[1])}</b><br>${esc(r.name)}<br>${r.topFt ? `${r.baseFt != null ? `${flightLevel(r.baseFt)} to ` : 'up to '}${fmt(r.topFt)} ft` : ''}<br>${dim(`${r.t! > now ? `starts ${since(now - r.t!)}` : `${r.until ? `until ${stamp(r.until)}` : ''}`}`)}`,
+});
+const SEVERITY: Record<string, RGBA> = { Extreme: [255, 60, 130, 255], Severe: [255, 92, 60, 255], Moderate: [255, 190, 70, 255], Minor: [125, 211, 252, 255] };
+const alerts = feedLayer({
+  id: 'us-alerts', feed: 'alerts', name: 'Storm & flood warnings (US)', group: 'Hazards', hollow: true,
+  desc: 'Warnings drawn around an exact area by the US National Weather Service: tornadoes, severe thunderstorms, flash floods, marine hazards. Alerts issued for whole counties or zones (heat, wind, winter weather) come without a shape and aren’t shown. Not for safety decisions.',
+  source: { label: 'US National Weather Service', url: 'https://www.weather.gov/' }, history: RELAY('hour', 60), refreshMs: 2 * 60_000,
+  legend: chips([[SEVERITY.Extreme, 'extreme'], [SEVERITY.Severe, 'severe'], [SEVERITY.Moderate, 'moderate'], [SEVERITY.Minor, 'minor']]), pick: (rows, now) => rows.filter((r) => (r.until ?? Infinity) >= now - 10 * 60_000),
+  count: (r) => `${fmt(r.length)} warnings`, color: (r) => SEVERITY[r.severity] ?? [190, 200, 210, 255], size: () => 4,
+  tip: (r) => `<b>${esc(r.name)}</b><br>${esc((r.area ?? '').slice(0, 140))}<br>${dim(r.until ? `until ${stamp(r.until)}` : '')}`,
+});
+const LEVEL: Record<string, RGBA> = { red: [255, 60, 60, 255], orange: [255, 160, 50, 255], green: [120, 200, 130, 255] };
+const disasters = feedLayer({
+  id: 'disasters', feed: 'disasters', name: 'Disaster alerts (worldwide)', group: 'Hazards', hollow: true,
+  desc: 'Cyclones, floods, droughts, volcanoes, wildfires and strong earthquakes of the 14 days up to the selected time, graded by how many people may need help. A dot marks the middle of what can be a very large area.',
+  source: { label: 'GDACS (United Nations and European Commission)', url: 'https://www.gdacs.org/' }, history: 'Any past date; best from about 2015.', refreshMs: 30 * 60_000,
+  legend: chips([[LEVEL.red, 'red: major'], [LEVEL.orange, 'orange: serious'], [LEVEL.green, 'green: small impact']]),
+  count: (r) => `${fmt(r.length)} alerts`, color: (r) => LEVEL[r.level] ?? LEVEL.green, size: (r) => ({ red: 11, orange: 8 } as Record<string, number>)[r.level] ?? 5, link: (r) => (r.url?.startsWith('https://www.gdacs.org/') ? r.url : null),
+  tip: (r) => `<b>${esc(r.name)}</b><br>${line(esc(r.kind), `${esc(r.level)} alert`)}${r.severity ? `<br>${esc(r.severity)}` : ''}<br>${dim(`${day(r.t)}${r.until && r.until - r.t! > DAY ? ` to ${day(r.until)}` : ''}`)}`,
+});
+
+// ---------------------------------------------------------------- space
+const FRESH = 365 * DAY;
+const fireballs = feedLayer({
+  id: 'fireballs', feed: 'fireballs', name: 'Fireballs (since 1988)', group: 'Space',
+  desc: 'Large meteors that exploded in the atmosphere, seen by US government sensors, up to the selected time. Size shows the energy; the largest here is Chelyabinsk, Russia, in 2013. The list is not complete, and new events are added weeks late.',
+  source: { label: 'NASA/JPL CNEOS', url: 'https://cneos.jpl.nasa.gov/fireballs/' }, history: '1988 to now, any date.', refreshMs: DAY,
+  legend: chips([[[255, 170, 60, 255], 'within a year'], [[150, 130, 200, 255], 'earlier']], '<span>size = energy</span>'),
+  pick: (rows, now) => rows.filter((r) => r.t! <= now), count: (r) => `${fmt(r.length)} on record`,
+  color: (r, now) => (now - r.t! < FRESH ? [255, 170, 60, 255] : [150, 130, 200, 150]), size: (r) => 2.2 + Math.min(16, 2.2 * Math.cbrt(r.kt ?? 0)),
+  tip: (r) => `<b>${r.kt != null ? `${r.kt} kilotons</b> of TNT equivalent` : 'Fireball</b>, energy not given'}<br>${stamp(r.t!)}<br>${dim(line(r.altKm != null && `brightest ${r.altKm} km up`, r.kms != null && `${r.kms} km/s`) || 'height and speed not given')}`,
+});
+const LAUNCH: Record<string, [RGBA, string]> = { next: [[125, 211, 252, 255], 'coming up'], ok: [[110, 231, 183, 255], 'flew'], bad: [[255, 92, 92, 255], 'failed'] };
+const launchState = (r: Row) => (/fail/i.test(r.status ?? '') ? 'bad' : /success|in flight|deployed/i.test(r.status ?? '') ? 'ok' : 'next');
+const launches = feedLayer({
+  id: 'launches', feed: 'launches', name: 'Rocket launches', group: 'Space', hollow: true,
+  desc: 'Launches from 14 days before the selected time to 30 days after it, at their launch pads. Planned times often slip.',
+  source: { label: 'Launch Library 2, The Space Devs', url: 'https://thespacedevs.com/' }, history: 'Any past date (1957 onward).', refreshMs: 2 * HOUR,
+  legend: chips(Object.values(LAUNCH)), count: (r) => `${fmt(r.length)} launches`, color: (r) => LAUNCH[launchState(r)][0], size: (r, now) => (Math.abs(now - r.t!) < 2 * DAY ? 10 : 6),
+  tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
+});
+
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, disasters, ocean, fireballs, launches];

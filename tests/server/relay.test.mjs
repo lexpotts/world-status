@@ -100,6 +100,8 @@ describe('GFS wind', () => {
   });
 
   test('a historical time asks for that run', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); // NOAA keeps ~10 days, so "now" has to stay near the date asked for
+    vi.setSystemTime(new Date('2026-11-29T19:50:00Z'));
     upstream = [[/gfs\.20261125%2F06.*f000/, () => new Response(GRIB)]];
     const { status } = await api('/api/wind?level=250&time=2026-11-25T06:20:00Z');
     expect(status).toBe(200);

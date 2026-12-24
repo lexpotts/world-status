@@ -9,7 +9,7 @@ import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
 import { stackFlat } from './depth';
 import { unavailableAt } from './time';
-import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, nearestTime, rangesOf, rangeText, type Remote } from './coverage';
+import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, imagerySource, nearestTime, rangesOf, rangeText, type Remote } from './coverage';
 import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
@@ -108,8 +108,12 @@ const imageDay = (id: string) => {
   const d = ranges && imageryDay(ranges, selectedMs(), Date.now());
   return d == null ? undefined : imageryIso(d, DATES[id].step);
 };
+const imageSource = (id: string) => {
+  const ranges = rangesOf(id, remote, Date.now());
+  return imagerySource(id, remote, ranges && imageryDay(ranges, selectedMs(), Date.now()));
+};
 const ctx = (): Ctx => ({
-  imageDay,
+  imageDay, imageSource,
   date: imageryDate(),
   time: state.time,
   now: state.time ?? new Date(),
@@ -266,8 +270,6 @@ async function loadWind(def: WindDef) {
 }
 
 let styleReady = false;
-// Dev-only handle for debugging in the browser console (not in production builds).
-if (import.meta.env.DEV) (window as any).__ws = { map, overlay, state, atlas };
 map.on('style.load', () => {
   styleReady = true;
   addBorders();
@@ -835,6 +837,7 @@ const jumpButton = (id: string, t: number) => (state.time && DATES[id].last != n
 function whenHtml(id: string, withButton = true) {
   const i = infoFor(id), d = DATES[id], jump = withButton && i.jump != null ? ` ${jumpButton(id, i.jump)}` : '';
   if (i.state === 'old') return `From <b>${dateText(i.shown!, d.step)}</b>, ${ageText((d.step ? Date.parse(new Date(selectedMs() ?? Date.now()).toISOString().slice(0, 10)) : selectedMs() ?? Date.now()) - i.shown!)} ${state.time ? 'earlier' : 'old'}.${jump}`;
+  if (i.shown != null && GIBS_DATED[id] && imageSource(id)[2]) return `From the satellite <b>${imageSource(id)[2]}</b>: the usual one has nothing for this day.`;
   if (i.state === 'missing') return `${d.outside && !state.status.get(id)?.note ? `Showing ${d.outside}.` : 'Nothing for this time.'}${jump}`;
   return '';
 }

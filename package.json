@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:live": "vitest run --config vitest.live.config.ts",
+    "audit": "node scripts/audit.mjs",
     "check": "tsc -p . && vitest run && vite build"
   },
   "author": "",

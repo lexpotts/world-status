@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { GIBS_DATED } from '../../shared/gibs-layers.mjs';
-import { covers, dateInfo, DATES, imageryDay, imageryIso, nearestTime, rangesOf, rangeText, type Range, type Remote } from '../../src/coverage';
+import { GIBS_BACKUP, GIBS_DATED } from '../../shared/gibs-layers.mjs';
+import { covers, dateInfo, DATES, imageryDay, imageryIso, imagerySource, nearestTime, rangesOf, rangeText, type Range, type Remote } from '../../src/coverage';
 import { LAYERS } from '../../src/layers';
 import type { Ctx, RasterDef } from '../../src/types';
 
@@ -36,6 +36,20 @@ describe('satellite days', () => {
   test('monthly products ask for the first of the month', () => {
     expect(imageryIso(imageryDay(rangesOf('merra-t', remote, now)!, null, now)!, 'month')).toBe('2026-10-01');
   });
+});
+
+describe('stand-in satellites', () => {
+  const aqua = GIBS_BACKUP.truecolor[0][0];
+  const both: Remote = { ...remote, gibs: { ...remote.gibs, [aqua]: [[T('2022-04-17'), T('2026-12-23')]] } };
+  test('take over from the day the usual satellite stops, and only then', () => {
+    const live = imageryDay(rangesOf('truecolor', both, now)!, null, now);
+    expect(imageryIso(live!)).toBe('2026-12-21');
+    expect(imagerySource('truecolor', both, live)).toEqual(GIBS_BACKUP.truecolor[0]);
+    expect(imagerySource('truecolor', both, T('2026-12-02'))).toEqual(GIBS_DATED.truecolor);
+    expect(imagerySource('truecolor', null, null)).toEqual(GIBS_DATED.truecolor);
+    expect(dateInfo('truecolor', both, null, now, null).state).toBe('current');
+  });
+  test('each stands in for a layer that exists', () => { for (const id of Object.keys(GIBS_BACKUP)) expect(GIBS_DATED[id], id).toBeTruthy(); });
 });
 
 describe('nearest data', () => {

@@ -48,7 +48,7 @@ export const gibs = (layer: string, tms: string, ext: 'jpg' | 'png', date?: stri
 ];
 /** A dated GIBS layer by app layer id: asks for the day it really has (see coverage.ts). */
 export const gibsDaily = (id: string, ext: 'jpg' | 'png') => (ctx: Ctx) => {
-  const [layer, level] = GIBS_DATED[id];
+  const [layer, level] = ctx.imageSource?.(id) ?? GIBS_DATED[id];
   return gibs(layer, `GoogleMapsCompatible_Level${level}`, ext, ctx.imageDay?.(id))(ctx);
 };
 export const GIBS_SRC = { label: 'NASA GIBS / Worldview', url: 'https://worldview.earthdata.nasa.gov' };

@@ -17,6 +17,8 @@ export interface Ctx {
   globe?: boolean;
   /** Newest (live) or selected day a dated NASA GIBS layer has, YYYY-MM-DD; undefined = not known. */
   imageDay?: (appLayer: string) => string | undefined;
+  /** The GIBS product that has that day: [layer, tile matrix level, stand-in satellite's name]. */
+  imageSource?: (appLayer: string) => [string, number, string?];
   /** Loaded data of another layer (if enabled and loaded). */
   layerData: (id: string) => unknown;
 }

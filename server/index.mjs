@@ -9,7 +9,8 @@ import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from './vessels.
 import { IdentityStore } from './identities.mjs';
 import { presentAt, SOL0, SOL_MS } from '../shared/missions.mjs';
 import { ARCHIVE_REACH, archiveRanges, gibsDomainUrl, parseGibsDomain } from './coverage.mjs';
-import { GIBS_DATED } from '../shared/gibs-layers.mjs';
+import { createFeeds, FEEDS, FINNISH_SHIPS, parseFinnishShips } from './feeds.mjs';
+import { GIBS_DATED, gibsSources } from '../shared/gibs-layers.mjs';
 import {
   ACARTIA_URL, byDay, GULLS_URL, inatUrl, loadVultures, mergeReports, parseGulls, parseReports, parseSightings, parseTags,
   REPORT_DAYS, SIGHTING_DAYS, SIGHTING_TAXA, tagRanges, TOPP_URL, zipEntry,
@@ -17,6 +18,7 @@ import {
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.RELAY_PORT || 8787);
@@ -125,11 +127,22 @@ const notRecorded = (what, source) => {
 /** Thrown for invalid client input; answered with HTTP 400 instead of 502. */
 export class BadRequest extends Error {}
 
-async function get(url, opts = {}) {
-  const res = await upstream(url, { ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } });
+async function get(url, { retry = 0, ...opts } = {}) {
+  const ask = () => upstream(url, { ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } });
+  let res = await ask().catch((e) => { if (!retry) throw e; });
+  if (retry && (!res || res.status >= 500)) { await new Promise((r) => setTimeout(r, 1500)); res = await ask(); }
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return res;
 }
+
+// ---------------------------------------------------------------- point feeds (feeds.mjs)
+// Some sources ask automated clients to say what they are; this says so without naming anyone.
+const politeGet = (url) => get(url, { headers: { 'User-Agent': 'personal-dashboard/1.0', 'Digitraffic-User': 'personal-dashboard' }, signal: AbortSignal.timeout(45_000) });
+export const feeds = createFeeds({
+  get: politeGet,
+  gunzip: async (res) => { const b = Buffer.from(await res.arrayBuffer()); return (b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b).toString(); },
+  cached, store, notRecorded,
+});
 
 // ---------------------------------------------------------------- aircraft
 // OpenSky: anonymous = ~400 credits/day, /states/all costs 4. With an API
@@ -419,6 +432,30 @@ export function startAis() {
   ws.onerror = (e) => { if (!aisState.error) aisState.error = String(e.message || 'connection failed'); };
   ws.onclose = () => finish();
 }
+/** Ships heard in the last 2 h before a restart come back from the archive, each with the time it was heard. */
+export function restoreShips(now = Date.now()) {
+  const saved = store().atOrBefore('ships', now, 2 * H);
+  let n = 0;
+  for (const [mmsi, ...row] of saved?.value ?? []) if (!ships.has(mmsi) && now - row[6] < 2 * H) { ships.set(mmsi, row); n++; }
+  return n;
+}
+/** Finland's coast stations (open data, no key) fill in the Baltic, where the main feed hears little. */
+export async function addFinnishShips(now = Date.now()) {
+  const info = vessels();
+  await cached('fi-vessels', H, async () => {
+    const list = await (await politeGet(`${FINNISH_SHIPS}/vessels`)).json();
+    for (const v of list) info.merge(v.mmsi, { name: v.name?.trim(), type: v.shipType, callsign: v.callSign?.trim(), imo: v.imo, destination: v.destination?.trim() }, { fillOnly: true });
+    return list.length;
+  }).catch(() => 0); // names are a bonus; positions still show
+  let n = 0;
+  for (const [mmsi, lon, lat, sog, cog, heading, t] of parseFinnishShips(await (await politeGet(`${FINNISH_SHIPS}/locations`)).json())) {
+    if (now - t > 2 * H || (ships.get(mmsi)?.[6] ?? 0) >= t) continue;
+    const id = info.get(mmsi);
+    ships.set(mmsi, [+lon.toFixed(5), +lat.toFixed(5), sog, cog, heading, id?.name ?? '', t, id?.type ?? null]);
+    n++;
+  }
+  return n;
+}
 // Drop vessels not heard from in 2 hours.
 setInterval(() => {
   const cutoff = Date.now() - 2 * 3600_000;
@@ -589,7 +626,7 @@ export function shipsSnapshot() {
   return [...ships.entries()].map(([k, v]) => [k, ...v]);
 }
 function archiveShips(now = Date.now()) {
-  if (!aisState.enabled || !ships.size) return false;
+  if (!ships.size) return false;
   const r = (x) => (x == null ? null : Math.round(x * 1e3) / 1e3);
   store().put('ships', now, shipsSnapshot().map((s) => [s[0], r(s[1]), r(s[2]), s[3], s[4], s[5], s[6], s[7], s[8]]));
   return true;
@@ -837,7 +874,7 @@ export async function sunImage(source, date, scale) {
   const file = path.join(SUN_DIR, `${source}_${date.replace(/\D/g, '')}_${scale}_${SUN_PX}.png`);
   try { return await fs.readFile(file); } catch { /* not cached */ }
   const res = await get(`${HV}/takeScreenshot/?date=${date}&imageScale=${scale}&layers=%5B${source},1,100%5D` +
-    `&x0=0&y0=0&width=${SUN_PX}&height=${SUN_PX}&display=true&watermark=false`);
+    `&x0=0&y0=0&width=${SUN_PX}&height=${SUN_PX}&display=true&watermark=false`, { retry: 1 });
   if (!(res.headers.get('content-type') || '').startsWith('image/')) throw new Error('Helioviewer returned no image');
   const buf = Buffer.from(await res.arrayBuffer());
   await fs.mkdir(SUN_DIR, { recursive: true });
@@ -1283,9 +1320,13 @@ const ADMIN_ACTIONS = {
 
 // ---------------------------------------------------------------- http
 function send(res, status, body, maxAge = 0) {
-  const data = JSON.stringify(body);
+  let data = Buffer.from(JSON.stringify(body));
+  // Big lists shrink about tenfold, which matters on a phone.
+  const zip = data.length > 20_000 && /\bgzip\b/.test(res.req?.headers['accept-encoding'] ?? '');
+  if (zip) data = zlib.gzipSync(data, { level: 4 });
   res.writeHead(status, {
     'Content-Type': 'application/json',
+    ...(zip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}),
     'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store',
     'Access-Control-Allow-Origin': '*',
   });
@@ -1303,7 +1344,8 @@ function parseTime(q) {
 /** Which times each satellite product and each relay archive has data for. */
 async function coverage() {
   const gibs = {}, archive = {};
-  await Promise.all(Object.values(GIBS_DATED).map(async ([layer, level]) => {
+  const products = new Map(Object.keys(GIBS_DATED).flatMap(gibsSources).map((s) => [s[0], s]));
+  await Promise.all([...products.values()].map(async ([layer, level]) => {
     // A product whose list can't be read is left out: the app then falls back to asking for yesterday.
     try {
       gibs[layer] = await cached(`gibs-dates:${layer}`, H, async () => {
@@ -1322,6 +1364,11 @@ async function coverage() {
 
 export const routes = {
   '/api/coverage': async () => [await cached('coverage', 5 * 60_000, coverage), 60],
+  '/api/feed': async (q) => {
+    const id = q.get('id') ?? '', t = parseTime(q);
+    if (!Object.hasOwn(FEEDS, id)) throw new BadRequest('unknown feed');
+    return [await feeds.at(id, t), t == null ? 30 : 300];
+  },
   '/api/aircraft': async (q) => {
     const t = parseTime(q);
     if (t !== null) return [aircraftAt(t), 300];
@@ -1360,7 +1407,7 @@ export const routes = {
     return [await cached(`sats:${g}`, 2 * 3600_000, () => loadSats(g)), 3600];
   },
   '/api/ships': async (q) => {
-    if (!aisState.enabled && parseTime(q) === null) {
+    if (!aisState.enabled && parseTime(q) === null && !ships.size) {
       return [{ error: 'AIS disabled: add AISSTREAM_KEY to .env (free key at aisstream.io)', rows: [] }, 0];
     }
     const t = parseTime(q);
@@ -1370,7 +1417,8 @@ export const routes = {
       return [{ ...aisState, rows: [], short: aisState.connecting ? 'connecting' : 'feed down',
         unavailable: aisState.error ?? 'Connecting to aisstream…' }, 0];
     }
-    return [{ ...aisState, count: ships.size, rows: shipsSnapshot() }, 0];
+    // `error` would make the app drop the ships we do have.
+    return [{ ...aisState, error: undefined, feedError: aisState.error, count: ships.size, rows: shipsSnapshot() }, 0];
   },
   '/api/wind': async (q) => {
     const level = WIND_LEVELS[q.get('level')] ? q.get('level') : 'surface';
@@ -1489,11 +1537,13 @@ async function handle(req, res) {
 export const RECORDER_JOBS = [
   { name: 'space weather', everyMs: 30 * 60_000, run: () => cached('swpc', 5 * 60_000, loadSpaceWeather) },
   { name: 'aurora', everyMs: 30 * 60_000, run: () => cached('aurora', 10 * 60_000, loadAurora) },
+  { name: 'Baltic ships', everyMs: 60_000, run: () => addFinnishShips() },
   { name: 'ships', everyMs: 30 * 60_000, run: async () => archiveShips() },
   { name: 'aircraft', everyMs: 60 * 60_000, run: () => cached('aircraft', AIRCRAFT_TTL, loadAircraft) },
   { name: 'gfs', everyMs: 3 * H, run: () => recordGfs() },
   { name: 'fires', everyMs: 6 * H, run: () => load7dFires() },
   { name: 'tle', everyMs: 6 * H, run: async () => { for (const g of TLE_ARCHIVED) await cached(`sats:${g}`, 2 * H, () => loadSats(g)); } },
+  { name: 'feeds', everyMs: 10 * 60_000, run: () => feeds.record() },
   { name: 'whale reports', everyMs: 6 * H, run: () => loadReports() },
   { name: 'prune', everyMs: H, run: async () => store().prune() },
 ];
@@ -1534,6 +1584,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`world-status relay on http://${HOST}:${PORT}  (management page: /admin.html in the app)`);
     console.log(`  OpenSky: ${process.env.OPENSKY_CLIENT_ID ? 'authenticated (refresh every 90 s)' : 'anonymous (refresh every 15 min to stay inside 100 calls/day)'}`);
     console.log(`  AIS:     ${process.env.AISSTREAM_KEY ? 'enabled' : 'disabled (set AISSTREAM_KEY)'}`);
+    console.log(`  Ships:   ${restoreShips()} restored from the archive`);
     startAis();
     // Flush identity data and usage counters before the process goes away (Ctrl+C, restarts).
     for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {

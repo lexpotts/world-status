@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { FEED_RETENTION } from './feeds.mjs';
 
 const DAY = 86400_000;
 
@@ -38,6 +39,7 @@ export const RETENTION = {
   'gfs:t2m': { tier: 'medium', days: 60 },
   'gfs:ozone': { tier: 'medium', days: 60 },
   aurora: { tier: 'medium', days: 30 },
+  ...FEED_RETENTION,
   // large: several MB per day
   aircraft: { tier: 'large', days: 7 },
   ships: { tier: 'large', days: 7 },

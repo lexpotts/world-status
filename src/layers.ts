@@ -3,6 +3,7 @@ import * as sat from 'satellite.js';
 import type { AtlasPoint, Ctx, DeckDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
+import { FEED_LAYERS } from './feeds';
 import { REFERENCE_LAYERS } from './reference';
 import { LIGHTNING_LAYERS } from './lightning';
 import { MAGNETIC_LAYERS } from './magnetosphere';
@@ -34,11 +35,14 @@ const ALT_RAMP: [number, RGBA][] = [
 
 // ============================================================== aircraft
 type Plane = [string, string, string, number, number, number | null, boolean, number | null, number | null, number | null, string | null];
+/** The three transponder codes that mean trouble. Also set by mistake now and then. */
+export const DISTRESS: Record<string, string> = { 7500: 'unlawful interference', 7600: 'lost radio contact', 7700: 'emergency' };
+const distress = (p: Plane) => !p[6] && !!p[10] && p[10] in DISTRESS;
 const aircraft: DeckDef<{ time: number; rows: Plane[] }> = {
   id: 'aircraft', name: 'Aircraft (ADS-B)', group: 'Movement', kind: 'deck', defaultOn: true,
   desc: 'Live transponder positions of aircraft worldwide. New snapshot every 15 min anonymously, every 90 s with an OpenSky API client (daily credit limits).',
   source: { label: 'OpenSky Network', url: 'https://opensky-network.org' },
-  legend: legendRamp(ALT_RAMP.map(([, c]) => `rgb(${c.slice(0, 3)})`), ['ground', '10k ft', '23k', '36k', '43k ft']),
+  legend: legendRamp(ALT_RAMP.map(([, c]) => `rgb(${c.slice(0, 3)})`), ['ground', '10k ft', '23k', '36k', '43k ft']) + '<div class="chips"><span><i style="background:#ff2828"></i>emergency code</span></div>',
   refreshMs: 30_000,
   history: 'Past times come from the relay archive: one snapshot per hour while it runs, kept 7 days.',
   load: (ctx) => json(`/api/aircraft${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
@@ -49,9 +53,9 @@ const aircraft: DeckDef<{ time: number; rows: Plane[] }> = {
       iconAtlas: PLANE, iconMapping: ICON_MAP, getIcon: () => 'i',
       getPosition: (p) => [p[3], p[4]],
       getAngle: (p) => -(p[8] ?? 0),
-      getSize: (p) => (ctx.selection?.id === p[0] ? 26 : 12),
+      getSize: (p) => (ctx.selection?.id === p[0] ? 26 : distress(p) ? 22 : 12),
       sizeMinPixels: 6,
-      getColor: (p) => (p[6] ? [150, 150, 150, 200] : ramp(ALT_RAMP, p[5] ?? 0)),
+      getColor: (p) => (distress(p) ? [255, 40, 40, 255] : p[6] ? [150, 150, 150, 200] : ramp(ALT_RAMP, p[5] ?? 0)),
       updateTriggers: { getSize: ctx.selection?.id },
       onClick: ({ object }) => ctx.select('aircraft', object?.[0] ?? null),
     }),
@@ -532,6 +536,7 @@ export const LAYERS: LayerDef[] = [
   quakes,
   events,
   daynight,
+  ...FEED_LAYERS,
   ...MARINE_LAYERS,
   ...MAGNETIC_LAYERS,
   ...REFERENCE_LAYERS,
@@ -550,7 +555,7 @@ export function tooltip(layerId: string, o: any, data: unknown, now = Date.now()
     const kt = p[7] != null ? `${Math.round(p[7] * 1.944)} kt` : '—';
     return `<b>${esc(p[1] || p[0])}</b> <span class="dim">${esc(p[2])}</span><br>${p[6] ? 'on ground' : ft} · ${kt} · ${Math.round(p[8] ?? 0)}°` +
       (p[9] ? `<br>${p[9] > 0 ? '▲' : '▼'} ${fmt(Math.round(Math.abs(p[9]) * 196.85))} ft/min` : '') +
-      (p[10] ? `<br><span class="dim">squawk ${esc(p[10])}${['7500', '7600', '7700'].includes(p[10]) ? ' ⚠' : ''}</span>` : '');
+      (p[10] ? `<br><span class="dim">squawk ${esc(p[10])}${p[10] in DISTRESS ? ` ⚠ ${DISTRESS[p[10]]}` : ''}</span>` : '');
   }
   if (layerId === 'ships') {
     const s = o as Ship;

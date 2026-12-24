@@ -1,4 +1,4 @@
-import { GIBS_DATED } from '../shared/gibs-layers.mjs';
+import { GIBS_DATED, gibsSources } from '../shared/gibs-layers.mjs';
 
 // Which times each layer has data for, and which moment the data on screen is from.
 // Satellite days come from NASA's own lists and archived times from the relay (/api/coverage);
@@ -39,7 +39,10 @@ const FIXED = (fixed: string): Dates => ({ fixed });
 const ANY = (any: string): Dates => ({ any });
 const DAILY: Dates = { step: 'day' }; // satellite days, from GIBS_DATED
 
+const FEED = (id: string): Dates => ({ archive: `feed:${id}`, last: 0 }); // recorded by the relay
 export const DATES: Record<string, Dates> = {
+  military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), sigmets: FEED('sigmets'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
+  disasters: { from: D('2015-01-01') }, fireballs: { from: D('1988-04-15') }, launches: ANY('Any date, and 30 days ahead'),
   ...Object.fromEntries(Object.keys(GIBS_DATED).map((id) => [id, DAILY])),
   'merra-t': { step: 'month' },
   aircraft: { archive: 'aircraft', last: 0 }, ships: { archive: 'ships', last: 0 },
@@ -78,7 +81,10 @@ export function merge(ranges: Range[]): Range[] {
 export function rangesOf(id: string, remote: Remote | null, now: number): Range[] | null {
   const d = DATES[id];
   if (!d || d.fixed || d.any) return null;
-  if (GIBS_DATED[id]) return remote?.gibs[GIBS_DATED[id][0]] ?? null;
+  if (GIBS_DATED[id]) {
+    const all = gibsSources(id).flatMap(([layer]) => remote?.gibs[layer] ?? []);
+    return all.length ? merge(all) : null;
+  }
   const r: Range[] = [];
   if (d.archive) r.push(...(remote?.archive[d.archive] ?? []).map(([a, b]): Range => [a, Math.min(b, now)]).filter(([a, b]) => b > a));
   if (d.last != null) r.push([now - d.last, now]);
@@ -99,6 +105,9 @@ export function imageryDay(ranges: Range[], time: number | null, now: number): n
   for (let i = ranges.length - 1; i >= 0; i--) if (ranges[i][0] < cap) return dayOf(Math.min(ranges[i][1], cap) - 1);
   return null;
 }
+/** The GIBS product that has `day` for a layer: its own, or the first stand-in satellite that does. */
+export const imagerySource = (id: string, remote: Remote | null, day: number | null) =>
+  gibsSources(id).find(([layer]) => day != null && (remote?.gibs[layer] ?? []).some(([a, b]) => day >= a && day < b)) ?? gibsSources(id)[0];
 export const imageryIso = (day: number, step?: string) => (step === 'month' ? `${new Date(day).toISOString().slice(0, 7)}-01` : new Date(day).toISOString().slice(0, 10));
 
 /**

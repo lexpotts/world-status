@@ -1,0 +1,218 @@
+// Point feeds: every source below is fetched, cleaned, cached, served and archived the same way.
+// To add one: write an entry with a parser that returns rows, then its look in src/feeds.ts.
+//
+// A row is { id, lon, lat, t, name, ... }: `t` = ms the observation is from (or null), other fields are the
+// feed's own, `ring` = [[lon, lat], ...] for an area (lon/lat are then its middle). normalizeRows() enforces it.
+const MIN = 60_000, H = 3600_000, DAY = 24 * H;
+
+const num = (x) => { const n = typeof x === 'string' ? (x.trim() === '' ? NaN : Number(x)) : x; return typeof n === 'number' && Number.isFinite(n) ? n : null; };
+/** Text, or null for the many ways sources write "nothing". */
+const str = (x) => { const s = x == null ? '' : String(x).trim(); return /^(|null|none|unknown|n\/a|-)$/i.test(s) ? null : s; };
+const ms = (x) => { const t = typeof x === 'number' ? x : Date.parse(x); return Number.isFinite(t) ? t : null; };
+/** Times written without a zone are UTC in all of these sources. */
+const utc = (x) => { const s = str(x); return s ? ms(/(Z|[+-]\d\d:?\d\d)$/.test(s) ? s : `${s.replace(' ', 'T')}Z`) : null; };
+const wrap = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
+const round = (x, k = 1e4) => Math.round(x * k) / k;
+
+/** Middle of a ring, also when it crosses ±180°. */
+export function ringCenter(ring) {
+  const x0 = ring[0][0], pts = ring.map(([x, y]) => [x0 + wrap(x - x0), y]);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return [wrap((Math.min(...xs) + Math.max(...xs)) / 2), (Math.min(...ys) + Math.max(...ys)) / 2];
+}
+/** Drops what can't be placed, wraps longitudes, empties blank fields, and keeps the newest row per id. */
+export function normalizeRows(rows, now = Date.now()) {
+  const out = new Map();
+  for (const r of rows) {
+    const lon = num(r?.lon), lat = num(r?.lat), id = str(r?.id);
+    if (!id || lon == null || lat == null || Math.abs(lat) > 90 || Math.abs(lon) > 360 || (lon === 0 && lat === 0)) continue;
+    const row = { id, lon: round(wrap(lon)), lat: round(lat), t: r.t ?? null, name: str(r.name) ?? id };
+    if (row.t != null && !r.planned && row.t > now + H) continue; // a clock that is wrong
+    for (const [k, v] of Object.entries(r)) if (!(k in row) && v != null && v !== '' && !(typeof v === 'number' && !Number.isFinite(v))) row[k] = v;
+    const had = out.get(id);
+    if (!had || (row.t ?? 0) >= (had.t ?? 0)) out.set(id, row);
+  }
+  return [...out.values()];
+}
+/** One CSV line; quotes may hold commas. */
+export function csvLine(line) {
+  if (!line.includes('"')) return line.split(',');
+  return [...line.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => m[1].replace(/^"|"$/g, '').replace(/""/g, '"')).slice(0, -1);
+}
+
+// ---------------------------------------------------------------- parsers
+export function parseAdsb(j) {
+  const now = num(j.now) ?? Date.now();
+  return (j.ac ?? []).map((a) => ({
+    id: a.hex, lon: a.lon, lat: a.lat, t: now - (num(a.seen_pos) ?? 0) * 1000, name: str(a.flight) ?? str(a.r) ?? a.hex,
+    reg: str(a.r), type: str(a.t), desc: str(a.desc), ground: a.alt_baro === 'ground' || undefined,
+    altM: num(a.alt_baro) != null ? Math.round(a.alt_baro * 0.3048) : null, kn: num(a.gs), track: num(a.track) ?? num(a.true_heading), squawk: str(a.squawk),
+  }));
+}
+export const parseFinnishTrains = (j) => j.map((r) => ({
+  id: `fi:${r.departureDate}:${r.trainNumber}`, lon: r.location?.coordinates?.[0], lat: r.location?.coordinates?.[1], t: ms(r.timestamp),
+  name: `Train ${r.trainNumber}`, kmh: num(r.speed), country: 'Finland', operator: 'Finnish railways',
+}));
+const COMPASS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+export const parseAmtraker = (j) => Object.values(j).flat().filter((t) => t.trainState !== 'Completed').map((t) => ({
+  id: `us:${t.trainID}`, lon: t.lon, lat: t.lat, t: ms(t.lastValTS), name: `${t.routeName ?? 'Train'} ${t.trainNumRaw ?? t.trainNum ?? ''}`,
+  kmh: num(t.velocity) != null ? Math.round(t.velocity * 1.609344) : null, track: COMPASS[t.heading], operator: str(t.provider), country: t.provider === 'VIA' ? 'Canada' : 'United States',
+  from: str(t.origName), to: str(t.destName), next: str(t.eventName),
+}));
+export function parseMetars(text) {
+  const lines = text.split('\n'), head = lines.findIndex((l) => l.startsWith('raw_text,'));
+  if (head < 0) throw new Error('weather station file has no header');
+  const cols = lines[head].trim().split(','), at = (n) => cols.indexOf(n);
+  const [id, t, lat, lon, temp, dew, dir, wind, gust, vis, slp, alt, wx, cat] =
+    ['station_id', 'observation_time', 'latitude', 'longitude', 'temp_c', 'dewpoint_c', 'wind_dir_degrees', 'wind_speed_kt', 'wind_gust_kt', 'visibility_statute_mi', 'sea_level_pressure_mb', 'altim_in_hg', 'wx_string', 'flight_category'].map(at);
+  return lines.slice(head + 1).filter(Boolean).map((l) => {
+    const c = csvLine(l.trimEnd());
+    return { id: c[id], lon: num(c[lon]), lat: num(c[lat]), t: ms(c[t]), tempC: num(c[temp]), dewC: num(c[dew]), dir: num(c[dir]), kn: num(c[wind]), gustKn: num(c[gust]),
+      visMi: str(c[vis]), hPa: num(c[slp]) ?? (num(c[alt]) != null ? Math.round(c[alt] * 338.639) / 10 : null), wx: str(c[wx]), cat: str(c[cat]) };
+  });
+}
+export const parseStationNames = (j) => Object.fromEntries(j.filter((s) => s.icaoId && s.site).map((s) => [s.icaoId, [s.site, s.country].filter(Boolean).join(', ')]));
+const PLATFORMS = [[/DRIFT/i, 'drifter'], [/ARGO|PROFIL|FLOAT/i, 'float'], [/GLIDER|UNMANNED|USV|AUTONOMOUS|SAILDRONE/i, 'robot'], [/SHIP|VOS|VOLUNTEER/i, 'ship'], [/TIDE|SHORE|C-MAN|COAST/i, 'coast'], [/TSUNAMI|DART/i, 'tsunami'], [/BUOY|MOOR/i, 'buoy']];
+export const platformKind = (type) => PLATFORMS.find(([re]) => re.test(type ?? ''))?.[1] ?? 'other';
+/** NOAA OSMC: platform_code, platform_type, country, time, latitude, longitude, sst, slp */
+export const parseOsmc = (text) => text.split('\n').filter(Boolean).map((l) => {
+  const [id, type, country, t, lat, lon, sst, slp] = csvLine(l.trimEnd());
+  return { id, lon: num(lon), lat: num(lat), t: ms(t), kind: platformKind(type), type: str(type)?.toLowerCase(), country: str(country), sstC: num(sst), hPa: num(slp) };
+});
+export const parseSigmets = (j) => j.flatMap((s) => {
+  const rings = (Array.isArray(s.coords?.[0]) ? s.coords : [s.coords ?? []]).map((r) => r.map((p) => [p.lon, p.lat])).filter((r) => r.length > 2);
+  return rings.map((ring, i) => {
+    const [lon, lat] = ringCenter(ring);
+    return { id: `${s.icaoId}-${s.firId}-${s.seriesId}-${s.validTimeFrom}-${i}`, lon, lat, ring, t: s.validTimeFrom * 1000, until: s.validTimeTo * 1000, planned: true, name: str(s.firName) ?? s.firId,
+      hazard: s.hazard, severity: str(s.qualifier), baseFt: num(s.base), topFt: num(s.top), raw: str(s.rawSigmet) };
+  });
+});
+export const parseAlerts = (j) => j.features.flatMap((f) => {
+  const g = f.geometry, p = f.properties;
+  const rings = g?.type === 'Polygon' ? [g.coordinates[0]] : g?.type === 'MultiPolygon' ? g.coordinates.map((c) => c[0]) : [];
+  return rings.map((ring, i) => {
+    const [lon, lat] = ringCenter(ring);
+    return { id: `${p.id}${i || ''}`, lon, lat, ring: ring.map(([x, y]) => [round(x, 1e3), round(y, 1e3)]), t: ms(p.onset ?? p.sent), until: ms(p.ends ?? p.expires), planned: true, name: p.event, severity: p.severity, area: str(p.areaDesc), headline: str(p.headline) };
+  });
+});
+const GDACS_KIND = { EQ: 'earthquake', TC: 'cyclone', FL: 'flood', VO: 'volcano', DR: 'drought', WF: 'wildfire', TS: 'tsunami' };
+export const parseGdacs = (j) => (j.features ?? []).map(({ geometry: g, properties: p }) => ({
+  id: `${p.eventtype}${p.eventid}`, lon: g?.coordinates?.[0], lat: g?.coordinates?.[1], t: utc(p.fromdate), until: utc(p.todate), planned: true,
+  name: str(p.name), kind: GDACS_KIND[p.eventtype] ?? 'other', level: str(p.alertlevel)?.toLowerCase(), severity: p.severitydata?.severity ? str(p.severitydata.severitytext) : null, country: str(p.country), url: str(p.url?.report),
+}));
+export function parseFireballs(j) {
+  const f = Object.fromEntries(j.fields.map((n, i) => [n, i]));
+  return j.data.map((r) => ({
+    id: r[f.date], t: utc(r[f.date]), lon: num(r[f.lon]) == null ? null : num(r[f.lon]) * (r[f['lon-dir']] === 'W' ? -1 : 1), lat: num(r[f.lat]) == null ? null : num(r[f.lat]) * (r[f['lat-dir']] === 'S' ? -1 : 1),
+    name: 'Fireball', kt: num(r[f['impact-e']]), altKm: num(r[f.alt]), kms: num(r[f.vel]),
+  }));
+}
+export const parseLaunches = (j) => j.results.map((l) => ({
+  id: l.id, lon: num(l.pad?.longitude), lat: num(l.pad?.latitude), t: ms(l.net), planned: true, name: str(l.name), status: str(l.status?.abbrev), exact: ['SEC', 'MIN'].includes(l.net_precision?.abbrev) || undefined,
+  precision: str(l.net_precision?.name), agency: str(l.launch_service_provider?.name), pad: str(l.pad?.name), site: str(l.pad?.location?.name), orbit: str(l.mission?.orbit?.name), about: str(l.mission?.description)?.slice(0, 400),
+}));
+export const parseSondes = (j) => Object.values(j).map((frames) => {
+  const f = Object.values(frames).sort((a, b) => ms(a.datetime) - ms(b.datetime)).at(-1);
+  return f && { id: f.serial, lon: f.lon, lat: f.lat, t: ms(f.datetime), name: `${str(f.type) ?? 'Weather balloon'} ${f.serial}`, altM: num(f.alt) != null ? Math.round(f.alt) : null, climb: num(f.vel_v) != null ? round(f.vel_v, 10) : null,
+    ms: num(f.vel_h) != null ? round(f.vel_h, 10) : null, track: num(f.heading), tempC: num(f.temp), maker: str(f.manufacturer) };
+}).filter(Boolean);
+
+/** Finland's open ship positions → the relay's ship rows [mmsi, lon, lat, sog, cog, heading, tMs]. */
+export const parseFinnishShips = (j) => j.features.map(({ mmsi, geometry: g, properties: p }) => {
+  const cog = p.cog < 360 ? p.cog : null;
+  return [mmsi, g.coordinates[0], g.coordinates[1], p.sog < 102 ? p.sog : 0, cog, p.heading < 360 ? p.heading : cog, p.timestampExternal];
+}).filter((r) => r[0] > 0 && Math.abs(r[2]) <= 90 && r[6] > 0);
+export const FINNISH_SHIPS = 'https://meri.digitraffic.fi/api/ais/v1';
+
+// ---------------------------------------------------------------- the feeds
+const iso = (t) => new Date(t).toISOString();
+const month0 = (t, n = 0) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1); };
+/**
+ * load({ get, cached, t }) → rows. `t` is only set for feeds with `history: 'source'`, which can answer any past time.
+ * ttl    how long a live answer is reused (also the fastest we ever ask the source)
+ * keep   archive a snapshot every `everyMs` for `days`; `tier` as in store.mjs
+ */
+export const FEEDS = {
+  military: { ttl: 2 * MIN, keep: { everyMs: 30 * MIN, days: 90, tier: 'medium' },
+    load: async ({ get }) => parseAdsb(await (await get('https://api.adsb.lol/v2/mil')).json()) },
+  trains: { ttl: MIN, keep: { everyMs: 30 * MIN, days: 30, tier: 'medium' },
+    // One railway being down must not hide the other.
+    load: async ({ get }) => some([
+      async () => parseFinnishTrains(await (await get('https://rata.digitraffic.fi/api/v1/train-locations/latest/')).json()),
+      async () => parseAmtraker(await (await get('https://api-v3.amtraker.com/v3/trains')).json()),
+    ]) },
+  stations: { ttl: 10 * MIN, keep: { everyMs: 3 * H, days: 60, tier: 'medium' },
+    load: async ({ get, gunzip, cached }) => {
+      const names = await cached('station-names', 30 * DAY, async () => parseStationNames(JSON.parse(await gunzip(await get('https://aviationweather.gov/data/cache/stations.cache.json.gz')))), { persist: true }).catch(() => ({}));
+      return parseMetars(await gunzip(await get('https://aviationweather.gov/data/cache/metars.cache.csv.gz'))).map((r) => ({ ...r, name: names[r.id] }));
+    } },
+  ocean: { ttl: 30 * MIN, keep: { everyMs: 6 * H, days: 90, tier: 'medium' },
+    load: async ({ get }) => parseOsmc(await (await get('https://osmc.noaa.gov/erddap/tabledap/OSMC_flattened.csv0?platform_code%2Cplatform_type%2Ccountry%2Ctime%2Clatitude%2Clongitude%2Csst%2Cslp&time%3E%3Dnow-12hours')).text()) },
+  sigmets: { ttl: 5 * MIN, keep: { everyMs: H, days: 90, tier: 'medium' },
+    load: async ({ get }) => parseSigmets(await (await get('https://aviationweather.gov/api/data/isigmet?format=json')).json()) },
+  alerts: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
+    load: async ({ get }) => parseAlerts(await (await get('https://api.weather.gov/alerts/active?status=actual')).json()) },
+  sondes: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
+    load: async ({ get }) => parseSondes(await (await get('https://api.v2.sondehub.org/sondes/telemetry?duration=1h')).json()) },
+  disasters: { ttl: 30 * MIN, history: 'source',
+    load: async ({ get, t }) => {
+      const day = (x) => iso(x).slice(0, 10), to = t ?? Date.now();
+      const ask = async (types, levels) => parseGdacs(await (await get(`https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=${types}&fromdate=${day(to - 14 * DAY)}&todate=${day(to)}&alertlevel=${levels}`)).json());
+      return some([() => ask('EQ;TC;FL;VO;DR;WF', 'orange;red'), () => ask('TC;FL;VO', 'green')]);
+    } },
+  fireballs: { ttl: DAY, persist: true,
+    load: async ({ get }) => parseFireballs(await (await get('https://ssd-api.jpl.nasa.gov/fireball.api?req-loc=true')).json()) },
+  launches: { ttl: H, history: 'source',
+    // Whole months, kept: the source allows 15 requests an hour.
+    load: async ({ get, cached, t }) => {
+      const at = t ?? Date.now(), rows = [];
+      for (let m = month0(at - 14 * DAY); m <= at + 30 * DAY; m = month0(m, 1)) {
+        const done = month0(m, 1) < Date.now() - 7 * DAY;
+        rows.push(...await cached(`launches:${iso(m).slice(0, 7)}`, done ? 3650 * DAY : 2 * H, async () =>
+          parseLaunches(await (await get(`https://ll.thespacedevs.com/2.3.0/launches/?net__gte=${iso(m)}&net__lt=${iso(month0(m, 1))}&limit=100&mode=normal`)).json()), { persist: true }));
+      }
+      return rows.filter((r) => r.t > at - 14 * DAY && r.t < at + 30 * DAY);
+    } },
+};
+/** Rows of every source that answered; fails only when none did. */
+async function some(asks) {
+  const got = await Promise.allSettled(asks.map((f) => f()));
+  const ok = got.filter((g) => g.status === 'fulfilled');
+  if (!ok.length) throw got[0].reason;
+  return ok.flatMap((g) => g.value);
+}
+const kept = Object.entries(FEEDS).filter(([, f]) => f.keep);
+export const FEED_RETENTION = Object.fromEntries(kept.map(([id, f]) => [`feed:${id}`, { tier: f.keep.tier, days: f.keep.days }]));
+/** How far from a saved snapshot it still answers for. */
+export const FEED_REACH = Object.fromEntries(kept.map(([id, f]) => { const r = Math.max(35 * MIN, f.keep.everyMs * 0.75); return [`feed:${id}`, [r, r]]; }));
+
+/** @param deps { get, gunzip, cached, store: () => Store, notRecorded } */
+export function createFeeds(deps) {
+  const live = (id) => deps.cached(`feed:${id}`, FEEDS[id].ttl, async () => {
+    const rows = normalizeRows(await FEEDS[id].load(deps));
+    return { feed: id, time: Date.now(), rows };
+  }, { persist: !!FEEDS[id].persist });
+  return {
+    async at(id, t) {
+      const f = FEEDS[id];
+      if (t == null || f.persist) return live(id);
+      if (f.history === 'source') {
+        const day = Math.floor(t / DAY) * DAY;
+        return deps.cached(`feed:${id}:${day}`, 30 * DAY, async () => ({ feed: id, time: day, rows: normalizeRows(await f.load({ ...deps, t: day + DAY - 1 }), day + DAY) }));
+      }
+      const s = deps.store().nearest(`feed:${id}`, t, FEED_REACH[`feed:${id}`][0]);
+      return s ? { feed: id, time: s.t, rows: s.value, recorded: true } : deps.notRecorded('data', `feed:${id}`);
+    },
+    /** Save one snapshot of every feed that is due. A feed that fails doesn't stop the rest. */
+    async record(now = Date.now()) {
+      const failed = [];
+      let saved = 0;
+      for (const [id, f] of kept) {
+        if (now - (deps.store().latestTime(`feed:${id}`) ?? 0) < f.keep.everyMs - 2 * MIN) continue;
+        try { const d = await live(id); if (d.rows.length && now - d.time < f.keep.everyMs) { deps.store().put(`feed:${id}`, d.time, d.rows); saved++; } } catch (e) { failed.push(`${id}: ${e.message}`); }
+      }
+      if (failed.length) throw new Error(failed.join('; '));
+      return saved;
+    },
+  };
+}
