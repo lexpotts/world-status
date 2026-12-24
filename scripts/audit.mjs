@@ -3,7 +3,7 @@
 //   npm run audit -- layers           Earth layers only          npm run audit -- worlds    other worlds only
 //   npm run audit -- layers --time 2026-12-20T12:00              at a past time
 //   npm run audit -- layers fires,quakes --json out.json         just these (ids or world ids)
-//   npm run audit -- layers --travel 2026-12-20T12:00            open live, go to that time and back: does each layer follow?
+//   npm run audit -- --travel 2026-12-20T12:00                   open live, go to that time and back: does each layer follow?
 // Needs the relay and `vite` running (npm run dev). Uses Edge or Chrome with its own empty profile.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -122,6 +122,21 @@ async function follow(p, list) {
     console.log(`${wrong.length ? '! ' : '  '}${lid.padEnd(24)} ${wrong.join(' ;; ') || `ok  ${went.note || (went.src !== live.src || went.data !== live.data ? 'changed with the time' : 'same at any time')}`}`);
   }
 }
+/** Every drawn layer of a world with its data as text, and the map pictures. */
+const DRAWN = `const o={};for(const l of __ws.overlay._props.layers.flat(9)){if(!l)continue;let h=0,t='';try{const f=l.props.getPosition,d=l.props.data;t=JSON.stringify([Array.isArray(d)?d:null,l.props.image?.src??null,Array.isArray(d)&&typeof f==='function'?d.map((x,i)=>f(x,{index:i,data:d,target:[]})):null])??''}catch{}
+  for(let i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))|0;o[l.id]=t.length+':'+h}
+  for(const[k,x]of Object.entries(__ws.map.getStyle().sources))if(k.startsWith('planet'))o['map '+k]=(x.tiles??[x.url??'']).join(' ').replace(/^blob:.*/,'blob');return o`;
+async function followWorld(bid) {
+  const p = await openPage({ enabled: [], view: 'globe', body: bid, planetGrid: true, planetFeatures: true, planetCraft: true, rings: true, moons: true });
+  await sleep(6000); const live = await p.run(DRAWN);
+  await setTime(p, travel); await sleep(6000); const went = await p.run(DRAWN);
+  const go = (b) => p.run(`${settle}const e=document.querySelector('#body');e.value='${b}';e.dispatchEvent(new Event('change',{bubbles:true}));await w(1500)`);
+  await go(bid === 'moon' ? 'mars' : 'moon'); await go(bid); await sleep(6000);
+  const fresh = await p.run(DRAWN), wrong = [...new Set([...Object.keys(went), ...Object.keys(fresh)])].filter((k) => went[k] !== fresh[k]), moved = Object.keys(went).filter((k) => went[k] !== live[k]), log = p.take();
+  results.push({ kind: 'travel', id: bid, result: wrong.length || log.errors.length ? 'DID NOT FOLLOW' : 'ok', wrong, moved });
+  console.log(`${wrong.length || log.errors.length ? '! ' : '  '}${bid.padEnd(12)} ${wrong.length ? `differs from opening it at that time: ${wrong.map((k) => `${k} (${went[k]?.slice(0, 40)} | ${fresh[k]?.slice(0, 40)})`).join(', ')}` : 'ok'}  moved with the time: ${moved.join(', ') || 'nothing'}${log.errors.length ? `\n      ${log.errors[0]}` : ''}`);
+  await p.close();
+}
 const CLICKABLE = ['aircraft', 'ships', 'tags', 'sat-gps-ops'];
 async function layers(ids) {
   const p = await openPage({ enabled: [], known: ids.all, view, body: 'earth' });
@@ -175,7 +190,7 @@ try {
   }
   if (what.includes('worlds')) {
     const all = await probe.run(`return [...document.querySelectorAll('#body option')].map(o=>o.value).filter(v=>v!=='earth')`);
-    for (const b of all.filter((x) => !only || only.includes(x))) jobs.push(() => world(b));
+    for (const b of all.filter((x) => !only || only.includes(x))) jobs.push(() => (travel ? followWorld(b) : world(b)));
   }
   await probe.close();
   const next = async () => { for (let j; (j = jobs.shift());) await j().catch((e) => { process.exitCode = 1; results.push({ kind: 'job', result: String(e) }); console.log('! ', String(e).slice(0, 300)); }); };
