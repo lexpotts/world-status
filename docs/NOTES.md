@@ -415,10 +415,26 @@ The app fetches the `.bin` files and Curiosity's weather when Mars is first open
   Hot spots in Ganis Chasma (2008-09) are left out: no page we could open gives their coordinates.
 - **Volcano catalog**: version 1 (2022, doi 10.7936/77ps-1s85). Version 2 (2023, doi 10.7936/8xy0-x885) exists, also about 85,000 features;
   its files need fetching by hand from WashU's site.
-- **Unexplained**: twice, the first automated screenshot run after a code change logged a page error from the map library's loader
-  (`maplibre-gl.js`, `at Generator.next`), its start cut off. The pictures were right and repeats were clean. The script now keeps the full text.
+- **Rare page error from the map library's loader** (`maplibre-gl.js`, `at Generator.next`): a USGS photo tile whose request failed. `usgsTile` now asks once more.
 - **Solar wind boundary**: the shock's focus and shape are from Garnier et al. 2026 and its size from Zhang et al. 2007 (read in search results and
   that preprint, not the original). The inner edge, 1.1 radii, is read off the middle of a plot in the preprint; behind the planet it is just a tube.
+
+## Mercury
+
+`python scripts/fetch-mercury.py <folder>` (about 140 MB), then `python scripts/gen-mercury.py <folder>` (needs `numpy`, `pyfive`; the temperature model runs on
+several cores) rebuild `src/mercury.gen.ts` and `public/mercury/`.
+- **Sun overhead** (`mercurySky`): Kepler's ellipse and the IAU spin, no Horizons requests; tests hold it to 0.1°. Horizons counts Mercury's longitudes west.
+- **Temperature is a model**, because no global map can be downloaded: heat flowing through soil like the Moon's (Hayne et al. 2017) under sunlight on the real
+  orbit. Smooth ground, one brightness everywhere, no hills. The script also runs it for the Moon and prints the difference from Diviner: within 7 °C at noon and
+  at night, from the equator to 85°. It gives 700 K and 570 K at noon on the hot and mild longitudes, like published models. The spin is locked 3:2, so light repeats every two Mercury years; only 88 days and one hemisphere are stored.
+- **Ice**: share of 500 m squares whose average stays below 110 K, from a 2026 Zenodo deposit that has not been peer reviewed. Its average is an upper bound, so
+  the map leans low. The script checks the map's orientation against named craters.
+- **Magnetic field**: one magnet of 190 nT, 479 km north of the center (Anderson et al. 2012). No crustal patches, no solar wind currents. **Bubble**: Winslow et
+  al. 2013 (nose at 1.45 radii, shock at 1.96, eccentricity 1.02; focus 0.5 radii as quoted by Schmid et al. 2021), scaled by distance from the sun.
+- **Gravity** stops at degree 50. **Rock makeup** is weight against silicon, blank where not seen (sulfur needs strong flares).
+- **Volcanoes**: only the 56 deposits Zenodo 8200052 outlines. **Hollows** are gathered by square degree.
+- **Sodium**: middle values per 15° of orbit; as a share of the most, because the units in the file aren't stated.
+- **BepiColombo** arrived 21 November 2026. Horizons -121 is MPO; it has nothing for Mio yet.
 
 ## The Moon
 
@@ -430,7 +446,8 @@ The app fetches the `.bin` files and Curiosity's weather when Mars is first open
 - **Ice**: Diviner's computed depth at which ice would last a billion years. We show the share of 240 m triangles where that is 1 m or less, on
   4 km squares. The data is a square of about 300 km each way from the pole, so its corners reach 76° and its sides only 80°.
 - **Poles in Globe view**: map tiles stop at 85° and MapLibre stretches their last row to the pole. For colored measurements, on every world, `capMesh`
-  draws the last 5° apart. The base photos are still stretched there.
+  draws the last 5° apart. The base photos are still stretched there. Its triangles run counterclockwise from outside, so the far
+  pole's are left out.
 - **Magnetic field**: from the spherical harmonic model at the average radius, not at the real height of the ground.
 - **Gravity**: GRAIL to degree 180, without the average and the flattening. **Crust**: one of the several models Kim et al. say fit (38.5 km average).
 - **Metals**: Lunar Prospector 2° squares, smoothed with their neighbors because single squares are noisy (iron oxide over 25% in 62 of 11,306).

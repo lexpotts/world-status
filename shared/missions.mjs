@@ -45,12 +45,12 @@ export const MISSIONS = [
       ...orbit('mercury', '2011-03-18T01:00Z', '2015-04-30T19:26Z')],
     sites: [impact('mercury', 54.4, -149.9, '2015-04-30T19:26Z', 'Deliberate impact')] },
   { id: 'bepicolombo', name: 'BepiColombo', agency: 'ESA/JAXA', kind: 'orbiter', horizons: '-121',
-    note: 'Two orbiters (ESA’s MPO and JAXA’s Mio) travelling together; six Mercury flybys on the way in.',
+    note: 'Two orbiters, ESA’s MPO and JAXA’s Mio, that traveled together and parted on 9 December 2026. The place shown is MPO’s; none is published for Mio yet. Science starts in April 2027.',
     at: [...flyby('venus', '2020-10-15T03:58Z', 'Venus flyby 1'), ...flyby('venus', '2021-08-10T13:51Z', 'Venus flyby 2'),
       ...flyby('mercury', '2021-10-01T23:34Z', 'Flyby 1'), ...flyby('mercury', '2022-06-23T09:44Z', 'Flyby 2'), ...flyby('mercury', '2023-06-19T19:34Z', 'Flyby 3'),
       ...flyby('mercury', '2024-09-04T21:48Z', 'Flyby 4'), ...flyby('mercury', '2024-12-01T14:23Z', 'Flyby 5'), ...flyby('mercury', '2025-01-08T05:59Z', 'Flyby 6'),
-      ...cruise('mercury', '2025-01-11T06:00Z', '2026-11-01T00:00Z', 'Final approach'),
-      ...orbit('mercury', '2026-11-01T00:00Z', null, 'Arrival (planned Nov 2026)')] },
+      ...cruise('mercury', '2025-01-11T06:00Z', '2026-11-21T18:24Z', 'Final approach'),
+      ...orbit('mercury', '2026-11-21T18:24Z', null)] },
 
   // ------------------------------------------------------------------ Venus
   { id: 'mariner2', name: 'Mariner 2', agency: 'NASA', kind: 'flyby', horizons: '-2',

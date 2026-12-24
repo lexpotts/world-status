@@ -16,6 +16,7 @@ import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } f
 import { addPlanetImage, BODIES, bodyById, imageTile, mercLat, planetImages, shownLayer, usgsTile, type Body } from './planets';
 import { capMesh, linesLegend, measureLegend, measureWhen, paintFog, paintMeasure, paintRings, ringCircle, ringMesh, sliceMesh, turnLines, type Drawing, type Extra, type Fog, type GiantLine, type Measure, type RingSheet, type World } from './giants';
 import { MARS } from './mars';
+import { MERCURY } from './mercury';
 import { MOON } from './moon';
 import { VENUS } from './venus';
 import { JUPITER } from './jupiter';
@@ -899,7 +900,7 @@ function renderLegend() {
       ? `<div class="legend-item"><b>Spacecraft</b><div class="chips"><span><i style="background:rgb(${CRAFT_RGB})"></i>point beneath it ${when}</span><span><i style="background:rgb(${CRAFT_RGB});border-radius:0;height:2px;width:12px"></i>hour before</span><span><i style="background:#fff;opacity:.5;border-radius:0;height:2px;width:12px"></i>hour after</span></div></div>`
       : '';
     const g = giantOf(b), giant = g ? (measure(b) ? measureLegend(measure(b)!, bodyTime(b!)) : '') + (state.fieldLines && g.magnet ? linesLegend(g) : '') + (state.moons && moonData?.body === b!.id && moonData.moons.length ? `<div class="legend-item"><b>Moons</b><div class="chips"><span><i style="background:rgb(${MOON_RGB})"></i>${state.view === 'globe' ? `in place ${when}` : `point beneath it ${when}`}</span></div></div>` : '') : '';
-    const surfaceChip = (!g || ['moon', 'venus', 'mars'].includes(g.id)) && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
+    const surfaceChip = (!g || ['mercury', 'moon', 'venus', 'mars'].includes(g.id)) && state.planetCraft && b && !b.sun && sitesAt(b.id, bodyTime(b)).length
       ? `<div class="legend-item"><b>On the surface</b><div class="chips"><span><i style="background:rgb(${KIND_RGB.lander});border:1.5px solid #fff"></i>lander working ${when}</span><span><i style="background:rgba(${KIND_RGB.lander},.6);border:1.5px solid #1e1400"></i>silent</span><span><i style="background:rgb(${KIND_RGB.rover})"></i>rover</span><span><i style="background:rgb(${TRAVERSE_RGB});border-radius:0;height:2px;width:12px"></i>drive so far</span><span><i style="background:rgb(255,95,95)"></i>impact</span></div></div>`
       : '';
     // Only what is on the map right now: a lightning storm may not be flashing, and some things need the Globe view.
@@ -1503,7 +1504,7 @@ function planetDeckLayers() {
   }
   const extra = extrasNow(b), m = measure(b);
   // The colored map's tiles stop at 85°; without these the globe would stretch their last row to the poles.
-  if (globe && m && measureShown === measureKey(b, m)) out.unshift(...POLE_CAPS.map(({ id, mesh }) => new MeshBitmapLayer({ id: `planet-measure-${id}`, image: measureImage(b, m), mesh, bounds: [[0, 0], [0, 1], [1, 1], [1, 0]] as any, opacity: state.measureOpacity, parameters: { cullMode: 'none' } as any })));
+  if (globe && m && measureShown === measureKey(b, m)) out.unshift(...POLE_CAPS.map(({ id, mesh }) => new MeshBitmapLayer({ id: `planet-measure-${id}`, image: measureImage(b, m), mesh, bounds: [[0, 0], [0, 1], [1, 1], [1, 0]] as any, opacity: state.measureOpacity, parameters: { cullMode: 'back' } as any }))); // culled: the far pole must not show through
   if (globe) {
     for (const f of extra.fogs) for (const s of fogSheets(b.id, f)) out.push(new MeshBitmapLayer({ id: `planet-extra-fog-${s.id}:space`, image: s.image, mesh: s.mesh, bounds: [[0, 0], [0, 1], [1, 1], [1, 0]] as any, extensions: FAR, parameters: IN_SPACE as any }));
     if (extra.space.length) out.push(new PathLayer<(typeof extra.space)[number]>({ id: 'planet-extra-lines:space', data: extra.space, getPath: (l) => l.path.flat(), getColor: (l) => l.color, getWidth: (l) => l.width, ...SPACE_LINE }));
@@ -1715,7 +1716,7 @@ function setPlanetBase(b: Body) {
 // ---- worlds with dated maps (the giant planets' clouds), and what was measured there colored on top
 let datedShown = '';
 /** Worlds with measurements: the Moon, Venus, Mars and the four giants. */
-const GIANTS: World[] = [MOON, VENUS, MARS, JUPITER, SATURN, URANUS, NEPTUNE];
+const GIANTS: World[] = [MERCURY, MOON, VENUS, MARS, JUPITER, SATURN, URANUS, NEPTUNE];
 function giantOf(b: Body | null) { return GIANTS.find((g) => g.id === b?.id); }
 const POLE_CAPS = [{ id: 'north', mesh: capMesh(1) }, { id: 'south', mesh: capMesh(-1) }];
 const ringSheets = new Map<string, { image: HTMLCanvasElement; mesh: ReturnType<typeof ringMesh>; bounds: number[][] }>();
@@ -2093,7 +2094,7 @@ function renderTimeLabel() {
   document.body.classList.toggle('historical', !live);
   $('#live-btn').setAttribute('aria-pressed', String(live));
   $('#time-hint').textContent = state.body !== 'earth'
-    ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : currentBody()?.dated ? 'Spacecraft as they were at this time, over the cloud map taken closest to it.' : `Spacecraft, landers and rovers as they were at this time.${state.body === 'venus' ? ' Clouds are the pictures taken closest to it.' : state.body === 'moon' ? ' Sunlight, temperature and events follow it.' : giantOf(currentBody()) ? ' Weather and frost follow the season.' : ' The maps don’t change.'}`)
+    ? (live ? 'Live. Pick a date (back to 1959) to see which spacecraft were here then, and where.' : currentBody()?.dated ? 'Spacecraft as they were at this time, over the cloud map taken closest to it.' : `Spacecraft, landers and rovers as they were at this time.${state.body === 'venus' ? ' Clouds are the pictures taken closest to it.' : state.body === 'mercury' ? ' Sunlight and temperature follow it.' : state.body === 'moon' ? ' Sunlight, temperature and events follow it.' : giantOf(currentBody()) ? ' Weather and frost follow the season.' : ' The maps don’t change.'}`)
     : live
     ? 'Live. Satellite imagery shows its newest complete day; anything older is marked with its date.'
     : 'Layers with nothing for this time say so and offer their nearest date. “Data dates” shows what each one covers.';

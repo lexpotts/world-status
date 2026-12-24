@@ -137,6 +137,10 @@ speed, but where it points is only known around the 1989 flyby and, roughly, Jun
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 
+**Mercury** keeps its photo maps, and over them you can color ground temperature at the selected time (our own model, checked against the Moon), where ice
+could last near the poles, its magnetic field, gravity, crust, and magnesium, aluminum and sulfur in the rock. Also: field lines, its hot and mild longitudes,
+56 explosive volcanoes, 6,299 hollows, its magnetic bubble (Globe view), and charts of its 176-day day and of sodium in its thin air.
+
 **The Moon** keeps its photo and height maps, and over them you can color:
 - **Ground temperature** at the selected hour, from noon heat of about 115 °C to −180 °C before dawn.
 - **Where ice could last** near the poles, **magnetic patches**, **gravity**, **crust thickness**, and **iron, titanium and thorium** in the soil.

@@ -267,8 +267,9 @@ export async function usgsTile(url: string, signal: AbortSignal): Promise<ArrayB
   const SRC_H = 512;
   const wms = `https://planetarymaps.usgs.gov/cgi-bin/mapserv?map=/maps/${mapPath}.map&SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap` +
     `&LAYERS=${layer}&STYLES=&SRS=EPSG:4326&BBOX=${west},${south},${east},${north}&WIDTH=256&HEIGHT=${SRC_H}&FORMAT=image/jpeg`;
-  const res = await fetch(wms, { signal });
-  if (!res.ok) throw new Error(`USGS HTTP ${res.status}`);
+  // The server drops a request now and then: ask once more before leaving a hole in the picture.
+  const get = () => fetch(wms, { signal }).then((r) => { if (!r.ok) throw new Error(`USGS HTTP ${r.status}`); return r; });
+  const res = await get().catch(async (e) => { if (signal.aborted) throw e; await new Promise((done) => setTimeout(done, 1000)); return get(); });
   const bmp = await createImageBitmap(await res.blob());
   const out = new OffscreenCanvas(256, 256);
   const c = out.getContext('2d')!;

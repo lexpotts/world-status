@@ -160,7 +160,7 @@ export function capMesh(pole: 1 | -1, from = 84.9, around = 120, down = 6) {
     const o = i * cols + j, lat = pole * (from + ((90 - from) * i) / down);
     positions.set([(j / around) * 360 - 180, lat, 3000], o * 3); // a little up, clear of the globe
     texCoords.set([j / around, (90 - lat) / 180], o * 2);
-    if (i && j) indices.set([o - cols, o - cols - 1, o - 1, o - cols, o - 1, o], (k++) * 6);
+    if (i && j) indices.set(pole > 0 ? [o - cols, o - 1, o - cols - 1, o - cols, o, o - 1] : [o - cols, o - cols - 1, o - 1, o - cols, o - 1, o], (k++) * 6); // counterclockwise from outside
   }
   return { vertexCount: indices.length, positions, indices, texCoords };
 }

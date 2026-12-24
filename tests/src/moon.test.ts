@@ -83,6 +83,9 @@ test('polar caps cover from 85° to each pole and point at the right rows of the
   for (const pole of [1, -1] as const) {
     const c = capMesh(pole); let top = 0;
     for (let i = 0; i < c.positions.length / 3; i++) { const lat = c.positions[i * 3 + 1]; expect(Math.abs(lat)).toBeGreaterThan(84.8); expect(Math.sign(lat)).toBe(pole); expect(c.texCoords[i * 2 + 1]).toBeCloseTo((90 - lat) / 180, 5); top = Math.max(top, Math.abs(lat)); }
+    // Every triangle that has any size runs counterclockwise seen from outside, so the far pole's can be left out.
+    const at = (i: number) => { const [lon, lat] = [c.positions[i * 3], c.positions[i * 3 + 1]].map((v) => (v * Math.PI) / 180); return [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)]; };
+    for (let i = 0; i < c.indices.length; i += 3) { const [p, q, r] = [0, 1, 2].map((n) => at(c.indices[i + n])), u = q.map((v, n) => v - p[n]), w = r.map((v, n) => v - p[n]); expect((u[0] * w[1] - u[1] * w[0]) * pole).toBeGreaterThan(-1e-12); }
     expect(top).toBe(90); expect(Math.max(...c.indices)).toBeLessThan(c.positions.length / 3);
   }
 });
