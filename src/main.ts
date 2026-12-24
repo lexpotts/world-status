@@ -2051,7 +2051,7 @@ function renderMissions(b: Body) {
   el.innerHTML = `
     <h3 class="ph">Missions <span class="dim">(${rows.length} · click one to go there)</span></h3>
     <div class="tl">
-      <div class="tl-axis"><span></span><span class="tl-bar">${ax.ticks.map((k) => `<i style="left:${pct(k.t)}">${k.label}</i>`).join('')}</span></div>
+      <div class="tl-axis"><span></span><span class="tl-bar">${ax.ticks.map((k) => `<i style="left:${pct(k.t)}${ax.pos(k.t) > 0.9 ? ';transform:translateX(-100%)' : ''}">${k.label}</i>`).join('')}</span></div>
       ${rows.map((r) => `<button class="tl-row${here.has(r.mission.id) ? ' here' : ''}" data-jump="${r.jump}" data-id="${r.mission.id}"
           title="${esc(`${r.mission.name} (${r.mission.agency}, ${KIND_LABEL[r.mission.kind]}): ${r.mission.note}`)}">
         <span class="tl-name"><i style="background:rgb(${KIND_RGB[r.mission.kind]})"></i>${esc(r.mission.name)} <span class="dim">${fmtYears(r.from, r.to)}</span></span>

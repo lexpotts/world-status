@@ -4,10 +4,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { capMesh, measureLegend, measurePixels } from '../../src/giants';
 import { airChart, craters, crust, dayChart, flashes, gravity, groundTemp, iceShare, iron, localHour, magnetic, MOON, moonReady, moonSky, nearSide, phaseText, quakeChart, quakes, readAir, readDay, readQuakes, setMoonMaps, sunTrack, thorium, titanium, wake, windText } from '../../src/moon';
 import { AIR, DAY_CURVES, DEEP, FLASHES, NEW_CRATERS, QUAKE_MONTHS, SHALLOW } from '../../src/moon.gen';
+import { heightsFor } from './heights';
 
 const T = (s: string) => Date.parse(s), gap = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180), read = (n: string) => new Uint8Array(fs.readFileSync(`public/moon/${n}.bin`));
 const extra = (id: string) => MOON.extras!.find((x) => x.id === id)!, dots = (d: { dots?: unknown[] }) => d.dots!.length;
-beforeAll(() => setMoonMaps({ maps: read('maps'), heat: read('heat') }));
+beforeAll(() => { setMoonMaps({ maps: read('maps'), heat: read('heat') }); heightsFor('moon'); });
 afterAll(() => setMoonMaps(null));
 
 describe('sky', () => {

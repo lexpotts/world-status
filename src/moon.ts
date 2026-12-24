@@ -4,6 +4,7 @@
 import { add, cross, fromLonLat, toLonLatAlt, unit, type Vec } from './geomagnetic';
 import type { TrackRow } from './context';
 import { link, type Drawing, type Extra, type LL, type Measure, type World } from './giants';
+import { withHeight } from './small';
 import { splitDateLine } from './magnetosphere';
 import { timeAxis, wireAcross, years } from './mars';
 import { AIR, COLDEST, DAY_CURVES, DEEP, FLASHES, NEW_CRATERS, QUAKE_MONTHS, SHALLOW } from './moon.gen';
@@ -223,10 +224,10 @@ export function quakeChart(): string {
     <p class="hint">The four stations were set up one by one from 1969 to 1972, so early months count less. The shallow ones are too few to draw, and those not sorted are left out of the bars. Source: ${link(`${PDS}missions/apollo/seismic_event_catalog.htm`, 'Apollo seismic event catalog, NASA PDS')}.</p>`;
 }
 
-export const MOON: World = {
+export const MOON: World = withHeight({
   id: 'moon', name: 'the Moon', radiusKm: KM, flat: 1, plain: 'Base map only', load: loadMoon, ready: moonReady, sideZoom: 0, sunTrack,
   measures: MEASURES, extras: EXTRAS,
   charts: [{ id: 'day', title: 'Temperature through a Moon day', html: dayChart, wire: wireDay }, { id: 'air', title: 'The Moon’s thin air', html: airChart, wire: (root) => wireAcross(root, (x) => { const h = Math.max(0, Math.min(23, Math.floor(((x - LEFT) / (W - LEFT - RIGHT)) * 24))); return [cx(h + 0.5), readAir(h)]; }) },
     { id: 'quakes', title: 'Moonquakes, 1969–1977', html: quakeChart, wire: (root) => wireAcross(root, (x) => { const i = Math.max(0, Math.min(QUAKE_MONTHS.length - 1, Math.round((qAxis.t(x) - monthTime(0)) / (30.44 * DAY) - 0.5))); return [qAxis.x(monthTime(i) + 15 * DAY), readQuakes(i)]; }) }],
   credits: `Base maps: ${link('https://astrogeology.usgs.gov', 'USGS Astrogeology')} (NASA LRO and Lunar Orbiter, JAXA Kaguya). They don’t change with time; the temperature, sunlight and spacecraft do.`,
-};
+} as World, [-7, 7], 'Lunar Reconnaissance Orbiter, 2009–2013', 'Against a ball 1,737.4 km in radius. The highest and lowest ground are both on the far side: the rim of the giant South Pole–Aitken basin at nearly 11 km, and its floor 9 km down. The dark plains of the near side are low and flat, filled by lava. Averaged over cells about 15 km wide, so peaks come out a little low. Measured with a laser.');

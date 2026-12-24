@@ -4,9 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { measureLegend, measurePixels } from '../../src/giants';
 import { aluminum, bubble, bubbleSize, crust, dayChart, fieldLines, gravity, groundTemp, heatPoles, hollows, iceShare, magnesium, magnetic, MERCURY, mercuryReady, mercurySky, readDay, readSodium, setMercuryMaps, sodiumChart, sulfur, sunLon, sunText, sunTrack, vents } from '../../src/mercury';
 import { COLDEST, DAY_CURVES, HOLLOWS, VENTS } from '../../src/mercury.gen';
+import { heightsFor } from './heights';
 
 const T = (s: string) => Date.parse(s), gap = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180), read = (n: string) => new Uint8Array(fs.readFileSync(`public/mercury/${n}.bin`));
-beforeAll(() => setMercuryMaps({ maps: read('maps'), heat: read('heat') }));
+beforeAll(() => { setMercuryMaps({ maps: read('maps'), heat: read('heat') }); heightsFor('mercury'); });
 afterAll(() => setMercuryMaps(null));
 
 describe('sky', () => {

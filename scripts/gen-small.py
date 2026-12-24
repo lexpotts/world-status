@@ -7,6 +7,7 @@ The folder needs:
   Ceres_JPL_SPC_shape_719.bshc.gz (Zenodo 10812848), Vesta_DLR_SPG_shape_719.bshc.gz (10820681), Enceladus_JPL_SPC_shape_719.bshc.gz (10813481),
   Titan_shape_Corlies2017_unnorm.sh (10806604), jiram/**.dbf (7487894, unzipped), ocfb.txt (7096938, ..._modeled_surface_OCFB.txt)
   C_GRD_SMOOTHED_HYDROGEN_MAP.TAB, C_GRD_IRON_MAP.TAB, V_GRD_HYDROGEN_MAP.TAB   https://sbnarchive.psi.edu/pds3/dawn/grand (DWNCGRD_2, DWNVGRD_2)
+  mercury.npy, mars.npy, moon.npy     the same with --planet-heights, about 200 MB of reads (they are gigabytes whole)
   pluto.npy, charon.npy, phobos.npy   USGS height maps, sampled by this script with --heights (reads only the rows it needs)
 """
 import concurrent.futures as cf, glob, gzip, json, re, struct, sys, urllib.request, zipfile
@@ -27,15 +28,16 @@ def heights(name, rows, thick):
             try: return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'personal-dashboard/1.0', 'Range': f'bytes={a}-{a + n - 1}'}), timeout=40).read()
             except OSError:
                 if not left: raise
-    d = part(8, 2 + 17 * 12)
-    tag = {struct.unpack('<H', d[2 + i * 12:4 + i * 12])[0]: struct.unpack('<HII', d[4 + i * 12:14 + i * 12]) for i in range(17)}
-    w, h, per = (tag[k][2] & 0xffff for k in (256, 257, 278))
-    strips = np.frombuffer(part(tag[273][2], tag[273][1] * 4), '<u4')
+    h = part(0, 16); big = h[2] == 43; at, = struct.unpack('<Q', h[8:16]) if big else struct.unpack('<I', h[4:8])  # files over 4 GB count in longer numbers
+    lead, size, form = (8, 20, '<HHQQ') if big else (2, 12, '<HHII'); d = part(at, lead + 30 * size); n = int.from_bytes(d[:lead], 'little'); one = '<u8' if big else '<u4'
+    tag = {t[0]: t[1:] for t in (struct.unpack(form, d[lead + i * size:lead + (i + 1) * size]) for i in range(n))}
+    w, h, per = (tag[k][2] & (0xffff if tag[k][0] == 3 else 0xffffffff) for k in (256, 257, 278))
+    strips = np.frombuffer(part(tag[273][2], tag[273][1] * int(one[2])), one).astype('i8')
     def row(y):
         r = int((y + .5) / rows * h); n = min(thick, h - r)
         assert strips[r // per] == strips[0] + (r // per) * per * w * 2
-        return np.frombuffer(part(int(strips[0]) + r * w * 2, n * w * 2), '<i2').reshape(n, w).astype('f4')
-    with cf.ThreadPoolExecutor(8) as ex: got = list(ex.map(row, range(rows)))
+        return np.frombuffer(part(int(strips[r // per]) + r % per * w * 2, n * w * 2), '<i2').reshape(n, w).astype('f4')
+    with cf.ThreadPoolExecutor(12) as ex: got = list(ex.map(row, range(rows)))
     out = np.full((rows, rows * 2), np.nan, 'f4'); edge = (np.arange(rows * 2 + 1) * w / (rows * 2)).astype(int)
     for y, r in enumerate(got):
         r = np.where(r == -32768, np.nan, r)
@@ -105,6 +107,8 @@ def main():
     save('titan', titan())
     save('pluto', np.roll(np.load(SRC / 'pluto.npy'), 360, 1))  # its map starts at 0 E
     save('charon', np.load(SRC / 'charon.npy')); save('phobos', np.load(SRC / 'phobos.npy'))
+    save('mercury', np.roll(np.load(SRC / 'mercury.npy'), 360, 1) * .5)  # starts at 0 E, counts in half meters
+    save('mars', np.load(SRC / 'mars.npy')); save('moon', np.load(SRC / 'moon.npy'))
     def cells(f, val, shift=0):
         g = np.full((90, 180), np.nan)
         for line in open(SRC / f):
@@ -157,4 +161,7 @@ if '--heights' in sys.argv:
     np.save(SRC / 'pluto.npy', heights('Pluto_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif', 360, 2))
     np.save(SRC / 'charon.npy', heights('Charon_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif', 360, 2))
     np.save(SRC / 'phobos.npy', heights('Phobos_ME_HRSC_DEM_Global_2ppd.tif', 180, 1))
-main()
+if '--planet-heights' in sys.argv:  # about 200 MB of reads
+    for n, f, unit in (('mercury', 'Mercury_Messenger_USGS_DEM_Global_665m_v2.tif', 1), ('mars', 'Mars_MGS_MOLA_DEM_mosaic_global_463m.tif', 1), ('moon', 'Lunar_LRO_LOLA_Global_LDEM_118m_Mar2014.tif', .5)):
+        if not (SRC / f'{n}.npy').exists(): np.save(SRC / f'{n}.npy', heights(f, 360, 1) * unit)
+if '--only-heights' not in sys.argv: main()

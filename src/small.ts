@@ -85,6 +85,12 @@ const cells = (name: string, m: Omit<Measure, 'value' | 'grid' | 'smooth'>, scal
 const WIECZOREK = (id: number) => link(`https://zenodo.org/records/${id}`, 'Wieczorek 2024, Zenodo'), USGS = link('https://astrogeology.usgs.gov/search', 'USGS Astrogeology');
 const GRAND = (v: string) => link(`https://sbnarchive.psi.edu/pds3/dawn/grand/${v}/`, 'NASA Dawn gamma-ray and neutron detector');
 
+/** A planet with its height map added in front of its other measurements. */
+export function withHeight<T extends World>(w: T, domain: [number, number], when: string, note: string): T {
+  const own = loader([w.id]);
+  return { ...w, measures: [height(w.id, domain, when, `${note} Source: ${USGS}.`), ...w.measures], load: () => Promise.all([w.load?.(), own()]).then(() => {}), ready: () => (w.ready?.() ?? true) && !!GRIDS[w.id] };
+}
+
 // ---------------------------------------------------------------- Titan's temperature
 const CASSINI: [number, number] = [Date.UTC(2004, 9, 26), Date.UTC(2017, 8, 11)];
 /** Ground temperature, °C, by latitude: a curve through the figures published for the start and end of the Cassini mission, straight between them. */

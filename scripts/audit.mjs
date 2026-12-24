@@ -81,6 +81,9 @@ const TIPS = `const bad=new Map();let n=0;const o=__ws.overlay._props;
     for(const object of l.props.data.slice(0,4000)){n++;let t;try{t=o.getTooltip({object,layer:l,coordinate:null,x:0,y:0})}catch(e){t={html:'THROWS '+e.message}}
       const m=t&&/THROWS.*|.{0,40}\\b(undefined|NaN|null|Invalid Date|Infinity)\\b.{0,20}/.exec(t.html);if(m&&!bad.has(m[1]??m[0]))bad.set(m[1]??m[0],l.id+': '+m[0])}}
   return{n,bad:[...bad.values()]}`;
+// Anything in a scrolling box that sticks out sideways: it gives the panel a sideways scrollbar.
+const WIDE = `return [...document.querySelectorAll('*')].filter(e=>e.clientWidth>50&&e.scrollWidth>e.clientWidth+1&&/auto|scroll/.test(getComputedStyle(e).overflowX)).map(e=>{const edge=e.getBoundingClientRect().left+e.clientWidth+1,
+  c=[...e.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>edge).at(-1);return (e.id||e.className)+' is '+(e.scrollWidth-e.clientWidth)+' px too wide: '+(c?c.tagName.toLowerCase()+' "'+c.textContent.trim().slice(0,50)+'"':'?')})`;
 /** Really click one object of a layer, in the middle of the map, and see whether its card opens. */
 async function click(p, lid) {
   const at = await p.run(`${settle}const l=__ws.overlay._props.layers.flat(9).find(l=>l&&l.props.pickable&&l.id.split(':')[0]==='${lid}'&&l.props.getPosition&&l.props.data.length);if(!l)return null;
@@ -104,10 +107,11 @@ async function layers(ids) {
       const slow=!__ws.map.areTilesLoaded();
       return{ms,slow,loading:!!v.loading,note:v.note,error:v.error,text:row.querySelector('.status').textContent,when:row.querySelector('.when').textContent,legend:!!document.querySelector('#legend [data-id="${lid}"]'),tip:row.querySelector('.hist').textContent}`);
     const tips = r.error ? { n: 0, bad: [] } : await p.run(TIPS);
+    const wide = await p.run(WIDE);
     const card = CLICKABLE.includes(lid) && !r.note && view === 'mercator' ? await click(p, lid) : '';
     const log = p.take();
     await p.run(`${settle}document.querySelector('.layer[data-id="${lid}"] input').click();await w(150)`);
-    const bad = r.error ? `ERROR ${r.error}` : r.loading ? 'STUCK loading' : log.errors.length ? 'PAGE ERROR' : tips.bad.length ? 'BAD HOVER TEXT' : /[A-Z]{3}/.test(card.slice(0, 5)) ? card : r.note ? 'no data' : r.slow ? 'slow tiles' : 'ok';
+    const bad = r.error ? `ERROR ${r.error}` : r.loading ? 'STUCK loading' : log.errors.length ? 'PAGE ERROR' : wide.length ? `TOO WIDE ${wide[0]}` : tips.bad.length ? 'BAD HOVER TEXT' : /[A-Z]{3}/.test(card.slice(0, 5)) ? card : r.note ? 'no data' : r.slow ? 'slow tiles' : 'ok';
     results.push({ kind: 'layer', id: lid, result: bad, ...r, ...log, tips, card });
     console.log(`${bad === 'ok' ? '  ' : '! '}${lid.padEnd(24)} ${String(r.ms).padStart(6)} ms  ${bad}  ${r.text}${r.when ? `  [${r.when}]` : ''}${log.failed.length ? `  ${log.failed.length}/${log.requests} requests failed: ${summary(log.failed).join(' ; ')}` : ''}${tips.n ? `  ${tips.n} hovers` : ''}${tips.bad.length ? ` BAD ${tips.bad.slice(0, 3).join(' ; ')}` : ''}${card ? `  ${card}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
   }
@@ -117,8 +121,8 @@ async function world(bid) {
   const p = await openPage({ enabled: [], view: view === 'mercator' ? 'globe' : view, body: bid, planetGrid: true, planetFeatures: true, planetCraft: true, rings: true, moons: true });
   await setTime(p); await sleep(4000);
   const say = async (name, r = {}) => {
-    const tips = await p.run(TIPS), log = p.take(), bad = log.errors.length ? 'PAGE ERROR' : tips.bad.length ? 'BAD HOVER TEXT' : log.failed.length ? 'requests failed' : 'ok';
-    results.push({ kind: 'world', id: `${bid}/${name}`, result: bad, ...r, ...log, tips });
+    const tips = await p.run(TIPS), wide = await p.run(WIDE), log = p.take(), bad = log.errors.length ? 'PAGE ERROR' : wide.length ? `TOO WIDE ${wide[0]}` : tips.bad.length ? 'BAD HOVER TEXT' : log.failed.length ? 'requests failed' : 'ok';
+    results.push({ kind: 'world', id: `${bid}/${name}`, result: bad, ...r, ...log, tips, wide });
     console.log(`${bad === 'ok' ? '  ' : '! '}${`${bid}/${name}`.padEnd(34)} ${bad}${tips.n ? `  ${tips.n} hovers` : ''}${tips.bad.length ? ` BAD ${tips.bad.slice(0, 3).join(' ; ')}` : ''}${log.failed.length ? `  ${log.failed.length}/${log.requests}: ${summary(log.failed).join(' ; ')}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
   };
   await say('start');

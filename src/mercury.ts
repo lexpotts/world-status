@@ -5,6 +5,7 @@ import { bubbleDrawing, BUBBLE_LEGEND } from './bubble';
 import type { TrackRow } from './context';
 import { fromLonLat, RE_KM, toLonLatAlt, type Vec } from './geomagnetic';
 import { link, type Drawing, type Extra, type GiantLine, type LL, type Measure, type RGB, type World } from './giants';
+import { withHeight } from './small';
 import { splitDateLine } from './magnetosphere';
 import { conic, wireAcross } from './mars';
 import { COLDEST, DAY_CURVES, HOLLOWS, SODIUM, VENTS } from './mercury.gen';
@@ -200,11 +201,11 @@ export function sodiumChart(): string {
     <p class="hint">Mercury has no real air, only atoms knocked off the ground by sunlight, solar wind and tiny meteoroids. Sodium glows brightest. Sunlight pushes it away into a tail like a comet’s. Middle values of MESSENGER’s readings; gaps were not measured. Source: ${link('https://doi.org/10.1029/2020JE006472', 'Suzuki et al. 2020')}, ${link('https://zenodo.org/records/3975875', 'Zenodo')} (CC BY 4.0).</p>`;
 }
 
-export const MERCURY: World = {
+export const MERCURY: World = withHeight({
   id: 'mercury', name: 'Mercury', radiusKm: KM, flat: 1, plain: 'Base map only', load: loadMercury, ready: mercuryReady, sideZoom: 0, sunTrack,
   magnet: { lines: fieldLines, shells: SHELLS },
   linesNote: 'Mercury’s own field, a small copy of Earth’s, moved toward the north pole. Lines that would reach farther are swept away by the solar wind on the day side, or stretched into a tail on the night side; those aren’t drawn.',
   measures: MEASURES, extras: EXTRAS,
   charts: [{ id: 'day', title: 'Temperature through a Mercury day', html: dayChart, wire: wireDay }, { id: 'sodium', title: 'Sodium in the thin air', html: sodiumChart, wire: (root) => wireAcross(root, (x) => { const b = Math.max(0, Math.min(23, Math.floor(((x - LEFT) / (W - LEFT - RIGHT)) * 24))); return [ax(b), readSodium(b)]; }) }],
   credits: `Base maps: ${link('https://astrogeology.usgs.gov', 'USGS Astrogeology')} (NASA MESSENGER and Mariner 10). They don’t change with time; the temperature, sunlight and spacecraft do.`,
-};
+} as World, [-4, 4], 'MESSENGER, 2011–2015', 'Against a ball 2,439.4 km in radius. The lowest ground is in Rachmaninoff crater, over 5 km down, and the lava plains of the far north are low too. Averaged over cells about 20 km wide, so peaks come out a little low. From overlapping pictures, tied to the laser’s heights.');

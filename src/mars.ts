@@ -4,6 +4,7 @@
 import { bubbleDrawing } from './bubble';
 import { RE_KM, type Vec } from './geomagnetic';
 import { link, type Drawing, type Extra, type GiantLine, type LL, type Measure, type RGB, type World } from './giants';
+import { withHeight } from './small';
 import { fmtNum } from './jupiter';
 import { splitDateLine } from './magnetosphere';
 import { DUST_LS, DUST_MEAN, DUST_SOLS, DUST_USUAL, LAYOUT, LOOPS, PROFILES } from './mars.gen';
@@ -353,7 +354,7 @@ const EXTRAS: Extra[] = [
   },
 ];
 
-export const MARS: World = {
+export const MARS: World = withHeight({
   id: 'mars', name: 'Mars', radiusKm: KM, flat: 3376.2 / 3396.19, plain: 'Base map only', load: loadMars, ready: marsReady, sideZoom: -0.2,
   magnet: { lines: marsLoops, shells: [] },
   linesLegend: `<span><i style="background:rgb(${LOOP_RGB[0][1]})"></i>under 250 km</span><span><i style="background:rgb(${LOOP_RGB[1][1]})"></i>250–600</span><span><i style="background:rgb(${LOOP_RGB[2][1]})"></i>higher</span><span>top of the loop</span>`,
@@ -362,4 +363,4 @@ export const MARS: World = {
   charts: [{ id: 'dust', title: 'Dust and planet-wide storms', html: dustChart, wire: (root) => wireAcross(root, (x) => { const d = dustAt(dAxis.t(x)); return [dAxis.x(solTime(DUST_SOLS[d.i])), d.text]; }) },
     { id: 'rover', title: 'Curiosity’s weather since 2012', html: roverChart, wire: wireRover }, { id: 'descent', title: 'The air on the way down', html: downChart, wire: wireDown }],
   credits: `Maps: ${link('https://astrogeology.usgs.gov', 'USGS Astrogeology')} (NASA/ESA mission mosaics). The base map doesn’t change with time; the weather, frost, moons, sunlight and spacecraft do.`,
-};
+} as World, [-8, 14], 'Mars Global Surveyor, 1997–2001', 'Against Mars’s own sea level: the average level of gravity at the equator. The north is a smooth lowland about 5 km below the cratered south, and nobody is sure why. Hellas, in the south, is the deepest basin at 8 km down; Olympus Mons, the tallest volcano known, goes off the scale at 21 km. Averaged over cells about 30 km wide, so peaks come out a little low. Measured with a laser.');

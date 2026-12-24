@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BODIES } from '../../src/planets';
 import { gridAt, hotSpots, SMALL_WORLDS, setGrid, smallSky, titanTemp } from '../../src/small';
 import { findPlaces, fitPlaces, placeZoom, sizeText, type Place } from '../../src/places';
+import { heightsFor } from './heights';
 import { NAME_COUNTS, SPIN } from '../../src/small.gen';
 
 describe('sun over the small worlds', () => {
@@ -88,4 +89,14 @@ describe('place names', () => {
     const at = (km: number) => placeZoom({ km } as Place, 1737, 7);
     expect(at(1000)).toBeLessThan(at(50)); expect(at(0)).toBeLessThanOrEqual(7.5); expect(at(5000)).toBe(1.5);
   });
+});
+
+it('the planets’ height maps line up with places whose height is known', async () => {
+  const { MARS } = await import('../../src/mars'), { MOON } = await import('../../src/moon'), { MERCURY } = await import('../../src/mercury');
+  const at = (w: typeof MARS, lon: number, lat: number) => {
+    heightsFor(w.id); const m = w.measures[0]; expect(m.id).toBe('height'); return m.value(lon, lat)!;
+  };
+  expect(at(MARS, -133.8, 18.6)).toBeGreaterThan(17); expect(at(MARS, 70, -42.4)).toBeLessThan(-5); expect(at(MARS, 0, 65)).toBeLessThan(-3); // Olympus Mons, Hellas, the northern lowland
+  expect(at(MOON, -158.6, 5.4)).toBeGreaterThan(8); expect(at(MOON, -173, -70.4)).toBeLessThan(-6); expect(at(MOON, 18, 28)).toBeLessThan(-1); // the highest point, Antoniadi, Mare Serenitatis
+  expect(at(MERCURY, 57.6, 27.6)).toBeLessThan(-4); expect(at(MERCURY, 33, 68)).toBeGreaterThan(at(MERCURY, -60, 68) + 0.8); // Rachmaninoff; the northern rise, about 1.5 km above the plains around it (Zuber et al. 2012)
 });

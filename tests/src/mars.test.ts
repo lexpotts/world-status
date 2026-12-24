@@ -4,12 +4,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { measureLegend, measurePixels, measureWhen } from '../../src/giants';
 import { BUBBLE, conic, crust, dust, dustAt, dustChart, dustFrame, frostEdge, groundField, groundTemp, MARS as W, marsLoops, marsReady, marsTime, MY24, pressure, roverChart, roverWeather, seasonText, setMarsTables, SOL, STORMS, water, type WeatherRow } from '../../src/mars';
 import { DUST_LS, DUST_MEAN, DUST_SOLS, PROFILES } from '../../src/mars.gen';
+import { heightsFor } from './heights';
 
 const T = (s: string) => Date.parse(s), DAY = 86400_000;
 const lonGap = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 const extra = (id: string) => W.extras!.find((x) => x.id === id)!, chart = (id: string) => W.charts.find((c) => c.id === id)!;
 const rows: WeatherRow[] = Array.from({ length: 300 }, (_, i) => [T('2012-08-10T12:00Z') + i * 17 * DAY, i === 5 ? null : -75 + (i % 9), -12 - (i % 7), i === 9 ? null : 800 + (i % 90)]);
-const load = () => setMarsTables(new Uint8Array(fs.readFileSync('public/mars/maps.bin')), new Uint8Array(fs.readFileSync('public/mars/weather.bin')), rows);
+const load = () => (heightsFor('mars'), setMarsTables(new Uint8Array(fs.readFileSync('public/mars/maps.bin')), new Uint8Array(fs.readFileSync('public/mars/weather.bin')), rows));
 beforeAll(load);
 afterAll(() => setMarsTables(null, null, null));
 
