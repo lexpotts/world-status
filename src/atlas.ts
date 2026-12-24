@@ -1,6 +1,7 @@
 // "Atlas" view: a canvas renderer using d3-geo so we can show the same point
 // data in any projection (orthographic, Winkel tripel, Waterman butterfly…),
 // the way earth.nullschool.net does. Raster tile layers are not reprojected here.
+import { fitPlaces, type Place } from './places';
 import {
   geoAzimuthalEquidistant, geoCircle, geoConicEquidistant, geoDistance, geoEqualEarth, geoEquirectangular,
   geoGraticule10, geoOrthographic, geoPath, geoStereographic, type GeoProjection,
@@ -70,6 +71,8 @@ export class Atlas {
   private texCanvas = document.createElement('canvas');
   /** Named points drawn with labels (grid, landing sites, features, spacecraft). */
   labels: AtlasLabel[] = [];
+  /** Place names, largest first: as many as fit are drawn. */
+  places: Place[] = [];
 
   /** Set (or clear) the surface texture from an equirectangular image. */
   setTexture(img: HTMLImageElement | HTMLCanvasElement | null) {
@@ -195,7 +198,7 @@ export class Atlas {
     const staticKey = [
       viewSig, this.dragging, this.textureVersion,
       night ?? '-',
-      labelsKey(this.labels),
+      labelsKey(this.labels), this.places.length, this.places[0]?.name,
       staticSets.map((s) => `${s.id}:${s.version}`).join(','),
     ].join('|');
     const fullKey = `${staticKey}|${dynamicSets.map((s) => `${s.id}:${s.version}`).join(',')}`;
@@ -294,6 +297,17 @@ export class Atlas {
   }
 
   private drawLabels(g: CanvasRenderingContext2D, proj: GeoProjection, clipped: boolean | undefined, center: [number, number], limit: number) {
+    
+    if (this.places.length) {
+      const seen = (p: { lon: number; lat: number }): [number, number] | null => (clipped && geoDistance([p.lon, p.lat], center) > limit ? null : proj([p.lon, p.lat]));
+      const taken = this.labels.filter((l) => !l.plain).flatMap((l) => { const xy = seen(l); return xy ? [[xy[0], xy[1], l.name] as [number, number, string]] : []; });
+      const drawn = fitPlaces(this.places, seen, { width: this.canvas.clientWidth, height: this.canvas.clientHeight }, taken);
+      g.font = '10.5px ui-sans-serif, system-ui, sans-serif'; g.textBaseline = 'middle';
+      for (const { place, x, y } of drawn) {
+        g.fillStyle = 'rgb(196,210,232)'; g.beginPath(); g.arc(x, y, 2, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 3; g.strokeText(place.name, x + 5, y); g.fillText(place.name, x + 5, y);
+      }
+    }
     if (!this.labels.length) return;
     g.textBaseline = 'middle';
     for (const l of this.labels) {

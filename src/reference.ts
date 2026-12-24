@@ -1,6 +1,7 @@
 // Reference features for the Context group: grid lines, the special parallels (computed from the
 // Earth's axial tilt for the selected date), prime meridian / 180°, tectonic plate boundaries,
 // where the sun is overhead, and switches for the base map's own borders, names and roads.
+import { SMALL_TEXT } from './util';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { BORDER_SOURCE_LAYER } from './borders';
 import type { AtlasLine, BasemapDef, Ctx, DeckDef, LayerDef, RGBA } from './types';
@@ -31,7 +32,7 @@ function lineLayers(id: string, lines: Line[], labels: Label[], size = 11) {
       id: `${id}-labels`, data: labels, getPosition: (l) => l.position, getText: (l) => l.text, getColor: (l) => l.color,
       getSize: size, getTextAnchor: 'start', getAlignmentBaseline: 'bottom', getPixelOffset: [4, -2],
       fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', characterSet: 'auto',
-      outlineWidth: 2, outlineColor: [0, 0, 0, 180], fontSettings: { sdf: true },
+      outlineWidth: 3.5, outlineColor: [0, 0, 0, 180], fontSettings: SMALL_TEXT,
     }),
   ];
 }
@@ -159,7 +160,7 @@ const subsolar: DeckDef<null> = {
     const p = subsolarPoint(ctx.now);
     return [
       new ScatterplotLayer({ id: 'subsolar', data: [{ p }], getPosition: (x: any) => x.p, getRadius: 9, radiusUnits: 'pixels', getFillColor: [255, 214, 80, 255], stroked: true, getLineColor: [255, 255, 255, 220], lineWidthMinPixels: 2, pickable: true }),
-      new TextLayer({ id: 'subsolar-label', data: [{ p }], getPosition: (x: any) => x.p, getText: () => `Sun overhead ${fmtLat(Math.round(p[1] * 10) / 10)}`, getSize: 11, getColor: [255, 225, 140, 240], getPixelOffset: [12, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center', fontFamily: 'system-ui, sans-serif', outlineWidth: 2, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true } }),
+      new TextLayer({ id: 'subsolar-label', data: [{ p }], getPosition: (x: any) => x.p, getText: () => `Sun overhead ${fmtLat(Math.round(p[1] * 10) / 10)}`, getSize: 11, getColor: [255, 225, 140, 240], getPixelOffset: [12, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center', fontFamily: 'system-ui, sans-serif', outlineWidth: 3.5, outlineColor: [0, 0, 0, 200], fontSettings: SMALL_TEXT }),
     ];
   },
   tooltip: () => 'Sun directly overhead',

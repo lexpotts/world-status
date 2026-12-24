@@ -17,7 +17,10 @@ import { addPlanetImage, BODIES, bodyById, imageTile, mercLat, planetImages, sho
 import { capMesh, linesLegend, measureLegend, measureWhen, paintFog, paintMeasure, paintRings, ringCircle, ringMesh, sliceMesh, turnLines, type Drawing, type Extra, type Fog, type GiantLine, type Measure, type RingSheet, type World } from './giants';
 import { MARS } from './mars';
 import { MERCURY } from './mercury';
+import { SMALL_TEXT } from './util';
 import { MOON } from './moon';
+import { findPlaces, fitPlaces, loadPlaces, namedPlaces, placesOn, placeZoom, sizeText, type Place } from './places';
+import { SMALL_WORLDS } from './small';
 import { VENUS } from './venus';
 import { JUPITER } from './jupiter';
 import { NEPTUNE, SATURN, URANUS } from './outer';
@@ -70,6 +73,8 @@ const state = {
   /** Chosen base map per body. */
   planetLayer: (saved.planetLayer ?? {}) as Record<string, string>,
   planetFeatures: (saved.planetFeatures ?? true) as boolean,
+  /** Other worlds: official place names, as many as fit. */
+  placeNames: (saved.placeNames ?? true) as boolean,
   /** Other worlds: lat/lon grid with equator, prime meridian and poles. */
   planetGrid: (saved.planetGrid ?? true) as boolean,
   /** Other worlds: the spacecraft mapping them. */
@@ -92,7 +97,7 @@ function persist() {
       opacity: Object.fromEntries(state.opacity),
       order: state.order.length ? state.order : saved.order,
       openGroups: state.openGroups, closedControls: state.closedControls,
-      body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures,
+      body: state.body, planetLayer: state.planetLayer, planetFeatures: state.planetFeatures, placeNames: state.placeNames,
       planetGrid: state.planetGrid, planetCraft: state.planetCraft,
       measures: state.measures, measureOpacity: state.measureOpacity, fieldLines: state.fieldLines, rings: state.rings, moons: state.moons, planetNight: state.planetNight, extras: state.extras,
     }));
@@ -169,6 +174,7 @@ const overlay = new MapboxOverlay({
       const drove = object.km != null ? ` · ${object.km.toFixed(1)} km driven by then` : '';
       return { html: `<b>${esc(object.name)}</b> <span class="dim">${esc(object.mission.agency)} · ${what}${drove}</span><br>${esc(object.mission.note)}`, className: 'tip' };
     }
+    if (layer.id === 'planet-places') return { html: placeTip(object), className: 'tip' };
     if (layer.id === 'planet-features') {
       return { html: `<b>${esc(object.name)}</b> <span class="dim">${object.kind === 'landing' ? 'landing site' : object.kind === 'region' ? 'active region' : 'feature'}</span><br>${esc(object.note)}`, className: 'tip' };
     }
@@ -1495,7 +1501,7 @@ function planetDeckLayers() {
         id: 'planet-grid-labels', data: facing(PLANET_GRID_LABELS),
         getPosition: (d: any) => [d.lon, d.lat], getText: (d: any) => d.text, getSize: 10,
         getColor: [220, 230, 245, 170], getPixelOffset: [3, -7], getTextAnchor: 'start', getAlignmentBaseline: 'center',
-        outlineWidth: 2, outlineColor: [0, 0, 0, 180], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+        outlineWidth: 3.5, outlineColor: [0, 0, 0, 180], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT,
       }),
     );
   }
@@ -1517,7 +1523,7 @@ function planetDeckLayers() {
   if (extra.ground.length) out.push(new PathLayer<(typeof extra.ground)[number]>({ id: 'planet-extra-ground', data: extra.ground, pickable: true, getPath: (l) => l.path, getColor: (l) => l.color, getWidth: (l) => l.width, widthUnits: 'pixels', jointRounded: true }));
   if (extra.dots.length) out.push(new ScatterplotLayer<(typeof extra.dots)[number]>({ id: 'planet-extra-dots', data: facing(extra.dots), pickable: true, stroked: true, getPosition: (d) => [d.lon, d.lat], radiusUnits: 'pixels', getRadius: (d) => d.radius, getFillColor: (d) => d.color, getLineColor: [40, 20, 60, 255], lineWidthMinPixels: 1 }));
   if (extra.labels.length) out.push(new TextLayer<(typeof extra.labels)[number]>({ id: 'planet-extra-labels', data: facing(extra.labels), getPosition: (l) => [l.lon, l.lat], getText: (l) => l.text, getSize: 12, getColor: (l) => l.color, getPixelOffset: [0, -14], getTextAnchor: 'middle', getAlignmentBaseline: 'center',
-    outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT }));
+    outlineWidth: 4, outlineColor: [0, 0, 0, 200], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT }));
   // Moons: in Globe view where they really are, on their orbits; on flat maps, the point beneath each.
   const moons = moonsNow(b);
   if (g && moons.length) {
@@ -1530,7 +1536,7 @@ function planetDeckLayers() {
       new ScatterplotLayer<MoonNow>({ id: globe ? 'planet-moons:space' : 'planet-moons', data: moons, pickable: true, stroked: true, getPosition: at, radiusUnits: 'pixels', getRadius: 4.5,
         getFillColor: [...MOON_RGB, 255], getLineColor: [40, 34, 20, 255], lineWidthMinPixels: 1, onClick: ({ object }) => { if (object) goToBody(object.name.toLowerCase()); }, ...space }),
       new TextLayer<MoonNow>({ id: globe ? 'planet-moon-labels:space' : 'planet-moon-labels', data: moons, getPosition: at, getText: (m) => m.name, getSize: 12, getColor: [...MOON_RGB, 255], getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
-        outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT, ...space }),
+        outlineWidth: 4, outlineColor: [0, 0, 0, 200], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT, ...space }),
     );
   }
   if (g && state.fieldLines) {
@@ -1539,6 +1545,15 @@ function planetDeckLayers() {
       ? new PathLayer<GiantLine>({ id: 'planet-field:space', data: lines, getPath: (l) => l.path.flat(), getColor: (l) => [...l.color, 190], getWidth: 1.5, ...SPACE_LINE })
       : new PathLayer<{ p: [number, number][]; l: GiantLine }>({ id: 'planet-field:ground', data: lines.flatMap((l) => l.ground.map((p) => ({ p, l }))),
         getPath: (d) => d.p, getColor: (d) => [...d.l.color, 130], getWidth: 1.2, widthUnits: 'pixels' }));
+  }
+  const places = placesNow(b, globe ? (p) => tr.isLocationOccluded(new maplibregl.LngLat(p.lon, p.lat)) : null);
+  if (places.length) {
+    out.push(
+      new ScatterplotLayer<Place>({ id: 'planet-places', data: places, pickable: true, stroked: true, getPosition: (p) => [p.lon, p.lat], radiusUnits: 'pixels', getRadius: 2.2,
+        getFillColor: [...PLACE_RGB, 220], getLineColor: [0, 0, 0, 160], lineWidthMinPixels: 1 }),
+      new TextLayer<Place>({ id: 'planet-place-labels', data: places, getPosition: (p) => [p.lon, p.lat], getText: (p) => p.name, getSize: 11, getColor: [...PLACE_RGB, 225], getPixelOffset: [6, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+        outlineWidth: 4, outlineColor: [0, 0, 0, 190], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT }),
+    );
   }
   if (state.planetFeatures && landmarks(b).length) {
     const data = facing(landmarks(b).filter((f) => !b.sun || Math.abs(f.lon) <= 90));
@@ -1554,7 +1569,7 @@ function planetDeckLayers() {
         id: 'planet-labels', data,
         getPosition: (f: any) => [f.lon, f.lat], getText: (f: any) => f.name,
         getSize: 12, getColor: [255, 255, 255, 235], getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
-        outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+        outlineWidth: 4, outlineColor: [0, 0, 0, 200], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT,
       }),
     );
   }
@@ -1576,7 +1591,7 @@ function planetDeckLayers() {
         id: 'planet-site-labels', data: shown.filter((d) => d.site.kind !== 'impact'),
         getPosition: (d: any) => [d.lon, d.lat], getText: (d: any) => d.name,
         getSize: 12, getColor: (d: any) => (d.active ? [255, 235, 190, 255] : [255, 235, 190, 170]), getPixelOffset: [8, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
-        outlineWidth: 3, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+        outlineWidth: 4, outlineColor: [0, 0, 0, 200], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT,
       }),
     );
   }
@@ -1599,7 +1614,7 @@ function planetDeckLayers() {
         getPosition: (d: any) => [d.lon, d.lat],
         getText: (d: any) => (d.members.length > 1 ? d.name : `${d.name} · ${fmtDistance(d.members[0].altKm)}`),
         getSize: 12, getColor: [...CRAFT_RGB, 255], getPixelOffset: [9, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
-        outlineWidth: 3, outlineColor: [0, 0, 0, 220], fontSettings: { sdf: true }, characterSet: 'auto', fontFamily: FONT,
+        outlineWidth: 4, outlineColor: [0, 0, 0, 220], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT,
       }),
     );
   }
@@ -1687,7 +1702,51 @@ function renderSunStatus(b: Body) {
     sunNow?.regionsDate ? `${b.features.length} numbered active regions on the visible side (NOAA, ${sunNow.regionsDate})` : 'Active regions: none archived for this date',
   ].filter(Boolean).map((t) => `<span>${t}</span>`).join('<br>');
 }
+// ---- official place names, as many as fit in view
+const PLACE_RGB: [number, number, number] = [196, 210, 232];
+const placeTip = (p: Place) => `<b>${esc(p.name)}</b> <span class="dim">${[esc(p.kind.toLowerCase()), sizeText(p.km)].filter(Boolean).join(' · ')}</span>${p.origin ? `<br>${esc(p.origin)}` : ''}`;
+/** Names already shown as landmarks aren't repeated. */
+const otherPlaces = (b: Body) => {
+  if (!state.placeNames) return [];
+  const have = new Set(state.planetFeatures ? landmarks(b).map((f) => f.name.split(' (')[0]) : []);
+  return placesOn(b.id).filter((p) => !have.has(p.name));
+};
+function placesNow(b: Body, hidden: ((p: { lon: number; lat: number }) => boolean) | null): Place[] {
+  const rows = otherPlaces(b);
+  if (!rows.length) return [];
+  const at = (p: { lon: number; lat: number }): [number, number] | null => {
+    if (hidden?.(p) || (!hidden && Math.abs(p.lat) > 85)) return null;
+    const s = map.project([p.lon, p.lat]);
+    return [s.x, s.y];
+  };
+  const taken = (state.planetFeatures ? landmarks(b) : []).flatMap((f) => { const s = at(f); return s ? [[s[0], s[1], f.name] as [number, number, string]] : []; });
+  const box = map.getContainer();
+  return fitPlaces(rows, at, { width: box.clientWidth, height: box.clientHeight }, taken).map((x) => x.place);
+}
+function startPlaces(b: Body) {
+  if (!namedPlaces(b.id) || placesOn(b.id).length) return;
+  loadPlaces(b.id).then(() => { if (state.body === b.id) { setPlanetLabels(b); rebuild(); atlas.redraw(); } }, (err) => console.warn(err));
+}
+function wirePlaces(el: HTMLElement, b: Body) {
+  el.querySelector<HTMLInputElement>('#pn')?.addEventListener('change', (e) => { state.placeNames = (e.target as HTMLInputElement).checked; persist(); setPlanetLabels(b); rebuild(); atlas.redraw(); });
+  const box = el.querySelector<HTMLInputElement>('#place-find'), out = el.querySelector<HTMLElement>('#place-found');
+  if (!box || !out) return;
+  const go = (p: Place) => {
+    map.flyTo({ center: [p.lon, p.lat], zoom: placeZoom(p, giantOf(b)?.radiusKm ?? 1000, b.maxzoom), duration: 1500 });
+    atlas.lookAt(p.lon, p.lat);
+    out.innerHTML = `<p class="hint">${placeTip(p)}</p>`;
+    box.value = p.name;
+  };
+  let found: Place[] = [];
+  box.addEventListener('input', () => {
+    found = findPlaces(placesOn(b.id), box.value);
+    out.innerHTML = found.map((p, i) => `<button class="moment" data-i="${i}">${esc(p.name)} <span class="dim">${esc(p.kind.toLowerCase())}${p.km ? `, ${sizeText(p.km).replace(' across', '')}` : ''}</span></button>`).join('') || (box.value.trim() ? '<p class="hint">No place here has that name.</p>' : '');
+  });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && found[0]) { e.preventDefault(); go(found[0]); } });
+  out.addEventListener('click', (e) => { const n = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i; if (n) go(found[+n]); });
+}
 function setPlanetLabels(b: Body | null) {
+  atlas.places = b ? otherPlaces(b) : [];
   atlas.labels = [
     ...(b && state.planetGrid ? PLANET_GRID_LABELS.map((l) => ({ lon: l.lon, lat: l.lat, name: l.text, color: 'rgba(220,230,245,0.7)', plain: true })) : []),
     ...(b && state.planetFeatures
@@ -1720,8 +1779,8 @@ function setPlanetBase(b: Body) {
 
 // ---- worlds with dated maps (the giant planets' clouds), and what was measured there colored on top
 let datedShown = '';
-/** Worlds with measurements: the Moon, Venus, Mars and the four giants. */
-const GIANTS: World[] = [MERCURY, MOON, VENUS, MARS, JUPITER, SATURN, URANUS, NEPTUNE];
+/** Worlds with measurements, or at least with sunlight: every one but the Sun. */
+const GIANTS: World[] = [MERCURY, MOON, VENUS, MARS, JUPITER, SATURN, URANUS, NEPTUNE, ...SMALL_WORLDS];
 function giantOf(b: Body | null) { return GIANTS.find((g) => g.id === b?.id); }
 const POLE_CAPS = [{ id: 'north', mesh: capMesh(1) }, { id: 'south', mesh: capMesh(-1) }];
 const ringSheets = new Map<string, { image: HTMLCanvasElement; mesh: ReturnType<typeof ringMesh>; bounds: number[][] }>();
@@ -1863,8 +1922,8 @@ function giantControls(b: Body, g: World) {
     ${g.magnet ? `<label class="pl"><input type="checkbox" id="jl" ${state.fieldLines ? 'checked' : ''}> Magnetic field lines</label>` : ''}
     ${state.fieldLines && g.magnet ? `<p class="hint">${g.linesNote}</p>` : ''}
     ${(g.extras ?? []).map((x) => { const on = extrasOn(b).includes(x); return `<label class="pl"><input type="checkbox" data-extra="${x.id}" ${on ? 'checked' : ''}> ${x.label}</label>${on ? `<p class="hint" id="extra-${x.id}">${extraNote(x, b)}</p>` : ''}`; }).join('')}
-    <h3 class="ph">Measured</h3>
-    ${radio('', g.plain ?? 'Clouds only')}${g.measures.map((x) => radio(x.id, x.label)).join('')}
+    ${g.measures.length ? `<h3 class="ph">Measured</h3>
+    ${radio('', g.plain ?? 'Clouds only')}${g.measures.map((x) => radio(x.id, x.label)).join('')}` : ''}
     ${m ? `<label class="pl">Color strength <input type="range" id="jo" min="0.2" max="1" step="0.05" value="${state.measureOpacity}"></label><p class="hint"><span id="measure-when">${measureWhen(m, bodyTime(b))}</span>. ${m.note}</p>` : ''}
     ${g.charts.map((c) => `<details class="chart" data-chart="${c.id}"><summary class="ph">${c.title}</summary>${c.html()}</details>`).join('')}`;
 }
@@ -1930,12 +1989,13 @@ function applyBody() {
       map.setLayoutProperty(l.id, 'visibility', 'none');
     }
     setPlanetBase(b);
+    startPlaces(b);
     startCraft(b);
     const g = giantOf(b);
     if (g?.load && !g.ready?.()) g.load().then(() => {
       if (state.body !== b.id) return;
       setMeasure(b); renderPlanetPanel(); setPlanetLabels(b); renderLegend(); rebuild(); atlas.redraw();
-    }, (err) => { console.warn(err); if (state.body === b.id) $('#planet-status').textContent = 'The weather and ground maps could not be loaded. Reload to try again.'; });
+    }, (err) => { console.warn(err); if (state.body === b.id) $('#planet-status').textContent = 'The measured maps could not be loaded. Reload to try again.'; });
     if (b.sun) {
       // Face the Earth-facing side; refresh live images every 10 minutes.
       map.jumpTo({ center: [0, 0] });
@@ -2030,11 +2090,14 @@ function renderPlanetPanel() {
       : b.layers.map((l) => `<label class="pl"><input type="radio" name="pl" value="${l.id}" ${l.id === cur ? 'checked' : ''}> ${esc(l.label)}</label>`).join('')}
     <h3 class="ph">Overlays</h3>
     <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''} ${landmarks(b).length ? '' : 'disabled'}> Landmarks <span class="dim">(${landmarks(b).length})</span></label>
+    ${namedPlaces(b.id) ? `<label class="pl"><input type="checkbox" id="pn" ${state.placeNames ? 'checked' : ''}> Place names <span class="dim">(${namedPlaces(b.id).toLocaleString('en-US')}; zoom in for more)</span></label>
+    <input type="search" id="place-find" placeholder="Find a place on ${esc(b.name)}" aria-label="Find a place on ${esc(b.name)}" autocomplete="off"><div id="place-found"></div><p class="hint">Names: <a href="https://planetarynames.wr.usgs.gov" target="_blank" rel="noopener">IAU, USGS Gazetteer</a>. Point at one to see what it’s named after.</p>` : ''}
     ${giant ? giantControls(b, giant) : ''}
     ${contextControls(b)}
     <p class="hint">${giant ? giant.credits : `Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control moves the spacecraft, not the maps; Earth layers apply to Earth only.`}</p>
     ${b.dated ? '' : '<p class="hint" id="planet-status"></p>'}`;
   if (b.sun) renderSunStatus(b);
+  wirePlaces(el, b);
   if (giant) wireGiant(el, b, giant);
   renderDatedStatus(b);
   renderSunNote(b);
@@ -2067,7 +2130,7 @@ function renderPlanetPanel() {
 
 const bodySel = $<HTMLSelectElement>('#body');
 {
-  const families = ['Star', 'Earth', 'Planets', 'Moons of Mars', 'Asteroid belt', 'Moons of Jupiter', 'Moons of Saturn', 'Kuiper belt'];
+  const families = ['Star', 'Earth', 'Planets', 'Moons of Mars', 'Asteroid belt', 'Moons of Jupiter', 'Moons of Saturn', 'Moons of Neptune', 'Kuiper belt'];
   bodySel.innerHTML = families.map((f) => {
     const items = (f === 'Earth' ? [{ id: 'earth', name: 'Earth' }] : []).concat(BODIES.filter((b) => b.family === f));
     return `<optgroup label="${f}">${items.map((b) => `<option value="${b.id}">${b.name}</option>`).join('')}</optgroup>`;

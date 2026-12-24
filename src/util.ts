@@ -52,3 +52,6 @@ export const gibsDaily = (id: string, ext: 'jpg' | 'png') => (ctx: Ctx) => {
   return gibs(layer, `GoogleMapsCompatible_Level${level}`, ext, ctx.imageDay?.(id))(ctx);
 };
 export const GIBS_SRC = { label: 'NASA GIBS / Worldview', url: 'https://worldview.earthdata.nasa.gov' };
+
+/** deck.gl text at 10 to 13 px: its defaults (letters drawn at 64 px, sharp edges) turn to specks when shrunk that far. */
+export const SMALL_TEXT = { sdf: true, fontSize: 32, buffer: 6, radius: 12, cutoff: 0.18, smoothing: 0.16 };

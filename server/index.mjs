@@ -967,10 +967,10 @@ export const BODY_CRAFT = {
   ] },
   mercury: { target: '199' }, venus: { target: '299' },
   moon: { target: '301', fixed: [['399', 'Earth', 'The point facing Earth (the Moon keeps one side toward us).']] },
-  mars: { target: '499' }, phobos: { target: '401' }, ceres: { target: '1;' }, vesta: { target: '4;' },
+  mars: { target: '499' }, phobos: { target: '401' }, deimos: { target: '402' }, ceres: { target: '1;' }, vesta: { target: '4;' },
   jupiter: { target: '599' }, saturn: { target: '699' }, uranus: { target: '799' }, neptune: { target: '899' }, io: { target: '501' }, europa: { target: '502' }, ganymede: { target: '503' }, callisto: { target: '504' },
   titan: { target: '606' }, enceladus: { target: '602' }, mimas: { target: '601' },
-  tethys: { target: '603' }, dione: { target: '604' }, rhea: { target: '605' }, iapetus: { target: '608' },
+  tethys: { target: '603' }, dione: { target: '604' }, rhea: { target: '605' }, iapetus: { target: '608' }, phoebe: { target: '609' }, triton: { target: '801' },
   pluto: { target: '999' }, charon: { target: '901' },
 };
 /** Spacecraft to ask Horizons about for a world at time t: [horizons id, name, note, mission id?, period kind?]. */
@@ -1004,6 +1004,8 @@ export function parseHorizons(text) {
   // 3.8° from the angle at the center, which our maps use.
   const squash = radii && +radii[3] / +radii[1] < 0.98 ? (+radii[3] / +radii[1]) ** 2 : 1;
   const radiusKm = radii ? (+radii[1] + +radii[2] + +radii[3]) / 3 : null;
+  // The sun's own latitude (its angle above the equator) is wanted, not the slope of the ground beneath it: 26.7° at Saturn, not 31.8°.
+  const f2 = radii ? (+radii[3] / +radii[1]) ** 2 : 1, steep = (lat) => (Math.atan(f2 * Math.tan((lat * Math.PI) / 180)) * 180) / Math.PI;
   const track = [], sun = [];
   for (const line of text.slice(soe + 5, eoe).trim().split('\n')) {
     const c = line.split(',').map((s) => s.trim());
@@ -1019,7 +1021,7 @@ export function parseHorizons(text) {
     if (radii && km < ellipsoidRadius(+radii[1], +radii[3], lat) + 0.5) { e += 180; la = -lat; }
     if (squash !== 1) la = (Math.atan(squash * Math.tan((la * Math.PI) / 180)) * 180) / Math.PI;
     track.push([t, +lon180(e).toFixed(3), +la.toFixed(3), Math.max(0, Math.round(km - (radiusKm ?? 0)))]);
-    if (withSun) sun.push([t, +lon180(west ? -c[5] : +c[5]).toFixed(3), +(+c[6]).toFixed(3), 0]);
+    if (withSun) sun.push([t, +lon180(west ? -c[5] : +c[5]).toFixed(3), +(steep(+c[6])).toFixed(3), 0]);
   }
   return { radiusKm, track, ...(sun.length ? { sun } : {}) };
 }
@@ -1032,9 +1034,9 @@ async function horizonsTrack(target, craft, from, to, stepMin, quantities = '14,
     QUANTITIES: `'${quantities}'`, CSV_FORMAT: "'YES'",
   });
   const ask = () => get(`https://ssd.jpl.nasa.gov/api/horizons.api?${q}`);
-  // JPL turns requests away for a moment when it's busy: wait, then ask once more.
+  // JPL turns requests away (503, 502, or no answer) for a moment when it's busy: wait, then ask once more.
   const res = await ask().catch(async (e) => {
-    if (!/HTTP 503/.test(e.message)) throw e;
+    if (/HTTP 4/.test(e.message)) throw e;
     await new Promise((r) => setTimeout(r, 1500));
     return ask();
   });
@@ -1056,7 +1058,7 @@ export async function moonsFor(bodyId, t) {
   const list = Object.hasOwn(MOONS, bodyId) ? MOONS[bodyId] : null;
   if (!list) throw new BadRequest('no moons for this body');
   const slot = Math.floor((t ?? Date.now()) / MOON_SLOT) * MOON_SLOT;
-  return cached(`moons:${bodyId}:${slot}`, 30 * DAY, async () => {
+  return cached(`moons2:${bodyId}:${slot}`, 30 * DAY, async () => {
     const found = [];
     for (let i = 0; i < list.length; i += 2) { // two at a time, as below
       found.push(...await Promise.all(list.slice(i, i + 2).map(([id]) => horizonsTrack(BODY_CRAFT[bodyId].target, id, slot, slot + MOON_SLOT, 15, '14,15,20'))));

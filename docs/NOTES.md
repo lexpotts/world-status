@@ -376,8 +376,9 @@ hover and all three views pick it up. Checked, so keep it so:
   pole is +82°; IAU says south). Bands with under 10 spectra or over 0.6 K uncertainty are left blank. The result shows the
   published patterns (a test checks) and agrees with the radio profiles within 3 K near where those were taken.
 - **Moons and sun** (`/api/moons`, `src/orbits.ts`): Horizons quantities 14, 15 and 20 seen from each moon, in 6-hour stretches kept in
-  the store. The sun's latitude in quantity 15 is square to the surface, which is what lighting needs, so it isn't
-  converted; `sunlight` does the flattening. Orbits are circles through the moon in its plane, so not for Nereid.
+  the store. The sun's latitude in quantity 15 is the slope of the ground beneath it (31.8° at Saturn's 2017 solstice, whose tilt is 26.7°),
+  so `parseHorizons` turns it into the sun's angle above the equator, and `sunlight` works out who sees it on flattened ground.
+  Until 24 Dec 2026 it was taken as is, which put Saturn's night up to 5° off; those stored stretches (`moons:`) are no longer read (`moons2:`). Orbits are circles through the moon in its plane, so not for Nereid.
 - **What only one planet has** goes in `Giant.extras` (`Extra` in `giants.ts`): a switch, a note, a legend and a `draw` that returns
   lines on the clouds, lines in space, labels or a `Fog`. The panel, all three views and saved settings (`extras`) pick it up.
 - **Saturn's extras** (`python -I scripts/gen-saturn.py <download folder> [folder with cdflib]` rebuilds `src/saturn.gen.ts`):

@@ -316,7 +316,7 @@ $$EOE
     expect(body.moons.map((m) => m.name)).toEqual(['Miranda', 'Ariel', 'Umbriel', 'Titania', 'Oberon']);
     expect(body.moons[0].track[0][1]).toBe(147);
     expect(Math.abs(body.moons[0].track[0][3] - 149598)).toBeLessThanOrEqual(1);
-    expect(body.sun[0].slice(1, 3)).toEqual([-81, 74.7]);
+    expect(body.sun[0].slice(1, 3)).toEqual([-81, 74.01]);
     expect(new URL(calls.find((u) => u.includes('horizons'))).searchParams.get('QUANTITIES')).toBe("'14,15,20'");
     mod.cache.clear();
     await api('/api/moons?body=uranus&time=2026-12-23T05:00:00Z');
