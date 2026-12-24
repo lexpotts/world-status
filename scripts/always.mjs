@@ -33,7 +33,7 @@ async function keep({ name, port, args }, running) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const vite = 'node_modules/vite/bin/vite.js', running = new Set();
+  const vite = fileURLToPath(new URL('./bin/vite.js', import.meta.resolve('vite/package.json'))), running = new Set();
   const stop = () => { for (const c of running) c.kill(); process.exit(0); };
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, stop);
   await new Promise((r) => spawn(process.execPath, [vite, 'build', '--logLevel', 'warn'], { stdio: 'inherit' }).once('exit', r)); // if it fails, the last build is served

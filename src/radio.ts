@@ -22,10 +22,11 @@ export function toggleRadio(url: string, changed: () => void) {
     me.addEventListener('error', () => to('failed'));
     me.src = url;
     me.play().catch(() => to('failed'));
+    setTimeout(() => { if (playing === now && now.state === 'connecting' && !me.currentTime) { me.pause(); me.removeAttribute('src'); me.load(); to('failed'); } }, 20_000);
   }
   changed();
 }
-const STATE = { connecting: 'connecting…', playing: 'playing', failed: 'didn’t answer; it may be off the air' };
+const STATE = { connecting: 'connecting…', playing: 'playing', failed: 'won’t play here: off the air, or it only allows its own player' };
 export function radioCard(r: Row): string {
   const list = (r.stations ?? []) as Station[], where = [r.region, r.country].filter(Boolean).map((x) => esc(String(x))).join(', ');
   return `<b>${list.length === 1 ? 'Radio station' : `${r.n} radio stations`}</b> <span class="dim">${where}${r.vague ? ' · place not known' : ''}</span>
