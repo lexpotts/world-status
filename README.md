@@ -137,6 +137,13 @@ speed, but where it points is only known around the 1989 flyby and, roughly, Jun
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 
+**The Moon** keeps its photo and height maps, and over them you can color:
+- **Ground temperature** at the selected hour, from noon heat of about 115 °C to −180 °C before dawn.
+- **Where ice could last** near the poles, **magnetic patches**, **gravity**, **crust thickness**, and **iron, titanium and thorium** in the soil.
+
+Also on the Moon: its phase and the edge of the side facing Earth, craters made since 2009, moonquakes the Apollo stations felt, impact flashes
+NASA filmed (2005–2020), its wake in the solar wind (Globe view), and charts of temperature through a Moon day, its thin air, and moonquakes by month.
+
 **Venus** keeps its radar maps, and over them you can color:
 - **Clouds in ultraviolet** and **cloud-top temperature**: real pictures from Japan's Akatsuki, the one closest to the selected
   time, from December 2015 on (one button shows the giant wave of 7 December 2015). Only what the spacecraft could see is filled in.

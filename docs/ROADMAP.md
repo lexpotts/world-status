@@ -174,7 +174,7 @@ source and date. Missing places must not look like proof that nothing is there.
   Fletcher's Juno MWR local maps and Gemini/TEXES temperatures on GitHub. Ask the author first.
   Saturn, Uranus and Neptune are done (field, winds, temperature by latitude and depth, Saturn's upper atmosphere, Uranus by height
   from JWST; for Saturn alone its magnetic bubble, Enceladus's gas, auroras and lightning storms; for Uranus alone its field and auroras by date, magnetic bubble and cooling;
-  for Neptune alone its auroras, magnetic bubble, clouds by year, dark spots and heat pictures). Jupiter could get the same Voyager temperature map (`VG_2001/JUPITER`, same format). Venus is done too (cloud pictures by date, wind, ground air, volcanoes, crust, balloons, probes), and Mars (temperature, pressure, dust, field, water, crust, frost, quakes, Curiosity's weather). Possible additions,
+  for Neptune alone its auroras, magnetic bubble, clouds by year, dark spots and heat pictures). Jupiter could get the same Voyager temperature map (`VG_2001/JUPITER`, same format). The Moon is done (temperature by the hour, ice, magnetic patches, gravity, crust, metals, moonquakes, flashes, new craters, thin air, wake). Venus is done too (cloud pictures by date, wind, ground air, volcanoes, crust, balloons, probes), and Mars (temperature, pressure, dust, field, water, crust, frost, quakes, Curiosity's weather). Possible additions,
   all CC BY 4.0: Cassini CIRS temperatures of Saturn's stratosphere (Mendeley 10.17632/nmmxfvhgh4.1; its site
   blocks scripts, so download it by hand), Titan's temperatures (10.17632/f3b9zj96tm).
   No license stated, ask first: Fletcher's Voyager, CassiniCIRS and NeptuneSolstice repositories.
@@ -350,7 +350,7 @@ None of these block phase 0.
 | Lander and orbiting satellite paths | Partial: landing sites and ±1 h orbiter tracks | 0, 5.3 |
 | Historical data | Open | 5.6 |
 | Detailed place names | Partial: short lists | 5.1 |
-| Magnetic, temperature, radio | Partial: the four giant planets, Venus and Mars done | 5.5 |
+| Magnetic, temperature, radio | Partial: the four giant planets, the Moon, Venus and Mars done | 5.5 |
 | Rings and moons | Partial: 14 moons, the giant planets and their main rings; no view of moons in orbit | 5.7 |
 
 ### The Sun

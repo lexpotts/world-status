@@ -152,6 +152,18 @@ export function ringMesh(inner: number, outer: number, around = 180, across = 8)
   }
   return { vertexCount: indices.length, positions, indices, texCoords };
 }
+/** The ground from `from`° to a pole, which web map tiles leave out, for the same trick: the picture is a whole-world one, north first. */
+export function capMesh(pole: 1 | -1, from = 84.9, around = 120, down = 6) {
+  const cols = around + 1, positions = new Float64Array((down + 1) * cols * 3), texCoords = new Float32Array((down + 1) * cols * 2), indices = new Uint32Array(around * down * 6);
+  let k = 0;
+  for (let i = 0; i <= down; i++) for (let j = 0; j <= around; j++) {
+    const o = i * cols + j, lat = pole * (from + ((90 - from) * i) / down);
+    positions.set([(j / around) * 360 - 180, lat, 3000], o * 3); // a little up, clear of the globe
+    texCoords.set([j / around, (90 - lat) / 180], o * 2);
+    if (i && j) indices.set([o - cols, o - cols - 1, o - 1, o - cols, o - 1, o], (k++) * 6);
+  }
+  return { vertexCount: indices.length, positions, indices, texCoords };
+}
 export function paintRings(r: RingSheet): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = r.steps; c.height = 2;

@@ -20,15 +20,16 @@ src/main.ts          App shell: map, deck overlay, panel, time control, planets 
 src/layers.ts        Core layer definitions (aircraft, ships, satellites, fires, quakes, events, wind, rasters)
 src/earth-extra.ts   Second-wave layers (aurora, space weather, volcanoes, temperature, ice, imagery, geophysics)
 src/planets.ts       Other worlds: USGS map list, landmarks, usgs:// tile protocol
-src/giants.ts        Shared by the worlds with measurements (giant planets, Venus, Mars): field lines and strength, measured maps, rings
+src/giants.ts        Shared by the worlds with measurements (giant planets, the Moon, Venus, Mars): field lines and strength, measured maps, rings
 src/orbits.ts        Moons' orbits, night side and sunlight on the giant planets
 src/depths.ts        Temperature by depth chart (Saturn, Uranus, Neptune)
 src/saturn.ts        Only Saturn: magnetic bubble, Enceladus's gas, auroras, lightning storms; src/saturn.gen.ts is generated
 src/uranus.ts        Only Uranus: field by date, auroras, magnetic bubble, cooling; src/uranus.gen.ts is from scripts/gen-uranus.py
 src/neptune.ts       Only Neptune: field by date, auroras, bubble, clouds, dark spots, heat; src/neptune.gen.ts is from scripts/gen-neptune.py
 src/mars.ts          Mars: calendar, weather and ground maps, frost, quakes, charts; src/mars.gen.ts and public/mars/*.bin are from scripts/gen-mars.py
+src/moon.ts          The Moon: sun and Earth position, temperature by the hour, maps, moonquakes, flashes, wake, charts; src/moon.gen.ts and public/moon/ are from scripts/gen-moon.py
 src/venus.ts         Venus: sun position, cloud pictures by date, ground air, volcanoes, balloons, charts; src/venus.gen.ts and public/venus/ are from scripts/gen-venus.py
-src/bubble.ts        Lines for a planet's magnetic bubble and shock (Saturn, Uranus, Neptune, Venus, Mars)
+src/bubble.ts        Lines for a planet's magnetic bubble and shock (Saturn, Uranus, Neptune, the Moon, Venus, Mars)
 src/outer.ts         Saturn, Uranus, Neptune: fields, winds, rings, JWST chart; src/outer.gen.ts is generated
 src/jupiter.ts       Jupiter: field (JRM33), measured maps, cloud map dates, Galileo probe charts; src/jupiter.gen.ts is generated
 src/geomagnetic.ts   Earth's magnetic field (IGRF-14) and magnetosphere shapes, pure math; src/igrf.gen.ts is generated
@@ -414,10 +415,32 @@ The app fetches the `.bin` files and Curiosity's weather when Mars is first open
   Hot spots in Ganis Chasma (2008-09) are left out: no page we could open gives their coordinates.
 - **Volcano catalog**: version 1 (2022, doi 10.7936/77ps-1s85). Version 2 (2023, doi 10.7936/8xy0-x885) exists, also about 85,000 features;
   its files need fetching by hand from WashU's site.
-- **Unexplained**: one automated screenshot run (balloon button, four scenes loading at once) logged a page error whose text was cut off
-  (`at Generator.next`). The picture was right and later repeats were clean. If it comes back, keep the full text.
+- **Unexplained**: twice, the first automated screenshot run after a code change logged a page error from the map library's loader
+  (`maplibre-gl.js`, `at Generator.next`), its start cut off. The pictures were right and repeats were clean. The script now keeps the full text.
 - **Solar wind boundary**: the shock's focus and shape are from Garnier et al. 2026 and its size from Zhang et al. 2007 (read in search results and
   that preprint, not the original). The inner edge, 1.1 radii, is read off the middle of a plot in the preprint; behind the planet it is just a tube.
+
+## The Moon
+
+`python scripts/fetch-moon.py <folder>` (about 4.5 GB passes through, a few minutes; needs `numpy`), then
+`python scripts/gen-moon.py <folder>` (also `pypdf`, under a minute) rebuild `src/moon.gen.ts` and `public/moon/`.
+- **Sun and Earth overhead** (`moonSky`): the largest terms from Meeus, no Horizons requests; tests hold them to 0.1°. `World.sunTrack` as for Venus.
+- **Temperature**: Diviner's averages by local hour, 1° and one hour, blended between hours. No seasons and no eclipses. Time of day runs the usual way
+  (later to the east), the opposite of Venus.
+- **Ice**: Diviner's computed depth at which ice would last a billion years. We show the share of 240 m triangles where that is 1 m or less, on
+  4 km squares. The data is a square of about 300 km each way from the pole, so its corners reach 76° and its sides only 80°.
+- **Poles in Globe view**: map tiles stop at 85° and MapLibre stretches their last row to the pole. For colored measurements, on every world, `capMesh`
+  draws the last 5° apart. The base photos are still stretched there.
+- **Magnetic field**: from the spherical harmonic model at the average radius, not at the real height of the ground.
+- **Gravity**: GRAIL to degree 180, without the average and the flattening. **Crust**: one of the several models Kim et al. say fit (38.5 km average).
+- **Metals**: Lunar Prospector 2° squares, smoothed with their neighbors because single squares are noisy (iron oxide over 25% in 62 of 11,306).
+- **Moonquakes**: A and M in the catalog are counted as deep, C as impacts, H as shallow; the rest is "not sorted". Depths the catalog marks as assumed are left out,
+  and so is the one shallow moonquake without a place.
+- **Impact flashes**: read from NASA's PDF. 23 have no place in it and one may be a satellite; both are left out. The list stops in November 2020. ESA's
+  NELIOTA (192 flashes, 2017 to 2023) could extend it: its site didn't answer.
+- **New craters**: 21 from one 2026 study, not all that LRO has found.
+- **Wake and Earth's magnetic tail**: a sketch. "Inside the tail" means within 22° of full Moon, "near the edge" within 34°, from the tail's usual width.
+- **LADEE's air**: averages 40 to 80 km up; hours with under 200 readings are left out.
 
 ## Data dates
 
