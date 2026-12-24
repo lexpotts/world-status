@@ -110,12 +110,12 @@ let remote: Remote | null = null;
 const selectedMs = () => state.time?.getTime() ?? null;
 const imageDay = (id: string) => {
   const ranges = rangesOf(id, remote, Date.now());
-  const d = ranges && imageryDay(ranges, selectedMs(), Date.now());
+  const d = ranges && imageryDay(ranges, selectedMs(), Date.now(), id);
   return d == null ? undefined : imageryIso(d, DATES[id].step);
 };
 const imageSource = (id: string) => {
   const ranges = rangesOf(id, remote, Date.now());
-  return imagerySource(id, remote, ranges && imageryDay(ranges, selectedMs(), Date.now()));
+  return imagerySource(id, remote, ranges && imageryDay(ranges, selectedMs(), Date.now(), id));
 };
 const ctx = (): Ctx => ({
   imageDay, imageSource,

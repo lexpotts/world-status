@@ -208,6 +208,21 @@ const air = feedLayer({
   tip: (r, now) => `<b>${r.pm25 != null ? `${r.pm25} µg/m³` : 'No reading of'} fine dust</b><br>${r.doubt ? 'Sensors around it read far less, so this one is probably broken' : `${dustStep(r.pm25)[2]}, if it stayed like this all day`}<br>${dim(line(r.country && `volunteer sensor, ${esc(r.country)}`, r.t != null && since(now - r.t)))}`,
 });
 
+// ---------------------------------------------------------------- power
+const FUEL: Record<string, [RGBA, string]> = {
+  Coal: [[150, 120, 105, 235], 'coal'], Gas: [[255, 150, 90, 235], 'gas'], Oil: [[190, 70, 60, 235], 'oil'], Nuclear: [[205, 120, 255, 250], 'nuclear'], Hydro: [[80, 160, 255, 235], 'water'],
+  Wind: [[150, 235, 225, 235], 'wind'], Solar: [[255, 220, 80, 235], 'sun'], Biomass: [[120, 200, 100, 235], 'plants and waste'], Geothermal: [[255, 110, 170, 235], 'heat of the ground'], Other: [[160, 165, 175, 235], 'other'],
+};
+const fuelOf = (r: Row) => FUEL[({ Waste: 'Biomass', Petcoke: 'Oil' } as Record<string, string>)[r.fuel] ?? r.fuel] ?? FUEL.Other;
+const plants = feedLayer({
+  id: 'power-plants', feed: 'plants', name: 'Power plants (2021)', group: 'Land & people',
+  desc: 'About 17,000 power plants of 10 megawatts or more, by what they run on; a larger dot makes more power. The list ends in 2021 and many entries are older, so newer solar and wind farms are missing.',
+  source: { label: 'Global Power Plant Database v1.3, World Resources Institute (CC BY 4.0)', url: 'https://datasets.wri.org/datasets/global-power-plant-database' }, history: 'Fixed list from June 2021.', refreshMs: 30 * DAY,
+  legend: chips(Object.values(FUEL)), pick: (rows) => [...rows].sort((a, b) => (b.mw ?? 0) - (a.mw ?? 0)),
+  count: (r) => `${fmt(r.length)} plants`, color: (r) => fuelOf(r)[0], size: (r) => 1.6 + Math.min(9, Math.sqrt(r.mw ?? 0) / 9),
+  tip: (r) => `<b>${esc(r.name)}</b><br>${line(`runs on ${fuelOf(r)[1]}`, r.mw != null && `${fmt(Math.round(r.mw))} MW`)}<br>${dim(line(r.country && esc(r.country), r.since && `running since ${r.since}`, r.owner && esc(r.owner)))}`,
+});
+
 // ---------------------------------------------------------------- space
 const FRESH = 365 * DAY;
 const fireballs = feedLayer({
@@ -229,4 +244,4 @@ const launches = feedLayer({
   tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
 });
 
-export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, rivers, disasters, air, ocean, fireballs, launches];
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, rivers, disasters, air, ocean, plants, fireballs, launches];

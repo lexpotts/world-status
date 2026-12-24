@@ -25,6 +25,8 @@ export interface Dates {
   to?: number;
   /** A growing dataset runs this far behind. */
   lag?: number;
+  /** Daily imagery: days that need this much longer than the others to fill in; live waits for them. */
+  wait?: number;
   /** How exact a date is worth showing. */
   step?: 'month' | 'day' | 'time';
   /** The moment loaded data is really from, when it says so. */
@@ -44,7 +46,7 @@ export const DATES: Record<string, Dates> = {
   military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), rivers: FEED('rivers'), 'air-sensors': FEED('air'), sigmets: FEED('sigmets'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
   disasters: { from: D('2015-01-01') }, fireballs: { from: D('1988-04-15') }, launches: ANY('Any date, and 30 days ahead'),
   ...Object.fromEntries(Object.keys(GIBS_DATED).map((id) => [id, DAILY])),
-  'merra-t': { step: 'month' },
+  'merra-t': { step: 'month' }, chlorophyll: { step: 'day', wait: DAY },
   aircraft: { archive: 'aircraft', last: 0 }, ships: { archive: 'ships', last: 0 },
   'vessel-traffic': { from: D('2012-01-01'), lag: 4 * DAY, step: 'day' },
   'sat-stations': { archive: 'tle:stations', last: 14 * DAY }, 'sat-visual': { archive: 'tle:visual', last: 14 * DAY },
@@ -62,6 +64,7 @@ export const DATES: Record<string, Dates> = {
   'field-lines': { from: D('1900-01-01'), to: D('2030-01-01') },
   globaltemp: { from: D('1850-01-01'), lag: 45 * DAY, step: 'month', dataTime: (d, t) => [...d.months].reverse().find((m: [number, number]) => m[0] <= t)?.[0] },
   'seaice-card': { from: D('1978-10-26'), lag: 2 * DAY, step: 'day', dataTime: (d) => d.north?.date },
+  population: FIXED('2020 estimate'), croplands: FIXED('Year 2000'), pastures: FIXED('Year 2000'), 'power-plants': FIXED('2021 list'),
   nightlights: FIXED('2016 composite'), s2cloudless: FIXED('2023 mosaic'), bluemarble: FIXED('2004 mosaic'), 'ice-velocity': FIXED('Multi-year mosaic'),
   elevation: FIXED('Fixed dataset'), terrain3d: FIXED('Fixed dataset'), magnetic: FIXED('Fixed dataset'), gravity: FIXED('Fixed dataset'),
   plates: FIXED('2003 model'), graticule: FIXED('Fixed'), meridians: FIXED('Fixed'),
@@ -99,9 +102,9 @@ const dayOf = (t: number) => Math.floor(t / DAY) * DAY;
  * The day of satellite imagery to show. A chosen time gets exactly its own day or nothing. Live gets the
  * newest day there is, but not today's: daily mosaics are still filling in.
  */
-export function imageryDay(ranges: Range[], time: number | null, now: number): number | null {
+export function imageryDay(ranges: Range[], time: number | null, now: number, id = ''): number | null {
   if (time != null) { const d = dayOf(time); return ranges.some(([a, b]) => d >= a && d < b) ? d : null; }
-  const cap = dayOf(now); // days before this one
+  const cap = dayOf(now) - (DATES[id]?.wait ?? 0); // days before this one
   for (let i = ranges.length - 1; i >= 0; i--) if (ranges[i][0] < cap) return dayOf(Math.min(ranges[i][1], cap) - 1);
   return null;
 }
@@ -135,7 +138,7 @@ export function shownTime(id: string, ranges: Range[] | null, time: number | nul
   if (!d || d.fixed || d.any) return null;
   if (data != null && d.dataTime) { const s = d.dataTime(data, t); if (s != null) return s; }
   if (!ranges) return null;
-  if (GIBS_DATED[id]) return imageryDay(ranges, time, now);
+  if (GIBS_DATED[id]) return imageryDay(ranges, time, now, id);
   if (covers(ranges, t)) return t;
   // The source runs behind: it shows its newest.
   const end = ranges[ranges.length - 1][1];
@@ -182,7 +185,7 @@ export function dateInfo(id: string, remote: Remote | null, time: number | null,
   if (shown == null) {
     if (!ranges) return { ranges, shown, state: note ? 'missing' : 'current', jump: null };
     // A live feed that is down can still offer what was recorded. A gap the ranges don't know about offers nothing.
-    const from = !covers(ranges, t) || (daily && imageryDay(ranges, time, now) == null) ? ranges
+    const from = !covers(ranges, t) || (daily && imageryDay(ranges, time, now, id) == null) ? ranges
       : time == null && d.archive && note !== 'needs API key' ? remote?.archive[d.archive] ?? [] : [];
     return { ranges, shown, state: 'missing', jump: nearestTime(from, t, daily, d.settle) };
   }

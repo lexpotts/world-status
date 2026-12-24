@@ -2,6 +2,7 @@
 // temperature, sea ice + ice flow, more imagery, geophysics and terrain.
 import { IconLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA } from './types';
+import { LAND_LAYERS } from './earth-land';
 import { esc, fmt, gibsDaily, GIBS_SRC, json, legendRamp, paletteLegend, ramp } from './util';
 
 const DAY = 86400_000;
@@ -478,6 +479,7 @@ export const EXTRA_LAYERS: LayerDef[] = [
   gfsT2m, ...temperatureRasters, globalTemp,
   seaIceCard, ...iceRasters,
   windSpeed, ozone, ozoneSat,
+  ...LAND_LAYERS,
   ...imagery,
   ...geophysics,
 ];

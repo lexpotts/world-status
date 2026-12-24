@@ -28,6 +28,12 @@ describe('satellite days', () => {
     expect(imageryIso(imageryDay(terra, null, now)!)).toBe('2026-12-02');
     expect(imageryIso(imageryDay([[T('2020-01-01'), T('2026-12-23')]], null, now)!)).toBe('2026-12-21');
   });
+  test('a layer that fills in slowly waits a day longer live, but not for a chosen day', () => {
+    const all: [number, number][] = [[T('2020-01-01'), T('2026-12-26')]];
+    const gap = imageryDay(all, null, now)! - imageryDay(all, null, now, 'chlorophyll')!;
+    expect(gap).toBe(86400_000);
+    expect(imageryIso(imageryDay(all, T('2026-12-21T05:00Z'), now, 'chlorophyll')!)).toBe('2026-12-21');
+  });
   test('a chosen time gets its own day or nothing', () => {
     expect(imageryIso(imageryDay(terra, T('2026-12-02T23:00Z'), now)!)).toBe('2026-12-02');
     expect(imageryDay(terra, T('2026-12-03T00:00Z'), now)).toBeNull();

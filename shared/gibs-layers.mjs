@@ -18,6 +18,13 @@ export const GIBS_DATED = {
   'merra-t': ['MERRA2_2m_Air_Temperature_Monthly', 6],
   'sea-ice': ['GHRSST_L4_MUR_Sea_Ice_Concentration', 7],
   so2: ['OMI_SO2_Middle_Troposphere', 6],
+  vegetation: ['VIIRS_NOAA20_NDVI_8Day', 8],
+  'soil-moisture': ['SMAP_L4_Analyzed_Root_Zone_Soil_Moisture', 6],
+  disturbance: ['OPERA_L3_DIST-ALERT-HLS_Color_Index', 12],
+  'nightlights-daily': ['VIIRS_NOAA20_GapFilled_BRDF_Corrected_DayNightBand_Radiance', 8],
+  'flood-water': ['VIIRS_Combined_Flood_3-Day', 9],
+  chlorophyll: ['VIIRS_NOAA20_Chlorophyll_a', 7],
+  salinity: ['SMAP_L3_Sea_Surface_Salinity_CAP_8Day_RunningMean', 6],
 };
 
 // Satellites fail and retire (Terra's daily images stop on 2 December 2026). The same product from another
@@ -28,6 +35,9 @@ export const GIBS_BACKUP = {
   'truecolor-viirs': [['VIIRS_NOAA21_CorrectedReflectance_TrueColor', 9, 'NOAA-21']],
   cloudtop: [['MODIS_Aqua_Cloud_Top_Temp_Day', 6, 'Aqua']],
   snow: [['MODIS_Aqua_NDSI_Snow_Cover', 8, 'Aqua'], ['VIIRS_NOAA20_NDSI_Snow_Cover', 8, 'NOAA-20']],
+  vegetation: [['VIIRS_NOAA21_NDVI_8Day', 8, 'NOAA-21']],
+  'nightlights-daily': [['VIIRS_NOAA21_GapFilled_BRDF_Corrected_DayNightBand_Radiance', 8, 'NOAA-21']],
+  chlorophyll: [['VIIRS_NOAA21_Chlorophyll_a', 7, 'NOAA-21']],
   lst: [['MODIS_Aqua_Land_Surface_Temp_Day', 7, 'Aqua']],
 };
 /** Every GIBS product that can serve an app layer, preferred first. */

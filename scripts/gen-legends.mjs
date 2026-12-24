@@ -20,10 +20,28 @@ const GIBS = {
   GHRSST_L4_MUR_Sea_Ice_Concentration: null,
   'GOES-East_ABI_Band13_Clean_Infrared': null,
   MERRA2_2m_Air_Temperature_Monthly: null,
+  VIIRS_NOAA20_NDVI_8Day: 'Vegetation Indices',
+  SMAP_L4_Analyzed_Root_Zone_Soil_Moisture: 'Soil Moisture',
+  VIIRS_NOAA20_GapFilled_BRDF_Corrected_DayNightBand_Radiance: 'Radiance',
+  VIIRS_NOAA20_Chlorophyll_a: 'Chlorophyll',
+  SMAP_L3_Sea_Surface_Salinity_CAP_8Day_RunningMean: 'Sea Surface Salinity',
+  GPW_Population_Density_2020: null,
+  Agricultural_Lands_Croplands_2000: null,
+  Agricultural_Lands_Pastures_2000: null,
 };
 const STOPS = 9;
 // Where GIBS's own labels read badly in three slots.
-const LABELS = { MODIS_Terra_NDSI_Snow_Cover: ['0', '50', '100 % snow'] };
+const LABELS = {
+  MODIS_Terra_NDSI_Snow_Cover: ['0', '50', '100 % snow'],
+  VIIRS_NOAA20_NDVI_8Day: ['0 bare', '0.4', '1 dense'],
+  SMAP_L4_Analyzed_Root_Zone_Soil_Moisture: ['0 dry', '35', '70+ % water'],
+  VIIRS_NOAA20_GapFilled_BRDF_Corrected_DayNightBand_Radiance: ['dark', '10', '38+ nW/(cm² sr)'],
+  VIIRS_NOAA20_Chlorophyll_a: ['0.01', '0.45', '20+ mg/m³'],
+  SMAP_L3_Sea_Surface_Salinity_CAP_8Day_RunningMean: ['30', '35', '40+ g/kg'],
+  GPW_Population_Density_2020: ['1', '60', '1,000+ per km²'],
+  Agricultural_Lands_Croplands_2000: ['10', '55', '100 %'],
+  Agricultural_Lands_Pastures_2000: ['10', '55', '100 %'],
+};
 
 const unescape = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n));

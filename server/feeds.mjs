@@ -144,6 +144,14 @@ export function parseAir(j) {
     return all.length > 4 && middle(all) < r.pm25 / 5 ? { ...r, doubt: true } : r;
   });
 }
+/** WRI's list of power plants; those under 10 MW (half of them) are left out. */
+export function parsePlants(csv) {
+  const [head, ...rows] = csv.trim().split(/\r?\n/).map(csvLine), at = Object.fromEntries(head.map((k, i) => [k, i]));
+  return rows.map((r) => ({
+    id: r[at.gppd_idnr], lon: r[at.longitude], lat: r[at.latitude], name: r[at.name], country: str(r[at.country_long]), fuel: str(r[at.primary_fuel]),
+    mw: round(num(r[at.capacity_mw]) ?? 0, 10), since: Math.round(num(r[at.commissioning_year]) ?? 0) || null, owner: str(r[at.owner]),
+  })).filter((p) => p.mw >= 10);
+}
 /** Finland's open ship positions → the relay's ship rows [mmsi, lon, lat, sog, cog, heading, tMs]. */
 export const parseFinnishShips = (j) => j.features.map(({ mmsi, geometry: g, properties: p }) => {
   const cog = p.cog < 360 ? p.cog : null;
@@ -205,6 +213,8 @@ export const FEEDS = {
     } },
   fireballs: { ttl: DAY, persist: true,
     load: async ({ get }) => parseFireballs(await (await get('https://ssd-api.jpl.nasa.gov/fireball.api?req-loc=true')).json()) },
+  plants: { ttl: 365 * DAY, persist: true, // a finished list: version 1.3, June 2021
+    load: async ({ get }) => parsePlants(await (await get('https://raw.githubusercontent.com/wri/global-power-plant-database/master/output_database/global_power_plant_database.csv')).text()) },
   launches: { ttl: H, history: 'source',
     // Whole months, kept: the source allows 15 requests an hour.
     load: async ({ get, cached, t }) => {

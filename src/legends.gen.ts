@@ -270,6 +270,150 @@ export const PALETTES: Record<string, { stops: string[]; labels: string[] }> = {
       "≥ 37 °C"
     ]
   },
+  "VIIRS_NOAA20_NDVI_8Day": {
+    "stops": [
+      "#f1ecec",
+      "#e1d2c6",
+      "#b4a596",
+      "#a18063",
+      "#96ba20",
+      "#56a101",
+      "#2e8000",
+      "#006400",
+      "#001801"
+    ],
+    "labels": [
+      "0 bare",
+      "0.4",
+      "1 dense"
+    ]
+  },
+  "SMAP_L4_Analyzed_Root_Zone_Soil_Moisture": {
+    "stops": [
+      "#ffa200",
+      "#ffee00",
+      "#7dbe00",
+      "#009e3e",
+      "#00ffff",
+      "#0047ff",
+      "#0000b7",
+      "#101064",
+      "#505050"
+    ],
+    "labels": [
+      "0 dry",
+      "35",
+      "70+ % water"
+    ]
+  },
+  "VIIRS_NOAA20_GapFilled_BRDF_Corrected_DayNightBand_Radiance": {
+    "stops": [
+      "#070707",
+      "#535353",
+      "#787878",
+      "#8f8f8f",
+      "#a6a6a6",
+      "#bcbcbc",
+      "#d2d2d2",
+      "#e9e9e9",
+      "#ffffff"
+    ],
+    "labels": [
+      "dark",
+      "10",
+      "38+ nW/(cm² sr)"
+    ]
+  },
+  "VIIRS_NOAA20_Chlorophyll_a": {
+    "stops": [
+      "#93006c",
+      "#3300cc",
+      "#0050ff",
+      "#00f5ff",
+      "#00ff0f",
+      "#f8ff00",
+      "#ff8300",
+      "#ff0700",
+      "#690000"
+    ],
+    "labels": [
+      "0.01",
+      "0.45",
+      "20+ mg/m³"
+    ]
+  },
+  "SMAP_L3_Sea_Surface_Salinity_CAP_8Day_RunningMean": {
+    "stops": [
+      "#5d0591",
+      "#021981",
+      "#37b2b3",
+      "#4adc60",
+      "#439700",
+      "#dfce00",
+      "#af1300",
+      "#8e5655",
+      "#cccccc"
+    ],
+    "labels": [
+      "30",
+      "35",
+      "40+ g/kg"
+    ]
+  },
+  "GPW_Population_Density_2020": {
+    "stops": [
+      "#fff2d1",
+      "#ffe3b6",
+      "#fed59a",
+      "#fabc60",
+      "#fba54a",
+      "#fb8138",
+      "#f35228",
+      "#da2122",
+      "#bd0026"
+    ],
+    "labels": [
+      "1",
+      "60",
+      "1,000+ per km²"
+    ]
+  },
+  "Agricultural_Lands_Croplands_2000": {
+    "stops": [
+      "#fff7e2",
+      "#fddcb1",
+      "#fbb87b",
+      "#f89348",
+      "#ec6f20",
+      "#d6560f",
+      "#bc3f02",
+      "#923203",
+      "#6b2704"
+    ],
+    "labels": [
+      "10",
+      "55",
+      "100 %"
+    ]
+  },
+  "Agricultural_Lands_Pastures_2000": {
+    "stops": [
+      "#f7fcf5",
+      "#d6ecd0",
+      "#aad8a7",
+      "#7cc482",
+      "#51ab60",
+      "#32914a",
+      "#177735",
+      "#0b5d27",
+      "#00451b"
+    ],
+    "labels": [
+      "10",
+      "55",
+      "100 %"
+    ]
+  },
   "rainviewer": {
     "stops": [
       "#cec087",
