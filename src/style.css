@@ -289,7 +289,7 @@ body.sun #time-hint { display: none; } /* Earth layer notes */
 a.icon { display: inline-flex; align-items: center; justify-content: center; color: var(--text); text-decoration: none; }
 
 .vessel-details { margin-top: 6px; display: grid; gap: 1px; font-size: 12px; }
-.vessel-details .dim { display: inline-block; min-width: 78px; }
+.vessel-details > div > .dim:first-child { display: inline-block; min-width: 78px; }
 
 /* Mission history timeline (other worlds) */
 #missions .tl { display: flex; flex-direction: column; gap: 1px; margin-top: 2px; }

@@ -12,6 +12,7 @@ import type { Ctx, RasterDef } from '../../src/types';
 import { decodeGrib2 } from '../../server/grib2.mjs';
 import { gunzipSync } from 'node:zlib';
 import { FEEDS, normalizeRows } from '../../server/feeds.mjs';
+import { parseAirframe, parseRoute } from '../../server/flights.mjs';
 import { ACARTIA_URL, inatUrl, parseReports, parseSightings, parseTags, SIGHTING_TAXA } from '../../server/marine.mjs';
 
 const UA = { headers: { 'User-Agent': 'world-status contract tests' } };
@@ -215,6 +216,11 @@ describe('point feeds', () => {
     for (const f of rows.length ? fields : []) expect(rows.filter((r) => r[f] != null).length / rows.length, `${id}.${f} mostly missing`).toBeGreaterThan(0.3);
   }, 60_000);
 });
+
+test('adsbdb: route and airframe fields', async () => {
+  expect(parseRoute(await getJson('https://api.adsbdb.com/v0/callsign/DLH400'))).toMatchObject({ from: { code: 'FRA' }, to: { code: 'JFK' } });
+  expect(parseAirframe(await getJson('https://api.adsbdb.com/v0/aircraft/3c4b28'))).toMatchObject({ reg: 'D-ABYH' });
+}, 30_000);
 
 describe('tiles from other providers', () => {
   test.each([

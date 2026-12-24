@@ -58,6 +58,7 @@ moment where its source has history:
 | Layer | Source | History |
 | --- | --- | --- |
 | Aircraft | OpenSky Network | relay archive: hourly while it runs, kept 7 days |
+| Type, owner and usual route of a clicked aircraft | adsbdb.com | not stored |
 | Ships | aisstream.io | relay archive: every 30 min while AIS is connected, kept 7 days |
 | Satellites, orbit trails, past/next path of a selected satellite | CelesTrak TLEs, propagated with satellite.js | last ~2 weeks (computed) |
 | Aurora forecast | NOAA SWPC OVATION | relay archive, recorded while it runs |

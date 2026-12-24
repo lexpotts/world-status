@@ -5,6 +5,7 @@ import http from 'node:http';
 import { decodeGrib2 } from './grib2.mjs';
 import { Store } from './store.mjs';
 import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
+import { CALLSIGN, fits, parseAirframe, parseRoute } from './flights.mjs';
 import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from './vessels.mjs';
 import { IdentityStore } from './identities.mjs';
 import { presentAt, SOL0, SOL_MS } from '../shared/missions.mjs';
@@ -1391,6 +1392,20 @@ export const routes = {
     const icao = (q.get('icao24') ?? '').toLowerCase();
     if (!/^[0-9a-f]{6}$/.test(icao)) throw new BadRequest('icao24 must be 6 hex digits');
     return [identities().aircraft(icao) ?? { icao24: icao, unknown: true }, 0];
+  },
+  // Where a flight usually goes and what the aircraft is. Unknown ones are remembered too, so they aren't asked for again and again.
+  '/api/flight': async (q) => {
+    const icao = (q.get('icao24') ?? '').toLowerCase(), call = (q.get('callsign') ?? '').trim().toUpperCase(), at = [parseFloat(q.get('lon')), parseFloat(q.get('lat'))];
+    if (!/^[0-9a-f]{6}$/.test(icao)) throw new BadRequest('icao24 must be 6 hex digits');
+    if (call && !CALLSIGN.test(call)) throw new BadRequest('bad callsign');
+    const ask = (path, parse) => cached(`adsbdb:${path}`, 6 * H, async () => {
+      const r = await upstream(`https://api.adsbdb.com/v0/${path}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15_000) });
+      if (r.status === 404 || r.status === 400) return null;
+      if (!r.ok) throw new Error(`adsbdb: HTTP ${r.status}`);
+      return parse(await r.json());
+    });
+    const [route, airframe] = await Promise.all([call ? ask(`callsign/${call}`, parseRoute) : null, ask(`aircraft/${icao}`, parseAirframe)]);
+    return [{ icao24: icao, airframe, route, fits: route && at.every(Number.isFinite) ? fits(route, at) : null }, 300];
   },
   '/api/admin': async () => [await adminStatus(), 0],
   '/api/fires': async (q) => {

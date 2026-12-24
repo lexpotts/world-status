@@ -1,9 +1,10 @@
 import { IconLayer, PathLayer, ScatterplotLayer } from '@deck.gl/layers';
 import * as sat from 'satellite.js';
-import type { AtlasPoint, Ctx, DeckDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
+import type { AtlasLine, AtlasPoint, Ctx, DeckDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
 import { FEED_LAYERS } from './feeds';
+import { flightLines } from './flight';
 import { REFERENCE_LAYERS } from './reference';
 import { LIGHTNING_LAYERS } from './lightning';
 import { MAGNETIC_LAYERS } from './magnetosphere';
@@ -47,7 +48,9 @@ const aircraft: DeckDef<{ time: number; rows: Plane[] }> = {
   history: 'Past times come from the relay archive: one snapshot per hour while it runs, kept 7 days.',
   load: (ctx) => json(`/api/aircraft${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
   count: (d) => `${fmt(d.rows.length)} aircraft`,
-  render: (d, ctx) =>
+  render: (d, ctx) => {
+    const p = ctx.selection?.layer === 'aircraft' ? d.rows.find((x: Plane) => x[0] === ctx.selection!.id) : null, lines = p ? flightLines(p[0], [p[3], p[4]]) : [];
+    return [...(lines.length ? [new PathLayer<(typeof lines)[number]>({ id: 'aircraft:route', data: lines, getPath: (l) => l.path, getColor: (l) => (l.flown ? [255, 255, 255, 210] : [255, 255, 255, 90]), getWidth: 2, widthUnits: 'pixels' })] : []),
     new IconLayer<Plane>({
       id: 'aircraft', data: d.rows, pickable: true,
       iconAtlas: PLANE, iconMapping: ICON_MAP, getIcon: () => 'i',
@@ -58,7 +61,9 @@ const aircraft: DeckDef<{ time: number; rows: Plane[] }> = {
       getColor: (p) => (distress(p) ? [255, 40, 40, 255] : p[6] ? [150, 150, 150, 200] : ramp(ALT_RAMP, p[5] ?? 0)),
       updateTriggers: { getSize: ctx.selection?.id },
       onClick: ({ object }) => ctx.select('aircraft', object?.[0] ?? null),
-    }),
+    })];
+  },
+  atlasLines: (d, ctx) => { const p = ctx.selection?.layer === 'aircraft' ? d.rows.find((x: Plane) => x[0] === ctx.selection!.id) : null; return p ? flightLines(p[0], [p[3], p[4]]).map((l): AtlasLine => ({ coords: l.path, color: [255, 255, 255, l.flown ? 210 : 90], width: 1.5 })) : []; },
   atlas: function* (d) {
     for (const p of d.rows) yield { lon: p[3], lat: p[4], color: p[6] ? [150, 150, 150, 200] : ramp(ALT_RAMP, p[5] ?? 0), size: 1.6 };
   },

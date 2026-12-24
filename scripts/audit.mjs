@@ -89,7 +89,7 @@ const WIDE = `return [...document.querySelectorAll('*')].filter(e=>e.clientWidth
 /** Really click one object of a layer, in the middle of the map, and see whether its card opens. */
 async function click(p, lid) {
   const at = await p.run(`${settle}const l=__ws.overlay._props.layers.flat(9).find(l=>l&&l.props.pickable&&l.id.split(':')[0]==='${lid}'&&l.props.getPosition&&l.props.data.length);if(!l)return null;
-    const all=l.props.data.map((d,i)=>l.props.getPosition(d,{index:i,data:l.props.data,target:[]})).filter(q=>Math.abs(q[1])<60);const q=all[Math.floor(all.length/2)];
+    const all=l.props.data.map((d,i)=>l.props.getPosition(d,{index:i,data:l.props.data,target:[]})).filter(q=>Math.abs(q[1])<60);const q=${lid.startsWith('sat-') ? 'all.sort((a,b)=>Math.abs(a[1])-Math.abs(b[1]))[0]' : 'all[Math.floor(all.length/2)]'}; // satellites: near the equator, or the map can't center on them
     __ws.map.jumpTo({center:[q[0],q[1]],zoom:${lid.startsWith('sat-') ? 1 : 9}});await w(1500);const s=__ws.map.project([q[0],q[1]]),r=__ws.map.getContainer().getBoundingClientRect();return[s.x+r.left,s.y+r.top]`);
   if (!at) return 'nothing to click';
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });

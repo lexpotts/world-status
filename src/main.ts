@@ -27,6 +27,7 @@ import { NEPTUNE, SATURN, URANUS } from './outer';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
 import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { flightCard, setFlight, type Flight } from './flight';
 import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLines, groupNearby, RADIUS_KM, scaleBar, trackPaths, type Craft } from './context';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
@@ -250,7 +251,7 @@ map.on('movestart', () => wind.setPaused(true));
 map.on('moveend', () => wind.setPaused(false));
 atlas.onChange = () => { wind.viewChanged(); updateBodyScale(); };
 // Handy for poking at things from the devtools console during development.
-if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state, overlay, rebuild: () => rebuild() } });
+if (import.meta.env.DEV) Object.assign(window, { __ws: { map, atlas, wind, state, overlay, rebuild: () => rebuild(), select: (layer: string, id: string | number | null) => ctx().select(layer, id) } });
 
 async function loadWind(def: WindDef) {
   setStatus(def.id, { loading: true, error: null });
@@ -1028,6 +1029,17 @@ async function loadAircraftDetails(icao24: string) {
     if (el) el.textContent = `History unavailable (${err.message})`;
   }
 }
+let flightAsked = '';
+/** Type, owner and usual route of the clicked aircraft, and its route on the map. */
+async function loadFlight(p: any[]) {
+  const ask = `icao24=${p[0]}&callsign=${encodeURIComponent((p[1] ?? '').trim())}`;
+  const f = await json<Flight>(`/api/flight?${ask}&lon=${p[3]}&lat=${p[4]}`).catch(() => null); // extras: the card stands without them
+  const el = document.getElementById('flight-details');
+  if (!f || !el || state.selection?.id !== p[0]) return;
+  el.innerHTML = flightCard(f);
+  setFlight(f);
+  if (flightAsked !== ask) { flightAsked = ask; rebuild(); atlas.redraw(); }
+}
 /** Fill the ship card with identity details from the relay (its AIS static data + Global Fishing Watch). */
 async function loadVesselDetails(mmsi: string) {
   try {
@@ -1065,8 +1077,9 @@ function renderSelection() {
   if (sel.layer === 'aircraft') {
     const p = data?.rows.find((r: any) => r[0] === sel.id);
     if (p) {
-      html = tooltip('aircraft', p, data)! + '<div id="aircraft-details" class="dim small">Looking up history…</div>';
+      html = tooltip('aircraft', p, data)! + '<div id="flight-details" class="vessel-details"></div><div id="aircraft-details" class="dim small">Looking up history…</div>';
       loadAircraftDetails(p[0]);
+      loadFlight(p);
       links = [['ADS-B Exchange', `https://globe.adsbexchange.com/?icao=${p[0]}`]];
       if (p[1]) links.push(['FlightAware', `https://www.flightaware.com/live/flight/${encodeURIComponent(p[1])}`]);
     }
