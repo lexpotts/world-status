@@ -331,6 +331,10 @@ rotates 0.02° and counts sharply-changed pixels (real motion that small changes
 3. **Shape on a curved surface.** Screen-sized circles in deck's default (flat) mode offset corners
    along the globe's 3D axes, slicing into the sphere. → `billboard: true` (pins depth to the surface,
    hides far side with a ray test). Quakes over Japan: 136,514 → 941.
+4. **Zoomed in, looking down** (zoom 5 to 11.7, tilt under 20°, Globe only). The two depths differ by far
+   more than any bias (even -32768 changed nothing): over New York at zoom 11, 109 of 579 dot pixels were
+   drawn, and up to 40% of plane icons were missing. → `onlyNearSide()` works out from zoom, tilt and window
+   size when no far side can be on screen; then surface layers skip the depth test. Found 24 Dec 2026.
 
 Satellites keep normal depth (they're at altitude). Don't remove any of this without re-measuring.
 

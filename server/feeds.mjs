@@ -243,6 +243,36 @@ export const parseFinnishShips = (j) => j.features.map(({ mmsi, geometry: g, pro
 }).filter((r) => r[0] > 0 && Math.abs(r[2]) <= 90 && r[6] > 0);
 export const FINNISH_SHIPS = 'https://meri.digitraffic.fi/api/ais/v1';
 
+/** "…, Sunday, December 27, 2026 through Thursday, December 31, 2026 Local": first and last day (null = until further notice). */
+const TITLE_DAY = /(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, ([A-Z][a-z]+ \d{1,2}, \d{4})/g;
+export function parseFlightLimits(j) {
+  return (j.features ?? []).flatMap(({ geometry: g, properties: p }) => {
+    const title = str(p?.TITLE) ?? '', at = title.search(TITLE_DAY), days = [...title.matchAll(TITLE_DAY)].map((m) => ms(`${m[1]} UTC`)).filter((t) => t != null);
+    const rings = g?.type === 'Polygon' ? [g.coordinates[0]] : g?.type === 'MultiPolygon' ? g.coordinates.map((c) => c[0]) : [], notam = str(p?.NOTAM_KEY)?.split('-')[0];
+    return !notam ? [] : rings.filter((r) => r?.length > 2).map((raw, i) => {
+      const ring = thin(raw), [lon, lat] = ringCenter(ring), n = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(p.LAST_MODIFICATION_DATETIME ?? '');
+      return { id: `${p.NOTAM_KEY}${i ? `:${i}` : ''}`, notam, lon, lat, ring, t: n ? Date.UTC(+n[1], n[2] - 1, +n[3], +n[4], +n[5]) : null, name: (at > 0 ? title.slice(0, at) : title).replace(/[,\s]+$/, '') || notam,
+        kind: str(p.LEGAL)?.toLowerCase() ?? null, from: days[0] ?? null, lastDay: days[1] ?? null }; // dates are local, so good to about half a day
+    });
+  });
+}
+/**
+ * Radio Browser's stations, one row per place with its stations inside (they pile up in cities). Only streams
+ * a browser can play over https. `vague`: many stations at one point with no region given is the middle of a country.
+ */
+export function parseRadio(j) {
+  const by = new Map(), seen = new Set();
+  for (const s of j) {
+    const url = str(s.url_resolved), lon = num(s.geo_long), lat = num(s.geo_lat), name = str(s.name);
+    if (!name || lon == null || lat == null || s.hls || !/^https:\/\//i.test(url ?? '') || /^(FLV|UNKNOWN)$/i.test(s.codec ?? '') || seen.has(url)) continue;
+    seen.add(url);
+    const id = `${lat.toFixed(2)},${lon.toFixed(2)}`, at = by.get(id) ?? by.set(id, { id, lon, lat, t: null, stations: [], n: 0, bare: 0, country: str(s.countrycode), region: null }).get(id);
+    at.n++; if (!str(s.state)) at.bare++; at.region ??= str(s.state);
+    if (at.stations.length < 40) at.stations.push({ name: name.slice(0, 80), url, tags: str(s.tags)?.split(',').slice(0, 4).join(', '), lang: str(s.language), kbps: num(s.bitrate) || undefined });
+  }
+  return [...by.values()].map(({ bare, ...r }) => ({ ...r, name: r.stations[0].name, vague: (r.n >= 15 && bare > r.n / 2) || undefined }));
+}
+
 // ---------------------------------------------------------------- the feeds
 const iso = (t) => new Date(t).toISOString();
 const month0 = (t, n = 0) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1); };
@@ -311,6 +341,14 @@ export const FEEDS = {
     } },
   sigmets: { ttl: 5 * MIN, keep: { everyMs: H, days: 90, tier: 'medium' },
     load: async ({ get }) => parseSigmets(await (await get('https://aviationweather.gov/api/data/isigmet?format=json')).json()) },
+  'flight-limits': { ttl: 15 * MIN, keep: { everyMs: 6 * H, days: 365, tier: 'medium' },
+    load: async ({ get }) => parseFlightLimits(await (await get('https://tfr.faa.gov/geoserver/TFR/ows?service=WFS&version=1.1.0&request=GetFeature&typeName=TFR:V_TFR_LOC&maxFeatures=1000&outputFormat=application/json&srsname=EPSG:4326')).json()) },
+  // Run by volunteers on a few servers: the 8,000 most played, once a week.
+  radio: { ttl: 7 * DAY, persist: true,
+    load: async ({ get }) => {
+      const ask = async (host) => parseRadio(await (await get(`https://${host}.api.radio-browser.info/json/stations/search?has_geo_info=true&hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=8000`, { signal: AbortSignal.timeout(60_000) })).json());
+      return ask('de1').catch(() => ask('fi1'));
+    } },
   alerts: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
     load: async ({ get }) => parseAlerts(await (await get('https://api.weather.gov/alerts/active?status=actual')).json()) },
   rivers: { ttl: 15 * MIN, keep: { everyMs: 6 * H, days: 60, tier: 'medium' },

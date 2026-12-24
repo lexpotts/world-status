@@ -180,6 +180,11 @@ body.historical .time input[type='date'], body.historical .hour { color: var(--h
 .animal-rows .link { padding: 0; }
 #selection .links:empty { display: none; }
 #selection .links { display: flex; gap: 12px; margin-top: 6px; }
+.radio { display: grid; gap: 2px; margin-top: 6px; max-height: 34vh; overflow-y: auto; scrollbar-width: thin; }
+.radio button { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.radio button:hover, .radio button[aria-pressed='true'] { background: rgba(255, 255, 255, 0.08); }
+.radio i { font-style: normal; width: 14px; flex: none; color: var(--accent); }
+.radio small { display: block; color: var(--dim); font-size: 11px; }
 #selection .close { position: absolute; top: 4px; right: 6px; background: none; border: 0; font-size: 16px; color: var(--dim); }
 
 .tip {
@@ -286,6 +291,7 @@ body.sun #time-hint { display: none; } /* Earth layer notes */
 .chart svg .z { stroke: var(--dim); stroke-width: 1; }
 .chart svg .c { stroke: var(--text); stroke-width: 1; opacity: 0.6; }
 .chart svg polyline { fill: none; stroke: #3987e5; stroke-width: 2; stroke-linejoin: round; }
+.chart svg .now { stroke: var(--hist); stroke-width: 1; }
 .chart svg polygon { fill: #3987e5; opacity: 0.22; }
 .chart svg polyline.other { stroke: var(--dim); stroke-width: 1.2; opacity: 0.7; }
 .chart svg .u { fill: var(--dim); font-size: 9.5px; }

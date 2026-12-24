@@ -71,6 +71,8 @@ export const SERVICES = {
   ncei: { label: 'NOAA hazard history', match: /ngdc\.noaa\.gov\/hazel/ },
   hans: { label: 'USGS volcano alerts', match: /volcanoes\.usgs\.gov/ },
   ndbc: { label: 'NOAA buoys (NDBC)', match: /ndbc\.noaa\.gov/ },
+  tfr: { label: 'FAA flight restrictions', match: /tfr\.faa\.gov/ },
+  radio: { label: 'Radio Browser', match: /radio-browser\.info/ },
   tides: { label: 'NOAA Tides & Currents', match: /tidesandcurrents\.noaa\.gov/ },
   bfs: { label: 'BfS radiation (Germany)', match: /imis\.bfs\.de/ },
   fmi: { label: 'FMI / STUK radiation (Finland)', match: /opendata\.fmi\.fi/ },

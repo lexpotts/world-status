@@ -43,7 +43,7 @@ const DAILY: Dates = { step: 'day' }; // satellite days, from GIBS_DATED
 
 const FEED = (id: string): Dates => ({ archive: `feed:${id}`, last: 0 }); // recorded by the relay
 export const DATES: Record<string, Dates> = {
-  military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), rivers: FEED('rivers'), 'air-sensors': FEED('air'), sigmets: FEED('sigmets'), waves: FEED('waves'), tides: FEED('tides'), radiation: FEED('radiation'), tsunami: FEED('tsunami'), 'volcano-alerts': FEED('volcano-alerts'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
+  military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), rivers: FEED('rivers'), 'air-sensors': FEED('air'), sigmets: FEED('sigmets'), 'flight-limits': FEED('flight-limits'), waves: FEED('waves'), tides: FEED('tides'), radiation: FEED('radiation'), tsunami: FEED('tsunami'), 'volcano-alerts': FEED('volcano-alerts'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
   'past-tsunamis': ANY('About 1600 BCE to now'), 'past-quakes': ANY('About 2000 BCE to now'), disasters: { from: D('2015-01-01') }, fireballs: { from: D('1988-04-15') }, launches: ANY('Any date, and 30 days ahead'),
   ...Object.fromEntries(Object.keys(GIBS_DATED).map((id) => [id, DAILY])),
   'merra-t': { step: 'month' }, chlorophyll: { step: 'day', wait: DAY },
@@ -66,7 +66,7 @@ export const DATES: Record<string, Dates> = {
   globaltemp: { from: D('1850-01-01'), lag: 45 * DAY, step: 'month', dataTime: (d, t) => [...d.months].reverse().find((m: [number, number]) => m[0] <= t)?.[0] },
   'seaice-card': { from: D('1978-10-26'), lag: 2 * DAY, step: 'day', dataTime: (d) => d.north?.date },
   population: FIXED('2020 estimate'), croplands: FIXED('Year 2000'), pastures: FIXED('Year 2000'), 'power-plants': FIXED('2021 list'),
-  cables: FIXED('Current list'), waterways: FIXED('Fixed dataset'), disputed: FIXED('Natural Earth 5.1'), drought: { last: 7 * DAY },
+  cables: FIXED('Current list'), radio: FIXED('Current list'), waterways: FIXED('Fixed dataset'), disputed: FIXED('Natural Earth 5.1'), drought: { last: 7 * DAY },
   nightlights: FIXED('2016 composite'), s2cloudless: FIXED('2023 mosaic'), bluemarble: FIXED('2004 mosaic'), 'ice-velocity': FIXED('Multi-year mosaic'),
   elevation: FIXED('Fixed dataset'), terrain3d: FIXED('Fixed dataset'), magnetic: FIXED('Fixed dataset'), gravity: FIXED('Fixed dataset'),
   plates: FIXED('2003 model'), graticule: FIXED('Fixed'), meridians: FIXED('Fixed'),

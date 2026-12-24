@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseGermanDose, parseFinnishDose, parseTide, parseSigmets, calm, parseHistory, parseTsunami, parseVolcanoAlerts, parseWaves, parseSondes, ringCenter } from '../../server/feeds.mjs';
+import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseFlightLimits, parseRadio, parseGermanDose, parseFinnishDose, parseTide, parseSigmets, calm, parseHistory, parseTsunami, parseVolcanoAlerts, parseWaves, parseSondes, ringCenter } from '../../server/feeds.mjs';
 import { Store } from '../../server/store.mjs';
 
 const NOW = Date.parse('2026-12-24T06:00:00Z'), H = 3600_000;
@@ -38,6 +38,23 @@ describe('one shape for every row', () => {
     expect(parseTide(s, at('3.1', ''), NOW)).toMatchObject({ rate: null, aboveM: 0.56 });
     expect(parseTide(s, { error: { message: 'No data was found.' } }, NOW)).toBeNull(); expect(parseTide(s, at('3'), NOW + 9 * H)).toBeNull();
     expect(parseTide({ ...s, flood: {} }, at('9', '9'), NOW)).toMatchObject({ flood: undefined, toFloodM: null });
+  });
+  test('flight restrictions: place, kind and days out of the title; every shape its own row', () => {
+    const sq = [[-81, 28], [-80, 28], [-80, 29], [-81, 29], [-81, 28]], f = (p, geometry = { type: 'Polygon', coordinates: [sq] }) => ({ geometry, properties: { NOTAM_KEY: '6/5048-1-FDC-F', LEGAL: 'SECURITY', LAST_MODIFICATION_DATETIME: '202612240225', ...p } });
+    const one = (title) => parseFlightLimits({ features: [f({ TITLE: title })] })[0];
+    expect(one('Libby AAF, AZ, Sunday, December 27, 2026 through Thursday, December 31, 2026 Local')).toMatchObject({ id: '6/5048-1-FDC-F', notam: '6/5048', lon: -80.5, lat: 28.5, name: 'Libby AAF, AZ', kind: 'security', from: Date.UTC(2026, 11, 27), lastDay: Date.UTC(2026, 11, 31), t: Date.UTC(2026, 11, 24, 2, 25) });
+    expect(one('South Padre Island, TX, Tuesday, May 6, 2025 Local')).toMatchObject({ name: 'South Padre Island, TX', from: Date.UTC(2025, 4, 6), lastDay: null });
+    expect(one('Key West, FL')).toMatchObject({ name: 'Key West, FL', from: null, lastDay: null });
+    expect(parseFlightLimits({ features: [f({}, { type: 'MultiPolygon', coordinates: [[sq], [sq]] }), f({}, null), f({ NOTAM_KEY: null })] }).map((r) => r.id)).toEqual(['6/5048-1-FDC-F', '6/5048-1-FDC-F:1']);
+    expect(parseFlightLimits({})).toEqual([]);
+  });
+  test('radio: one row per place; only https streams a browser can play; country middles are marked', () => {
+    const s = (o) => ({ name: 'One', url_resolved: 'https://a.example/1', geo_lat: 52.521, geo_long: 13.404, hls: 0, codec: 'MP3', state: 'Berlin', countrycode: 'DE', tags: 'news,jazz', language: 'german', bitrate: 128, ...o });
+    const rows = parseRadio([s(), s({ name: 'Two', url_resolved: 'https://a.example/2', geo_lat: 52.5199 }), s({ name: 'Copy' }), s({ url_resolved: 'http://a.example/3' }), s({ url_resolved: 'https://a.example/4', hls: 1 }), s({ url_resolved: 'https://a.example/5', codec: 'UNKNOWN' }), s({ url_resolved: 'https://a.example/6', geo_lat: null })]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: '52.52,13.40', n: 2, name: 'One', country: 'DE', region: 'Berlin', vague: undefined }); expect(rows[0].stations.map((x) => x.name)).toEqual(['One', 'Two']);
+    const many = parseRadio(Array.from({ length: 50 }, (_, i) => s({ url_resolved: `https://a.example/m${i}`, state: '' })))[0];
+    expect(many).toMatchObject({ n: 50, vague: true }); expect(many.stations).toHaveLength(40);
   });
   test('radiation: German stations in service with a value; Finnish lists matched by place', () => {
     const de = (o) => ({ geometry: { coordinates: [11.36, 53.13] }, properties: { id: 'DEZ2312', name: 'Polz', site_status: 1, end_measure: '2026-12-24T05:00:00Z', value: 0.072, value_cosmic: 0.042, ...o } });

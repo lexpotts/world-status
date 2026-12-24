@@ -78,11 +78,11 @@ These fit existing layer types. Each needs a legend, attribution, honest dates a
 | 2.8 | **Done.** Disputed territory | Natural Earth disputed areas ✅ | S | Show the source and its date; don't present it as a ruling |
 | 2.9 | **Done.** Forest disturbance | GIBS `OPERA_L3_DIST-ALERT-HLS_Color_Index` ✅ | S | Includes fire, storms, etc., so don't label it "logging" |
 | 2.10 | **Done** as measured levels, not predictions. Tides | NOAA CO-OPS stations ✅ | M | US only. Global tides need a model (8.7) |
-| 2.11 | Radio stations | Radio Browser ✅ | M | Only stations with coordinates; play on click, never automatically |
-| 2.12 | US flight restrictions | FAA TFR list ✅ | M | The list has no shapes, so find the geometry first. Not for navigation; not worldwide |
+| 2.11 | **Done.** Radio stations | Radio Browser ✅ | M | Only stations with coordinates; play on click, never automatically |
+| 2.12 | **Done** for those with a shape. US flight restrictions | FAA map service (`tfr.faa.gov/geoserver`) ✅ | M | About a third of the list has no shape there. Not for navigation; not worldwide |
 | 2.13 | **Done** with the official networks of Germany and Finland. Radiation | BfS, STUK ✅ | M | Safecast (tt.safecast.org, about 150 live counters worldwide) gives counts, not doses: needs a confirmed conversion per sensor |
 
-**Left:** 2.11 (radio stations) and 2.12 (US flight restrictions). Both need more than a new map source.
+**Left:** only 2.1, whose map tiles are gone.
 
 **Done when:** each layer passes the layer-list tests, shows its coverage and age, and is listed in the
 README and `SERVICES.md`.
@@ -186,7 +186,7 @@ source and date. Missing places must not look like proof that nothing is there.
 ### The Sun
 Latest imagery, 14 channels, sunspot regions and the surface magnetogram are done. Still to do:
 
-- [ ] **5.8 Activity history (M).** Chart the X-ray, F10.7 and active-region data already being archived,
+- [x] **5.8 Activity history (M).** Done: sunspots since 1749 with NOAA's forecast, X-rays and flares by week. Was: chart the X-ray, F10.7 and active-region data already being archived,
   then add long-term sunspot numbers ❔. Clicking a date should set the time.
 - [ ] **5.9 Magnetic field lines (L, optional).** The current layer shows the surface field. 3D lines
   need a model, so label them as modelled.

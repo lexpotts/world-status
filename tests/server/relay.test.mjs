@@ -242,6 +242,21 @@ describe('the Sun', () => {
     expect(r.prob).toEqual({ c: 30, m: 5, x: 1 });
   });
 
+  test('activity: sunspots by month with unknowns empty, the forecast, and a week of X-rays and flares, live and past', async () => {
+    const now = Date.now(), tag = (t) => new Date(t).toISOString().slice(0, 19) + 'Z', month = (i) => `${1749 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+    upstream = [
+      [/observed-solar-cycle/, () => text(JSON.stringify(Array.from({ length: 3335 }, (_, i) => ({ 'time-tag': month(i), ssn: 50, smoothed_ssn: i < 3330 ? 45 : -1 }))))],
+      [/predicted-solar-cycle/, () => text(JSON.stringify([{ 'time-tag': '2026-12', predicted_ssn: 60, low_ssn: 50, high_ssn: 70 }]))],
+      [/xray-flares/, () => text(JSON.stringify([{ max_time: tag(now - 3600_000), max_xrlong: 2e-5 }, { max_time: tag(now - 3 * 86400_000), max_xrlong: 1e-6 }, { max_time: null, max_xrlong: null }]))],
+      [/noaa-scales/, () => text('{}')], [/services\.swpc\.noaa\.gov/, () => text('[]')],
+    ];
+    const { body } = await api('/api/sun-history');
+    expect(body.spots).toHaveLength(3335); expect(body.spots[0]).toEqual([Date.UTC(1749, 0), 50, 45]); expect(body.spots.at(-1)[2]).toBeNull();
+    expect(body.ahead).toEqual([[Date.UTC(2026, 11), 60, 50, 70]]);
+    expect(body.flares).toHaveLength(2);
+    const past = (await api(`/api/sun-history?time=${new Date(now - 86400_000).toISOString()}`)).body;
+    expect(past.flares.map((r) => r[1])).toEqual([1e-6]); // nothing from after the selected time
+  });
   test('flare classes and differential rotation', () => {
     expect(mod.flareClass(3.4e-6)).toBe('C3.4');
     expect(mod.flareClass(2.1e-4)).toBe('X2.1');

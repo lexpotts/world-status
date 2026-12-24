@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "serve:prod": "vite build && concurrently -k -n relay,web -c magenta,cyan \"npm:relay\" \"vite preview --port 4173\"",
     "web:lan": "vite build && vite preview --host 0.0.0.0 --port 4173 --strictPort",
+    "always": "node scripts/always.mjs",
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "test:watch": "vitest",

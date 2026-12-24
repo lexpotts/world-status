@@ -7,7 +7,7 @@ import { LAYERS, nightCenter, tooltip } from './layers';
 import type { BasemapDef, Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA, WindDef } from './types';
 import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
-import { stackFlat } from './depth';
+import { onlyNearSide, stackFlat } from './depth';
 import { followsTime, unavailableAt } from './time';
 import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, imagerySource, nearestTime, rangesOf, rangeText, type Remote } from './coverage';
 import { GIBS_DATED } from '../shared/gibs-layers.mjs';
@@ -24,6 +24,8 @@ import { SMALL_WORLDS } from './small';
 import { VENUS } from './venus';
 import { JUPITER } from './jupiter';
 import { NEPTUNE, SATURN, URANUS } from './outer';
+import { showSunHistory } from './sun-history';
+import { radioCard, stopRadio, toggleRadio } from './radio';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
 import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
@@ -248,6 +250,8 @@ const atlasHost: WindHost = {
 };
 const wind = new WindParticles(document.getElementById('wind') as HTMLCanvasElement, mapHost);
 map.on('move', () => { wind.viewChanged(); if (state.body !== 'earth') rebuild(); });
+map.on('move', checkNearSide);
+map.on('resize', checkNearSide);
 map.on('resize', () => wind.viewChanged());
 map.on('movestart', () => wind.setPaused(true));
 map.on('moveend', () => wind.setPaused(false));
@@ -653,14 +657,19 @@ function toggle(id: string, on: boolean) {
 
 
 let rebuildQueued = false;
+/** Zoomed in far enough that no part of the far side is on screen (see depth.ts). */
+let nearOnly = false;
+const nearSideOnly = () => { const box = map.getContainer(); return state.view === 'globe' && onlyNearSide(map.getZoom(), map.getPitch(), box.clientWidth, box.clientHeight); };
+function checkNearSide() { if (nearSideOnly() !== nearOnly) rebuild(); }
 function rebuild() {
   if (rebuildQueued) return;
   rebuildQueued = true;
   requestAnimationFrame(() => {
     rebuildQueued = false;
+    nearOnly = nearSideOnly();
     const c = ctx();
     if (state.body !== 'earth') {
-      overlay.setProps({ layers: stackFlat(planetDeckLayers()) });
+      overlay.setProps({ layers: stackFlat(planetDeckLayers(), nearOnly) });
       const s = state.planetNight && currentBody() ? sunlightNow(currentBody()!) : null;
       atlas.night = s ? () => s.night : null;
       atlas.redraw();
@@ -675,7 +684,7 @@ function rebuild() {
       const opacity = state.opacity.get(d.id);
       return beforeId || opacity != null ? list.map((l) => l.clone({ beforeId, ...(opacity != null ? { opacity } : {}) } as any)) : list;
     });
-    overlay.setProps({ layers: stackFlat(layers) });
+    overlay.setProps({ layers: stackFlat(layers, nearOnly) });
     renderCards(c);
     atlas.night = state.enabled.has('daynight') ? () => nightCenter(state.time) : null;
     atlas.redraw();
@@ -1090,6 +1099,7 @@ async function loadVesselDetails(mmsi: string) {
 function renderSelection() {
   const box = $('#selection');
   const sel = state.selection;
+  if (sel?.layer !== 'radio') stopRadio(); // its stop button goes with the card
   if (!sel) { box.hidden = true; return; }
   const data: any = state.data.get(sel.layer);
   let html = '';
@@ -1114,6 +1124,9 @@ function renderSelection() {
   } else if (sel.layer === 'tags') {
     const a = data?.animals.find((x: any) => x.id === sel.id);
     if (a) { html = tagCard(a, state.time?.getTime() ?? null); links = tagLinks(a); }
+  } else if (sel.layer === 'radio') {
+    const r = data?.rows.find((x: any) => x.id === sel.id);
+    if (r) html = radioCard(r);
   } else if (sel.layer.startsWith('sat-')) {
     const r = data?.recs.find((x: any) => x.norad === sel.id);
     if (r) { html = `<b>${r.name}</b><br><span class="dim">NORAD ${r.norad} · white line = next 100 min</span>`; links = [['N2YO', `https://www.n2yo.com/satellite/?s=${r.norad}`]]; }
@@ -1125,7 +1138,8 @@ function renderSelection() {
 
 $('#selection').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-  if (b?.dataset.act === 'go') {
+  if (b?.dataset.act === 'radio') toggleRadio(b.dataset.url!, () => { const top = document.querySelector('.radio')?.scrollTop ?? 0; renderSelection(); const list = document.querySelector('.radio'); if (list) list.scrollTop = top; });
+  else if (b?.dataset.act === 'go') {
     const center: [number, number] = [+b.dataset.lon!, +b.dataset.lat!];
     // Land in the part of the map the card doesn't cover: below it on phones, right of it otherwise.
     const phone = window.innerWidth <= 700;
@@ -1227,6 +1241,9 @@ projSel.addEventListener('change', () => { state.atlasProj = projSel.value; atla
 // ------------------------------------------------------------------ other worlds
 const PLANET_GRID = gridLines(30);
 const PLANET_GRID_LABELS = gridLabels(30);
+/** On the Sun, west is the side to the right as seen from Earth: the way it turns, opposite to a map of Earth. */
+const SUN_GRID_LABELS = PLANET_GRID_LABELS.map((l) => ({ ...l, text: l.text.replace(/[EW]$/, (c) => (c === 'E' ? 'W' : 'E')) }));
+const gridLabelsOf = (b: Body) => (b.sun ? SUN_GRID_LABELS : PLANET_GRID_LABELS);
 /** Spacecraft positions for the current world (JPL Horizons via the relay). */
 let craftData: { body: string; craft: Craft[] } | null = null;
 let craftTimer = 0;
@@ -1548,7 +1565,7 @@ function planetDeckLayers() {
         getWidth: (d: any) => (d.main ? 1.4 : 0.8), getColor: (d: any) => gridColor(d.main),
       }),
       new TextLayer({
-        id: 'planet-grid-labels', data: facing(PLANET_GRID_LABELS),
+        id: 'planet-grid-labels', data: facing(gridLabelsOf(b)),
         getPosition: (d: any) => [d.lon, d.lat], getText: (d: any) => d.text, getSize: 10,
         getColor: [220, 230, 245, 170], getPixelOffset: [3, -7], getTextAnchor: 'start', getAlignmentBaseline: 'center',
         outlineWidth: 3.5, outlineColor: [0, 0, 0, 180], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT,
@@ -1692,6 +1709,8 @@ let sunNow: { regions: SunRegion[]; regionsDate: string | null; xray: { t: numbe
 let sunInfo: { date: string; name: string } | null = null;
 let sunPlane: { image: HTMLCanvasElement; mesh: ReturnType<typeof sunPlaneMesh>; bounds: number[][] } | null = null;
 async function loadSun(b: Body) {
+  const charts = document.getElementById('sun-history');
+  if (charts) showSunHistory(charts, state.time);
   const token = ++textureToken;
   const source = planetLayerId(b);
   const q = state.time ? `time=${state.time.toISOString()}` : '';
@@ -1799,7 +1818,7 @@ function wirePlaces(el: HTMLElement, b: Body) {
 function setPlanetLabels(b: Body | null) {
   atlas.places = b ? otherPlaces(b) : [];
   atlas.labels = [
-    ...(b && state.planetGrid ? PLANET_GRID_LABELS.map((l) => ({ lon: l.lon, lat: l.lat, name: l.text, color: 'rgba(220,230,245,0.7)', plain: true })) : []),
+    ...(b && state.planetGrid ? gridLabelsOf(b).map((l) => ({ lon: l.lon, lat: l.lat, name: l.text, color: 'rgba(220,230,245,0.7)', plain: true })) : []),
     ...(b && state.planetFeatures
       ? landmarks(b).filter((f) => !b.sun || Math.abs(f.lon) <= 90)
         .map((f) => ({ lon: f.lon, lat: f.lat, name: f.name, color: `rgb(${featureColor(f.kind)})` }))
@@ -2146,6 +2165,8 @@ function renderPlanetPanel() {
     <label class="pl"><input type="checkbox" id="pf" ${state.planetFeatures ? 'checked' : ''}> Active regions (NOAA)</label>
     ${contextControls(b)}
     <p class="hint" id="planet-status"></p>
+    <h3 class="ph">Activity</h3>
+    <div class="chart" id="sun-history"></div>
     <p class="hint">Only the Earth-facing half is ever seen, so the far side is dark. Use the time control for any moment since 2010 (SDO).
       Images: <a href="https://helioviewer.org" target="_blank" rel="noopener">Helioviewer</a> (NASA SDO, NSO GONG, JAXA/NASA Hinode, ESA PROBA2). Regions, X-ray and radio flux: <a href="https://www.swpc.noaa.gov" target="_blank" rel="noopener">NOAA SWPC</a>.</p>` : `
     <p class="facts">${esc(b.facts)}</p>
@@ -2161,7 +2182,7 @@ function renderPlanetPanel() {
     ${contextControls(b)}
     <p class="hint">${giant ? giant.credits : `Maps: <a href="https://astrogeology.usgs.gov" target="_blank" rel="noopener">USGS Astrogeology</a> (NASA/ESA/JAXA mission mosaics). The time control moves the spacecraft, not the maps; Earth layers apply to Earth only.`}</p>
     ${b.dated ? '' : '<p class="hint" id="planet-status"></p>'}`;
-  if (b.sun) renderSunStatus(b);
+  if (b.sun) { renderSunStatus(b); showSunHistory($('#sun-history'), state.time); }
   wirePlaces(el, b);
   if (giant) wireGiant(el, b, giant);
   renderDatedStatus(b);

@@ -2,7 +2,7 @@
 // if someone "simplifies" them away, the flicker comes back.
 import { describe, expect, test } from 'vitest';
 import { IconLayer, PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
-import { FLAT_PARAMS, stackFlat } from '../../src/depth';
+import { FLAT_PARAMS, onlyNearSide, stackFlat } from '../../src/depth';
 
 const scatter = (id: string, extra = {}) => new ScatterplotLayer({ id, data: [], ...extra });
 
@@ -19,6 +19,13 @@ describe('stackFlat', () => {
     expect(l.props.billboard).toBe(true);
   });
 
+  test('no depth test only where the far side can’t be on screen (it hid most dots there)', () => {
+    expect(onlyNearSide(9, 0, 1200, 850)).toBe(true); expect(onlyNearSide(6, 0, 1200, 850)).toBe(true); expect(onlyNearSide(5, 0, 1200, 850)).toBe(true);
+    expect(onlyNearSide(3, 0, 1200, 850)).toBe(false); expect(onlyNearSide(5, 30, 1200, 850)).toBe(false); expect(onlyNearSide(9, 75, 1200, 850)).toBe(false);
+    const sat = scatter('sat-visual'), [a, b] = stackFlat([scatter('fires') as any, sat as any], true);
+    expect(a.props.parameters).toEqual({ ...FLAT_PARAMS, depthCompare: 'always' }); expect(b).toBe(sat);
+    expect(stackFlat([scatter('fires') as any])[0].props.parameters.depthCompare).toBeUndefined();
+  });
   test('icons, paths and text get depth params but keep their own billboard setting', () => {
     const out = stackFlat([
       new IconLayer({ id: 'volcanoes', data: [] }) as any,

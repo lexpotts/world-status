@@ -967,6 +967,31 @@ export async function sunNow(t) {
 }
 
 
+/** For the Sun's charts: sunspot numbers by month since 1749 with NOAA's forecast, and a week of X-rays and flares up to `t`. */
+export async function sunHistory(t) {
+  const j = async (u) => (await get(`https://services.swpc.noaa.gov/json/${u}`)).json(), to = t ?? Date.now(), from = to - 7 * DAY;
+  const at = (tag) => Date.parse(`${tag}-01T00:00:00Z`), ok = (v) => (v == null || v < 0 ? null : +v); // -1 = not known (yet)
+  const cycle = await cached('sun-cycle', DAY, async () => {
+    const [seen, next] = await Promise.all([j('solar-cycle/observed-solar-cycle-indices.json'), j('solar-cycle/predicted-solar-cycle.json')]);
+    const spots = seen.map((r) => [at(r['time-tag']), ok(r.ssn), ok(r.smoothed_ssn)]).filter((r) => r[1] != null);
+    if (spots.length < 3000) throw new Error('the sunspot list came back short');
+    return { spots, ahead: next.map((r) => [at(r['time-tag']), r.predicted_ssn, r.low_ssn, r.high_ssn]).filter((r) => r.every((v) => v != null)) };
+  }, { persist: true });
+  let xray = [], flares = [];
+  if (Date.now() - to < 7 * DAY) { // NOAA keeps a week; older weeks come from the archive
+    const [x, f] = await Promise.all([cached('swpc', 5 * 60_000, loadSpaceWeather).catch(() => null), cached('swpc:flares', 10 * 60_000, async () => {
+      const rows = (await j('goes/primary/xray-flares-7-day.json')).filter((r) => r.max_time && r.max_xrlong > 0).map((r) => [Date.parse(r.max_time), r.max_xrlong]);
+      store().putSeries('swpc:flares', rows);
+      return rows;
+    }).catch(() => null)]);
+    if (t == null) { xray = x?.xray ?? []; flares = f ?? []; }
+  }
+  if (!xray.length) xray = store().series('swpc:xray', from, to);
+  if (!flares.length) flares = store().series('swpc:flares', from, to);
+  const inside = (rows) => rows.filter((r) => r[0] >= from && r[0] <= to);
+  return { ...cycle, xray: inside(xray), flares: inside(flares), to };
+}
+
 // ---------------------------------------------------------------- spacecraft over other worlds (JPL Horizons)
 // For each world: its Horizons id. Which spacecraft were there at a given time comes from the
 // mission catalog (shared/missions.mjs); the Sun and the Moon add fixed viewpoints. Horizons gives
@@ -1490,6 +1515,7 @@ export const routes = {
   },
   '/api/sun': async (q) => { const t = parseTime(q); return [await sunInfo(+q.get('source'), t), t == null ? 300 : 86400]; },
   '/api/sun-now': async (q) => [await sunNow(parseTime(q)), 300],
+  '/api/sun-history': async (q) => [await sunHistory(parseTime(q)), 300],
   '/api/moons': async (q) => { const t = parseTime(q); return [await moonsFor(q.get('body') ?? '', t), t == null ? 300 : 86400]; },
   '/api/craft': async (q) => { const t = parseTime(q); return [await craftFor(q.get('body') ?? '', t), t == null ? 300 : 86400]; },
   '/api/tags': async () => { const d = await tagTracks(); return [d, d.missing.length ? 0 : 86400]; },

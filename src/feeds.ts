@@ -13,7 +13,7 @@ export interface Feed { feed: string; time: number; rows: Row[]; recorded?: bool
 const css = (c: RGBA) => `rgb(${c.slice(0, 3)})`;
 const chips = (list: [RGBA, string][], extra = '') => `<div class="chips">${list.map(([c, l]) => `<span><i style="background:${css(c)}"></i>${l}</span>`).join('')}${extra}</div>`;
 const stamp = (t?: number | null) => (t == null ? 'time not given' : `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
-const day = (t?: number | null) => (t == null ? 'date not given' : new Date(t).toISOString().slice(0, 10));
+const day = (t?: number | null) => (!Number.isFinite(t ?? NaN) ? 'date not given' : new Date(t!).toISOString().slice(0, 10));
 export function since(ms: number) {
   if (!Number.isFinite(ms)) return 'at an unknown time';
   const a = Math.abs(ms), s = a < 90_000 ? `${Math.round(a / 1000)} s` : a < 90 * 60_000 ? `${Math.round(a / 60_000)} min` : a < 2 * DAY ? `${Math.round(a / HOUR)} h` : a < 700 * DAY ? `${fmt(Math.round(a / DAY))} days` : `${fmt(Math.round(a / 365.25 / DAY))} years`;
@@ -53,6 +53,8 @@ interface Spec {
   /** Rows to show at the selected moment, for feeds that send more than that. */
   pick?: (rows: Row[], now: number) => Row[];
   link?: (r: Row) => string | null;
+  /** A click opens the row's card (renderSelection in main.ts) instead of a page. */
+  opens?: boolean;
   /** Outlined circles: things that are places or areas rather than single spots. */
   hollow?: boolean;
   /** Only the lines or outlines, without a dot in the middle. */
@@ -71,7 +73,7 @@ export function feedLayer(s: Spec): DeckDef<Feed> {
     count: (d, now) => s.count(s.pick ? s.pick(d.rows, now) : d.rows),
     render: (d, ctx) => {
       const now = ctx.now.getTime(), tick = Math.floor(now / 600_000), rows = shown(d, ctx), areas = rows.filter((r) => r.ring || r.lines);
-      const click = ({ object }: any) => { const r = object?.r ?? object, u = r && s.link?.(r); if (u) window.open(u, '_blank', 'noopener'); return true; };
+      const click = ({ object }: any) => { const r = object?.r ?? object, u = r && s.link?.(r); if (r && s.opens) ctx.select(s.id, r.id); else if (u) window.open(u, '_blank', 'noopener'); return true; };
       const a = (c: RGBA, k: number): RGBA => [c[0], c[1], c[2], Math.round(c[3] * k)];
       return [
         ...(areas.length ? [new PathLayer<{ r: Row; path: XY[] }>({
@@ -207,6 +209,22 @@ const sigmets = feedLayer({
   count: (r) => `${fmt(r.length)} warnings`, color: (r) => hazardOf(r)[0], size: () => 5,
   tip: (r, now) => `<b>${esc(r.severity === 'SEV' ? 'Severe ' : '')}${esc(hazardOf(r)[1])}</b><br>${esc(r.name)}<br>${r.topFt ? `${r.baseFt != null ? `${flightLevel(r.baseFt)} to ` : 'up to '}${fmt(r.topFt)} ft` : ''}<br>${dim(`${r.t! > now ? `starts ${since(now - r.t!)}` : `${r.until ? `until ${stamp(r.until)}` : ''}`}`)}`,
 });
+const LIMIT: [RegExp, RGBA, string][] = [
+  [/vip/, [255, 80, 100, 255], 'a protected person'], [/hazard/, [255, 160, 60, 255], 'danger on the ground: fire, disaster'], [/space/, [190, 140, 255, 255], 'rocket launch or landing'],
+  [/air ?show|sport|gathering|special/, [255, 225, 100, 255], 'events and special rules'], [/security/, [110, 190, 255, 255], 'security'], [/./, [190, 200, 210, 255], 'other'],
+];
+const limitOf = (r: Row) => LIMIT.find(([re]) => re.test(r.kind ?? 'other'))!;
+/** Not yet begun, judged by the day (the source gives local dates). */
+const ahead = (r: Row, now: number) => r.from != null && now < r.from;
+const flightLimits = feedLayer({
+  id: 'flight-limits', feed: 'flight-limits', name: 'Flight restrictions (US)', group: 'Hazards', hollow: true,
+  desc: 'Areas in the United States where flying is limited for a time (TFRs), now or in the coming days. Fainter ones have not begun. Only those the FAA has drawn: about a third of its list has no shape. Heights, exact hours and exceptions are in the notice. Never use this for flying.',
+  source: { label: 'US Federal Aviation Administration', url: 'https://tfr.faa.gov/' }, history: RELAY('6 hours', 365), refreshMs: 15 * 60_000,
+  legend: chips(LIMIT.map(([, c, l]) => [c, l])), pick: (rows, now) => rows.filter((r) => r.lastDay == null || now < r.lastDay + 1.5 * DAY),
+  count: (r) => `${fmt(new Set(r.map((x) => x.notam)).size)} restrictions`, size: () => 4,
+  color: (r, now) => { const c = limitOf(r)[1]; return ahead(r, now) ? [c[0], c[1], c[2], 120] : c; }, link: (r) => (/^\d\/\d+$/.test(r.notam ?? '') ? `https://tfr.faa.gov/tfr3/?page=detail_${r.notam.replace('/', '_')}` : null),
+  tip: (r, now) => `<b>${esc(r.name)}</b><br>flight restriction: ${esc(r.kind ?? 'reason not given')}<br>${r.from == null ? 'dates not given' : `${ahead(r, now) ? 'begins' : 'since'} ${day(r.from)}${r.lastDay != null ? `, last day ${day(r.lastDay)}` : ''}`}<br>${dim(`notice ${esc(r.notam ?? 'number not given')}`)}`,
+});
 const SEVERITY: Record<string, RGBA> = { Extreme: [255, 60, 130, 255], Severe: [255, 92, 60, 255], Moderate: [255, 190, 70, 255], Minor: [125, 211, 252, 255] };
 const alerts = feedLayer({
   id: 'us-alerts', feed: 'alerts', name: 'Storm & flood warnings (US)', group: 'Hazards', hollow: true,
@@ -314,6 +332,16 @@ const disputed = feedLayer({
   tip: (r) => `<b>${esc(r.name)}</b><br>${r.claim ? esc(r.claim) : 'No details in the list'}<br>${dim('as listed by Natural Earth')}`,
 });
 
+const RADIO: RGBA = [255, 130, 190, 230], RADIO_VAGUE: RGBA = [150, 150, 158, 200];
+const radio = feedLayer({
+  id: 'radio', feed: 'radio', name: 'Radio stations', group: 'Land & people', opens: true,
+  desc: 'Radio stations that also broadcast on the internet: the most played ones that can be placed on a map. Click a dot (in Globe or Flat view) to see its stations and listen; nothing plays until you press a station. Volunteers entered the places, so some are wrong or only the middle of a country.',
+  source: { label: 'Radio Browser (community list, public domain)', url: 'https://www.radio-browser.info/' }, history: 'The current list only.', refreshMs: DAY,
+  legend: chips([[RADIO, 'stations'], [RADIO_VAGUE, 'only the country is known']], '<span>size = how many</span>'), pick: (rows) => [...rows].sort((a, b) => b.n - a.n),
+  count: (r) => `${fmt(r.reduce((n, x) => n + (x.n ?? 0), 0))} stations`, color: (r) => (r.vague ? RADIO_VAGUE : RADIO), size: (r) => 2.6 + Math.min(7, Math.sqrt((r.n ?? 1) - 1)),
+  tip: (r) => `<b>${esc(r.name)}</b>${r.n > 1 ? ` and ${fmt(r.n - 1)} more` : ''}<br>${dim(line(r.region && esc(r.region), r.country && esc(r.country), 'click to listen'))}`,
+});
+
 // ---------------------------------------------------------------- power
 const FUEL: Record<string, [RGBA, string]> = {
   Coal: [[150, 120, 105, 235], 'coal'], Gas: [[255, 150, 90, 235], 'gas'], Oil: [[190, 70, 60, 235], 'oil'], Nuclear: [[205, 120, 255, 250], 'nuclear'], Hydro: [[80, 160, 255, 235], 'water'],
@@ -350,4 +378,4 @@ const launches = feedLayer({
   tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
 });
 
-export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, waves, tides, radiation, tsunami, pastTsunamis, pastQuakes, volcanoAlerts, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, waves, tides, radiation, tsunami, pastTsunamis, pastQuakes, volcanoAlerts, sigmets, flightLimits, alerts, rivers, disasters, air, ocean, plants, radio, cables, waterways, disputed, fireballs, launches];

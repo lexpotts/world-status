@@ -82,6 +82,10 @@ describe('NOAA', () => {
     expect(mag[0]).toHaveProperty('bz_gsm');
     const xr = await getJson('https://services.swpc.noaa.gov/json/goes/primary/xrays-7-day.json');
     expect(xr.some((r: any) => r.energy === '0.1-0.8nm')).toBe(true);
+    const cycle = await getJson('https://services.swpc.noaa.gov/json/solar-cycle/observed-solar-cycle-indices.json');
+    expect(cycle.length).toBeGreaterThan(3300); expect(cycle.at(-1).ssn).toBeGreaterThanOrEqual(0);
+    expect((await getJson('https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json')).at(-1)).toHaveProperty('predicted_ssn');
+    expect(Array.isArray(await getJson('https://services.swpc.noaa.gov/json/goes/primary/xray-flares-7-day.json'))).toBe(true);
     const scales = await getJson('https://services.swpc.noaa.gov/products/noaa-scales.json');
     expect(scales['0']).toHaveProperty('G');
   });
@@ -206,6 +210,7 @@ describe('point feeds', () => {
   // How many rows each source should have on any normal day, and the fields its layer can't do without.
   const EXPECT: Record<string, [number, string[]]> = {
     military: [5, ['altM', 'type']], trains: [20, ['operator', 'country']], stations: [3000, ['tempC', 'kn']], ocean: [800, ['kind']], sigmets: [1, ['hazard', 'ring']],
+    'flight-limits': [5, ['ring', 'notam', 'kind']], radio: [2000, ['stations', 'n']],
     alerts: [0, []], rivers: [5000, ['status', 'level', 'flood']], air: [3000, ['pm25']], sondes: [1, ['altM']], disasters: [1, ['level', 'kind']], fireballs: [800, ['kt']], plants: [15000, ['fuel', 'mw']], cables: [500, ['lines', 'color']], waterways: [250, ['lines']], disputed: [15, ['ring', 'claim']], launches: [5, ['status']], waves: [80, ['waveM', 'periodS']], tides: [150, ['aboveM', 'rate', 'toFloodM']], radiation: [1500, ['usv', 'country']], tsunami: [1, ['level', 'link', 'mag']], 'past-tsunamis': [1500, ['cause', 'mag', 'part']], 'past-quakes': [1900, ['deaths', 'mag']], 'volcano-alerts': [1, ['color', 'level', 'link']],
   };
   test('every feed has an expectation here', () => expect(Object.keys(EXPECT).sort()).toEqual(Object.keys(FEEDS).sort()));

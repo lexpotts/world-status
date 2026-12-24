@@ -27,6 +27,12 @@ that is on: click a bar to go to that time. A layer whose data isn't from the se
 button to its nearest date. Live shows each satellite layer's newest complete day; a past date shows exactly
 that day or nothing.
 
+## Keeping it recording
+
+Ships, aircraft and most live feeds have history only while the relay runs. In a terminal of its own, run
+`npm run always`: it starts the relay and the phone copy and restarts either if it stops. Keep the window open.
+If something else already runs them, it waits and takes over. Nothing is recorded while the computer sleeps.
+
 ## On your phone (same Wi-Fi)
 
 With the relay running (`npm run relay`), run `npm run web:lan` and open `http://<this computer's IP>:4173`.
@@ -91,6 +97,8 @@ moment where its source has history:
 | US rain radar | Iowa State University (US National Weather Service) | every 5 minutes since 1995 |
 | Wave height at buoys | NOAA NDBC | recorded here every 3 hours, 90 days |
 | Tides & coastal flooding | NOAA Tides & Currents | recorded here every 3 hours, 90 days |
+| Flight restrictions (US) | FAA | recorded here every 6 hours, 365 days |
+| Radio stations | Radio Browser | the current list only |
 | Background radiation | BfS (Germany), STUK / FMI (Finland) | recorded here every 6 hours, 365 days |
 | Tsunamis and deadly earthquakes through history | NOAA NCEI | about 2000 BCE to now |
 | Volcano alerts (US) | USGS | recorded here, a year |
