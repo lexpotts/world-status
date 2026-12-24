@@ -193,6 +193,39 @@ const alerts = feedLayer({
   count: (r) => `${fmt(r.length)} warnings`, color: (r) => SEVERITY[r.severity] ?? [190, 200, 210, 255], size: () => 4,
   tip: (r) => `<b>${esc(r.name)}</b><br>${esc((r.area ?? '').slice(0, 140))}<br>${dim(r.until ? `until ${stamp(r.until)}` : '')}`,
 });
+/** A date from long ago, no finer than it is known. */
+export const oldDate = (t: number, part: string) => {
+  const d = new Date(t), y = d.getUTCFullYear(), year = y <= 0 ? `${1 - y - (y === 0 ? 0 : 1)} BCE` : String(y), month = d.toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+  return part === 'year' ? year : part === 'month' ? `${month} ${year}` : `${d.getUTCDate()} ${month} ${year}`;
+};
+const NCEI = { label: 'NOAA National Centers for Environmental Information', url: 'https://www.ngdc.noaa.gov/hazard/' };
+const deathStep = (n?: number): RGBA => (!n ? [120, 170, 200, 190] : n < 100 ? [255, 214, 102, 210] : n < 10_000 ? [255, 140, 60, 230] : [255, 60, 90, 255]);
+const DEATHS: [RGBA, string][] = [[deathStep(1), 'under 100 deaths'], [deathStep(100), '100 or more'], [deathStep(10_000), '10,000 or more']];
+const deaths = (r: Row) => (r.deaths ? `${fmt(r.deaths)} deaths` : 'deaths not recorded');
+const byDeaths = (rows: Row[], now: number) => rows.filter((r) => r.t! <= now).sort((a, b) => (a.deaths ?? 0) - (b.deaths ?? 0));
+const pastTsunamis = feedLayer({
+  id: 'past-tsunamis', feed: 'past-tsunamis', name: 'Tsunamis through history', group: 'Hazards',
+  desc: 'Tsunamis since about 1600 BCE that are certain or probable, up to the selected time, placed where each began; a few were in lakes and rivers. Deaths include those from the earthquake itself. Old records are incomplete, and numbers from long ago are rough.',
+  source: NCEI, history: 'About 1600 BCE to now, any date.', refreshMs: DAY,
+  legend: chips([[deathStep(), 'deaths not recorded'], ...DEATHS], '<span>size = height of the water</span>'), pick: byDeaths,
+  count: (r) => `${fmt(r.length)} on record`, color: (r) => deathStep(r.deaths), size: (r) => 2.4 + Math.min(12, 1.7 * Math.sqrt(r.waterM ?? 0)),
+  tip: (r) => `<b>${oldDate(r.t!, r.part)}</b> ${r.sure ? '' : dim('probable')}<br>${esc(r.name)}<br>${line(r.waterM && `water up to ${r.waterM} m`, deaths(r))}<br>${dim(line(r.cause && `cause: ${esc(r.cause)}`, r.mag && `magnitude ${r.mag}`))}`,
+});
+const pastQuakes = feedLayer({
+  id: 'past-quakes', feed: 'past-quakes', name: 'Deadly earthquakes through history', group: 'Hazards',
+  desc: 'Earthquakes known to have killed people, from about 2000 BCE up to the selected time. Deaths include those from tsunamis and landslides they set off. Old records are incomplete, and numbers from long ago are rough.',
+  source: NCEI, history: 'About 2000 BCE to now, any date.', refreshMs: DAY, legend: chips(DEATHS), pick: byDeaths,
+  count: (r) => `${fmt(r.length)} on record`, color: (r) => deathStep(r.deaths), size: (r) => 2 + Math.min(10, 1.6 * Math.log10(Math.max(1, r.deaths ?? 1))),
+  tip: (r) => `<b>${oldDate(r.t!, r.part)}</b><br>${esc(r.name)}<br>${line(deaths(r), r.mag && `magnitude ${r.mag}`)}`,
+});
+const VOLCANO: Record<string, [RGBA, string]> = { red: [[255, 50, 60, 255], 'red: eruption with much ash'], orange: [[255, 150, 40, 255], 'orange: erupting or may soon'], yellow: [[255, 225, 90, 255], 'yellow: restless'] };
+const volcanoAlerts = feedLayer({
+  id: 'volcano-alerts', feed: 'volcano-alerts', name: 'Volcano alerts (US)', group: 'Volcanoes',
+  desc: 'US volcanoes that are above their normal alert level, with the color the US Geological Survey gives pilots. All others in Alaska, Hawaii, the western states and the Marianas are at normal or aren’t monitored.',
+  source: { label: 'US Geological Survey', url: 'https://volcanoes.usgs.gov/' }, history: RELAY('6 hours', 365), refreshMs: 15 * 60_000,
+  legend: chips(Object.values(VOLCANO)), count: (r) => `${fmt(r.length)} on alert`, color: (r) => VOLCANO[r.color]?.[0] ?? [190, 200, 210, 255], size: () => 8, link: (r) => r.link ?? null,
+  tip: (r, now) => `<b>${esc(r.name)}</b>: ${esc(r.level ?? 'alert')}, code ${esc(r.color ?? 'not given')}<br>${dim(line(r.by && esc(r.by), r.t != null && `notice ${since(now - r.t)}`))}`,
+});
 const RIVER: Record<string, [RGBA, string]> = {
   major: [[214, 80, 255, 255], 'major flood'], moderate: [[255, 70, 70, 255], 'moderate flood'], minor: [[255, 160, 50, 255], 'minor flood'], action: [[255, 225, 100, 255], 'getting high'],
   no_flooding: [[90, 170, 230, 170], 'no flood'], low_threshold: [[165, 130, 95, 230], 'very low'],
@@ -294,4 +327,4 @@ const launches = feedLayer({
   tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
 });
 
-export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, waves, tsunami, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, waves, tsunami, pastTsunamis, pastQuakes, volcanoAlerts, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];

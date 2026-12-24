@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseSigmets, parseTsunami, parseWaves, parseSondes, ringCenter } from '../../server/feeds.mjs';
+import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseSigmets, calm, parseHistory, parseTsunami, parseVolcanoAlerts, parseWaves, parseSondes, ringCenter } from '../../server/feeds.mjs';
 import { Store } from '../../server/store.mjs';
 
 const NOW = Date.parse('2026-12-24T06:00:00Z'), H = 3600_000;
@@ -32,9 +32,20 @@ describe('one shape for every row', () => {
   });
   test('tsunami bulletins: level, place, magnitude, and only links to tsunami.gov', () => {
     const xml = (o = {}) => `<feed><author><name>NWS PACIFIC TSUNAMI WARNING CENTER HONOLULU HI</name></author><entry><title>ABOUT 16 MILES EAST OF GUGUAN</title><updated>2026-12-18T22:42:32Z</updated><geo:lat>17.34</geo:lat><geo:long>146.1</geo:long><summary><div><strong>Category:</strong> ${o.cat ?? 'Information'}<br/><strong>Preliminary Magnitude: </strong>5.6(Mwp)<br/><b>Note:</b> <br/><strong>Definition: </strong><a href="${o.url ?? 'https://www.tsunami.gov/events/PHEB/2026/12/18/26352050/1/WEGM42/WEGM42.txt'}">x</a></div></summary><id>u1</id></entry></feed>`;
-    expect(parseTsunami(xml())).toEqual([{ id: 'PHEB/2026/12/18/26352050', lon: 146.1, lat: 17.34, t: Date.parse('2026-12-18T22:42:32Z'), name: 'About 16 Miles East Of Guguan', level: 'information', mag: 5.6, note: null, center: 'Pacific Tsunami Warning Center', link: 'https://www.tsunami.gov/events/PHEB/2026/12/18/26352050/1/WEGM42/WEGM42.txt' }]);
+    expect(parseTsunami(xml())).toEqual([{ id: 'PHEB/2026/12/18/26352050', lon: 146.1, lat: 17.34, t: Date.parse('2026-12-18T22:42:32Z'), name: 'About 16 Miles East of Guguan', level: 'information', mag: 5.6, note: null, center: 'Pacific Tsunami Warning Center', link: 'https://www.tsunami.gov/events/PHEB/2026/12/18/26352050/1/WEGM42/WEGM42.txt' }]);
     expect(parseTsunami(xml({ cat: 'Warning', url: 'https://evil.example/x.txt' }))[0]).toMatchObject({ level: 'warning', link: null, id: 'u1' });
     expect(parseTsunami('<feed></feed>')).toEqual([]);
+  });
+  test('historic events: dates before the year 0, only as exact as they are known', () => {
+    const [a, b, c] = parseHistory([{ id: 3, year: -1610, eventValidity: 4, causeCode: 6, locationName: 'THERA ISLAND (SANTORINI)', country: 'GREECE', latitude: 36.4, longitude: 25.4, maxWaterHeight: 90 }, { id: 4, year: 79, month: 8, eventValidity: 3, latitude: 1, longitude: 2 }, { id: 5, year: 1556, month: 1, day: 23, deathsTotal: 830000, eqMagnitude: 8, latitude: 1, longitude: 2 }]);
+    expect(a).toMatchObject({ id: '3', part: 'year', name: 'Thera Island (Santorini)', cause: 'volcano', waterM: 90, sure: true });
+    expect(new Date(a.t).getUTCFullYear()).toBe(-1610); expect(new Date(b.t).getUTCFullYear()).toBe(79); expect(b.part).toBe('month'); expect(b.sure).toBeUndefined();
+    expect(c).toMatchObject({ part: 'day', deaths: 830000, mag: 8 });
+    expect(calm('SOUTH OF JAVA')).toBe('South of Java'); expect(calm('Already fine')).toBe('Already fine');
+  });
+  test('volcano alerts get their place from the list of volcanoes', () => {
+    const rows = parseVolcanoAlerts([{ vnum: '1', volcano_name: 'Great Sitkin', sent_utc: '2026-12-18 20:19:40', color_code: 'ORANGE', alert_level: 'WATCH', notice_url: 'javascript:alert(1)' }], [{ vnum: '1', latitude: 52, longitude: -176 }]);
+    expect(rows[0]).toMatchObject({ lon: -176, lat: 52, color: 'orange', level: 'watch', link: null, t: Date.UTC(2026, 11, 18, 20, 19, 40) });
   });
   test('quoted CSV fields may hold commas', () => expect(csvLine('"RMK A, B",X,,"c ""q"""')).toEqual(['RMK A, B', 'X', '', 'c "q"']));
 });

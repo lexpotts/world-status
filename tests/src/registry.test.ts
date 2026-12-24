@@ -4,6 +4,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import fs from 'node:fs';
 import { LAYERS, usRadar } from '../../src/layers';
+import { oldDate } from '../../src/feeds';
 import { followsTime } from '../../src/time';
 import { GROUP_ORDER, MAP_Z } from '../../src/config';
 import { BODIES } from '../../src/planets';
@@ -168,4 +169,9 @@ test('a layer that asks the server for a time asks again when the time changes',
     if ((await asked(null)) !== (await asked(new Date('2026-10-05T09:00:00Z')))) expect(followsTime(l), l.id).toBe(true);
   }
   vi.unstubAllGlobals();
+});
+
+test('old dates are written only as exactly as they are known', () => {
+  const at = (y: number, m = 0, d = 1) => { const x = new Date(0); x.setUTCFullYear(y, m, d); return x.getTime(); };
+  expect(oldDate(at(-1610, 6), 'year')).toBe('1610 BCE'); expect(oldDate(at(79, 7), 'month')).toBe('August 79'); expect(oldDate(at(1556, 0, 23), 'day')).toBe('23 January 1556');
 });

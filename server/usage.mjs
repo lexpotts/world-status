@@ -68,6 +68,8 @@ export const SERVICES = {
   cablemap: { label: 'TeleGeography (undersea cables)', match: /submarinecablemap\.com/ },
   naturalearth: { label: 'Natural Earth (rivers, disputed areas)', match: /natural-earth-vector/ },
   adsbdb: { label: 'adsbdb (flight routes, aircraft types)', match: /adsbdb\.com/ },
+  ncei: { label: 'NOAA hazard history', match: /ngdc\.noaa\.gov\/hazel/ },
+  hans: { label: 'USGS volcano alerts', match: /volcanoes\.usgs\.gov/ },
   ndbc: { label: 'NOAA buoys (NDBC)', match: /ndbc\.noaa\.gov/ },
   tsunami: { label: 'tsunami.gov bulletins', match: /tsunami\.gov/ },
   sondehub: { label: 'SondeHub (weather balloons)', match: /sondehub\.org/ },

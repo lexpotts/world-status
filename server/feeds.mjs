@@ -92,6 +92,23 @@ export function parseWaves(text) {
     return { id: c[0], lat: v('LAT'), lon: v('LON'), t: ms(Date.UTC(y, mo - 1, d, h, mi)), name: `Buoy ${c[0]}`, waveM: v('WVHT'), periodS: v('DPD'), from: v('MWD'), windMs: v('WSPD'), windFrom: v('WDIR'), seaC: v('WTMP'), airC: v('ATMP') };
   }).filter((r) => r.waveM != null && r.waveM < 30);
 }
+/** "SOUTH OF JAVA" → "South of Java"; text that isn't all capitals stays. */
+export const calm = (s) => (s && s === s.toUpperCase() ? s.toLowerCase().replace(/\s+/g, ' ').replace(/(^|[\s(.,:/-])([a-z\u00e0-\u00ff])/g, (_, a, b) => a + b.toUpperCase()).replace(/ (Of|The|And|Near|Off|In) (?=\S)/g, (w) => w.toLowerCase()) : s);
+const CAUSES = ['unknown', 'earthquake', 'probably an earthquake', 'earthquake and landslide', 'volcano and earthquake', 'volcano, earthquake and landslide', 'volcano', 'volcano and landslide', 'landslide', 'weather', 'explosion', 'tide'];
+/** NOAA's list of historic tsunamis or earthquakes. `part`: how much of the date is known (year, month, day). Years before the common era are negative. */
+export const parseHistory = (items) => items.filter((e) => e.publish !== false && num(e.year) != null).map((e) => {
+  const d = new Date(0);
+  d.setUTCFullYear(e.year, (e.month ?? 7) - 1, e.day ?? (e.month ? 15 : 1));
+  d.setUTCHours(e.day ? e.hour ?? 12 : 12, e.day ? e.minute ?? 0 : 0);
+  return { id: String(e.id), lon: e.longitude, lat: e.latitude, t: d.getTime(), part: !e.month ? 'year' : !e.day ? 'month' : 'day', name: calm(str(e.locationName)), country: calm(str(e.country)),
+    mag: num(e.eqMagnitude), waterM: num(e.maxWaterHeight), deaths: num(e.deathsTotal), cause: CAUSES[e.causeCode], sure: e.eventValidity === 4 || undefined };
+});
+/** US volcanoes above their normal alert level; places come from the list of all US volcanoes. */
+export function parseVolcanoAlerts(alerts, all) {
+  const at = new Map(all.map((v) => [v.vnum, v]));
+  return alerts.map((a) => { const v = at.get(a.vnum); return { id: a.vnum, lon: v?.longitude, lat: v?.latitude, t: utc(a.sent_utc), name: a.volcano_name, level: str(a.alert_level)?.toLowerCase(), color: str(a.color_code)?.toLowerCase(), by: str(a.obs_fullname),
+    link: /^https:\/\/volcanoes\.usgs\.gov\//.test(a.notice_url ?? '') ? a.notice_url : null }; });
+}
 /** One tsunami center's newest bulletin (Atom). `level`: warning, advisory, watch, threat or information. */
 export function parseTsunami(xml) {
   const text = (s) => str(s?.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/\s+/g, ' '));
@@ -100,7 +117,7 @@ export function parseTsunami(xml) {
     const tag = (n) => e.match(new RegExp(`<${n}>([^<]*)</${n}>`))?.[1], field = (n) => text(e.match(new RegExp(`<strong>${n}:\\s*</strong>([\\s\\S]*?)<br`))?.[1]);
     const link = e.match(/href="(https:\/\/www\.tsunami\.gov\/events\/[^"\s]+\.txt)"/)?.[1] ?? null, place = text(tag('title')), mag = field('Preliminary Magnitude')?.match(/[\d.]+/)?.[0];
     return { id: link?.match(/events\/(\w+\/\d+\/\d+\/\d+\/\w+)/)?.[1] ?? tag('id'), lon: num(tag('geo:long')), lat: num(tag('geo:lat')), t: utc(tag('updated')),
-      name: place && place === place.toUpperCase() ? place.toLowerCase().replace(/(^|[\s-])\w/g, (c) => c.toUpperCase()) : place, level: field('Category')?.toLowerCase() ?? 'information', mag: num(mag), note: field('Note')?.replace(/^\*\s*/, '') ?? null, center, link };
+      name: calm(place), level: field('Category')?.toLowerCase() ?? 'information', mag: num(mag), note: field('Note')?.replace(/^\*\s*/, '') ?? null, center, link };
   });
 }
 export const parseSigmets = (j) => j.flatMap((s) => {
@@ -200,6 +217,13 @@ export const FINNISH_SHIPS = 'https://meri.digitraffic.fi/api/ais/v1';
 // ---------------------------------------------------------------- the feeds
 const iso = (t) => new Date(t).toISOString();
 const month0 = (t, n = 0) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1); };
+/** Every page of a list in NOAA's hazard database, 200 rows at a time; it is slow, so two at once. */
+async function ncei(get, what) {
+  const page = async (n) => (await get(`https://www.ngdc.noaa.gov/hazel/hazard-service/api/v1/${what}&itemsPerPage=200&page=${n}`, { signal: AbortSignal.timeout(60_000) })).json();
+  const first = await page(1), out = [first.items];
+  for (let n = 2; n <= Math.min(first.totalPages, 30); n += 2) out.push(...(await Promise.all([n, n + 1].filter((x) => x <= first.totalPages).map(page))).map((p) => p.items));
+  return parseHistory(out.flat());
+}
 /**
  * load({ get, cached, t }) → rows. `t` is only set for feeds with `history: 'source'`, which can answer any past time.
  * ttl    how long a live answer is reused (also the fastest we ever ask the source)
@@ -227,6 +251,13 @@ export const FEEDS = {
   // Each center publishes only its newest bulletin; `hold` keeps the earlier ones on the map for a week.
   tsunami: { ttl: 2 * MIN, hold: 7 * DAY, keep: { everyMs: H, days: 365, tier: 'medium' },
     load: async ({ get }) => (await Promise.all(['PAAQ', 'PHEB'].map(async (c) => parseTsunami(await (await get(`https://www.tsunami.gov/events/xml/${c}Atom.xml`)).text())))).flat() },
+  'past-tsunamis': { ttl: 30 * DAY, persist: true, load: ({ get }) => ncei(get, 'tsunamis/events?minEventValidity=3') },
+  'past-quakes': { ttl: 30 * DAY, persist: true, load: ({ get }) => ncei(get, 'earthquakes?minDeathsTotal=1') },
+  'volcano-alerts': { ttl: 15 * MIN, keep: { everyMs: 6 * H, days: 365, tier: 'medium' },
+    load: async ({ get, cached }) => {
+      const ask = async (what) => (await get(`https://volcanoes.usgs.gov/hans-public/api/volcano/${what}`)).json();
+      return parseVolcanoAlerts(await ask('getElevatedVolcanoes'), await cached('us-volcanoes', 30 * DAY, () => ask('getUSVolcanoes'), { persist: true }));
+    } },
   sigmets: { ttl: 5 * MIN, keep: { everyMs: H, days: 90, tier: 'medium' },
     load: async ({ get }) => parseSigmets(await (await get('https://aviationweather.gov/api/data/isigmet?format=json')).json()) },
   alerts: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
