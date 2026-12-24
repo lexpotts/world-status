@@ -221,7 +221,7 @@ export interface Extra {
   legend: string;
   note: (t: number) => string;
   /** `sun`: the longitude and latitude the sun is over; null until it's known. `moons`: where the moons are, once known. */
-  draw: (t: number, sun: LL | null, moons?: { name: string; lon: number }[]) => Drawing;
+  draw: (t: number, sun: LL | null, moons?: { name: string; lon: number; lat?: number; km?: number }[]) => Drawing;
 }
 
 /** One planet with measurements: what the panel offers and what the map draws. */

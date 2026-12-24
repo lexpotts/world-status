@@ -28,6 +28,7 @@ import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh,
 import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { setShipTrail, trailText, type ShipTrail } from './ship-trail';
+import { eclipsed } from './shadows';
 import { flightCard, setFlight, type Flight } from './flight';
 import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLines, groupNearby, labelRows, RADIUS_KM, scaleBar, trackPaths, type Craft } from './context';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
@@ -167,7 +168,7 @@ const overlay = new MapboxOverlay({
     }
     if (layer.id.startsWith('planet-moons')) {
       const m = object as MoonNow;
-      return { html: `<b>${m.name}</b> <span class="dim">${(Math.round(m.km / 1000) * 1000).toLocaleString('en-US')} km from the center · over ${fmtLatLon(m.lat, m.lon)}${bodyById(m.name.toLowerCase()) ? ' · click to go there' : ''}</span><br>${esc(m.note)}`, className: 'tip' };
+      return { html: `<b>${m.name}</b> <span class="dim">${(Math.round(m.km / 1000) * 1000).toLocaleString('en-US')} km from the center · over ${fmtLatLon(m.lat, m.lon)}${bodyById(m.name.toLowerCase()) ? ' · click to go there' : ''}</span><br>${esc(m.note)}${inShadow(m) ? '<br>In the planet’s shadow now: the moon is dark' : ''}`, className: 'tip' };
     }
     if (layer.id === 'planet-extra-ground' || layer.id === 'planet-extra-dots') return { html: object.tip, className: 'tip' };
     if (layer.id === 'planet-sites') {
@@ -1284,6 +1285,11 @@ const sunlightNow = (b: Body) => {
   const g = giantOf(b);
   return g && moonData?.body === b.id ? sunlight(moonData.sun, bodyTime(b), g.flat) : null;
 };
+/** Is a moon of the shown planet in its shadow at the selected time? */
+function inShadow(m: MoonNow): boolean {
+  const b = currentBody(), g = giantOf(b), sun = b && moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null;
+  return !!g && !!sun && eclipsed(m, [sun[0], sun[1]], g.radiusKm, g.flat);
+}
 const moonsNow = (b: Body): MoonNow[] => (state.moons && moonData?.body === b.id ? moonsAt(moonData, bodyTime(b)) : []);
 /** How far the field has turned from where its model has it, in whole degrees: its pictures are redrawn when this changes. */
 const turnNow = (b: Body) => Math.round(giantOf(b)?.turn?.(bodyTime(b)) ?? 0);

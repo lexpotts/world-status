@@ -1,5 +1,6 @@
 // Saturn, Uranus and Neptune: dated Hubble cloud maps, magnetic fields (Cassini, Voyager 2), winds,
 // upper atmospheres (Cassini, JWST) and rings. Data is baked by scripts/gen-outer.py; shared machinery is in giants.ts.
+import { shadowExtra } from './shadows';
 import { depthChart, wireDepthChart } from './depths';
 import { link, magnet, makeField, OPAL_LINK, type Giant, type Measure, type RGB } from './giants';
 import { SATURN_CHARTS, SATURN_EXTRAS } from './saturn';
@@ -157,12 +158,12 @@ export const SATURN: Giant = {
     },
     note: `To scale, in Globe view. How solid each part looks is measured: Voyager 2 watched a star flicker behind the rings in 1981 (${link('https://pds-rings.seti.org/holdings/volumes/VG_28xx/VG_2801/', 'PDS Ring-Moon Systems Node')}). The color is ours. Shadows are left out.`,
   },
-  extras: SATURN_EXTRAS,
+  extras: [shadowExtra('saturn', 'Saturn', 60268, 54364 / 60268, 'Only around Saturn’s equinoxes, every 15 years, do more than the inner moons line up; the last one was in May 2025.'), ...SATURN_EXTRAS],
   charts: [depthPanel('saturn'), ...SATURN_CHARTS],
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2018, taken from Earth orbit. Black was out of view: behind the rings (the band, and all of the south in 2018 and 2019) or turned away. ${COLORS}`,
 };
 export const URANUS: Giant = {
-  id: 'uranus', name: 'Uranus', radiusKm: 25559, flat: 24973 / 25559, magnet: URANUS_MAGNET, turn: fieldTurn, extras: URANUS_EXTRAS,
+  id: 'uranus', name: 'Uranus', radiusKm: 25559, flat: 24973 / 25559, magnet: URANUS_MAGNET, turn: fieldTurn, extras: [shadowExtra('uranus', 'Uranus', 25559, 24973 / 25559, 'Uranus lies on its side, so this happens only in the years around its equinoxes: last in 2007, next about 2049.'), ...URANUS_EXTRAS],
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Miranda’s orbit. The magnetic axis tilts ${tilt(URANUS_MAGNET)}° from the spin axis and misses the planet’s center by a third of its radius. ${TURNED}`,
   measures: [
     { ...fieldMeasure(URANUS_MAGNET, 1.3, 'Voyager 2, 24 Jan 1986', `From one flyby, so only its broad shape is known. ${TURNED} Source: ${link('https://doi.org/10.1029/JA092iA13p15329', 'Connerney et al. 1987')} (“Q3” model).`), turns: true },
@@ -174,7 +175,7 @@ export const URANUS: Giant = {
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2014, taken from Earth orbit. Uranus lies on its side: the north has been in summer sunlight, and the black south turned away, in every map. ${COLORS}`,
 };
 export const NEPTUNE: Giant = {
-  id: 'neptune', name: 'Neptune', radiusKm: 24764, flat: 24341 / 24764, magnet: NEPTUNE_MAGNET, turn: neptuneTurn, extras: NEPTUNE_EXTRAS,
+  id: 'neptune', name: 'Neptune', radiusKm: 24764, flat: 24341 / 24764, magnet: NEPTUNE_MAGNET, turn: neptuneTurn, extras: [shadowExtra('neptune', 'Neptune', 24764, 24341 / 24764, 'Rare: Neptune’s moons must line up with the sun.'), ...NEPTUNE_EXTRAS],
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The magnetic axis tilts ${tilt(NEPTUNE_MAGNET)}° from the spin axis and misses the planet’s center by about half its radius. ${DRIFT}`,
   measures: [
     { ...fieldMeasure(NEPTUNE_MAGNET, 1.2, 'Voyager 2, 25 Aug 1989', `From one flyby, so only its broad shape is known. ${DRIFT} Source: ${link('https://doi.org/10.1029/91JA01165', 'Connerney et al. 1991')} (“O8” model).`), turns: true },

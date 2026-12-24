@@ -3,6 +3,7 @@
 // Data is baked by scripts/gen-jupiter.py. No map drawing here; see main.ts.
 // Longitudes are System III, east positive; latitudes planetocentric; lengths in Jupiter's equatorial radii.
 import { CLOUD_MAPS, DEEP_HEAT, JRM33_ROWS, PROBE, UPPER_TEMP } from './jupiter.gen';
+import { shadowExtra } from './shadows';
 import { JUPITER_CHARTS, JUPITER_EXTRAS } from './jupiter-extras';
 import { WARMTH, WIND } from './jupiter-extras.gen';
 import { glowIn, glowMeasure, windMeasure } from './outer';
@@ -107,5 +108,5 @@ export const JUPITER: Giant = {
   id: 'jupiter', name: 'Jupiter', radiusKm: 71492, flat: 66854 / 71492, magnet: MAGNET, measures: MEASURES,
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Io’s orbit. Farther out, trapped gas stretches the field into a disk this model leaves out. The magnetic axis tilts ${(90 - MAGNET.poles.north[1]).toFixed(0)}° from the spin axis. Jupiter’s compass points south.`,
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2015, taken from Earth orbit; and Cassini’s flyby in 2000 (NASA/JPL/Space Science Institute). Black at the poles was out of view.`,
-  charts: [{ id: 'galileo', title: 'Galileo probe: on the way down', html: probeChart, wire: wireProbeChart }, ...JUPITER_CHARTS], extras: JUPITER_EXTRAS, sideTurn: 130,
+  charts: [{ id: 'galileo', title: 'Galileo probe: on the way down', html: probeChart, wire: wireProbeChart }, ...JUPITER_CHARTS], extras: [shadowExtra('jupiter', 'Jupiter', 71492, 66854 / 71492, 'You would see it from Earth about 35 to 55 minutes later, when the light arrives.'), ...JUPITER_EXTRAS], sideTurn: 130,
 };

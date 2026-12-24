@@ -1,6 +1,7 @@
 // Mars: its patchy magnetic field, weather by date (temperature, pressure, dust, frost), what lies in the ground, marsquakes,
 // the air landers fell through and Curiosity's weather. Data is baked by scripts/gen-mars.py. No map drawing here; see main.ts.
 // Longitudes are east positive; latitudes planetocentric; the big tables are fetched when Mars is opened (loadMars).
+import { shadowExtra } from './shadows';
 import { bubbleDrawing } from './bubble';
 import { RE_KM, type Vec } from './geomagnetic';
 import { link, type Drawing, type Extra, type GiantLine, type LL, type Measure, type RGB, type World } from './giants';
@@ -359,7 +360,7 @@ export const MARS: World = withHeight({
   magnet: { lines: marsLoops, shells: [] },
   linesLegend: `<span><i style="background:rgb(${LOOP_RGB[0][1]})"></i>under 250 km</span><span><i style="background:rgb(${LOOP_RGB[1][1]})"></i>250–600</span><span><i style="background:rgb(${LOOP_RGB[2][1]})"></i>higher</span><span>top of the loop</span>`,
   linesNote: 'Loops of field over patches of magnetized rock, to scale in Globe view. Each strong patch makes its own small shelter from the solar wind, and Mars’s patchy auroras glow around them. Only loops that start over the strongest patches are drawn.',
-  measures: MEASURES, extras: EXTRAS,
+  measures: MEASURES, extras: [shadowExtra('mars', 'Mars', KM, 3376.2 / 3396.19, 'Rovers have filmed Phobos crossing the sun: it takes about half a minute.'), ...EXTRAS],
   charts: [{ id: 'dust', title: 'Dust and planet-wide storms', html: dustChart, wire: (root) => wireAcross(root, (x) => { const d = dustAt(dAxis.t(x)); return [dAxis.x(solTime(DUST_SOLS[d.i])), d.text]; }) },
     { id: 'rover', title: 'Curiosity’s weather since 2012', html: roverChart, wire: wireRover }, { id: 'descent', title: 'The air on the way down', html: downChart, wire: wireDown }],
   credits: `Maps: ${link('https://astrogeology.usgs.gov', 'USGS Astrogeology')} (NASA/ESA mission mosaics). The base map doesn’t change with time; the weather, frost, moons, sunlight and spacecraft do.`,

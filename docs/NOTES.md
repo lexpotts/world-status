@@ -497,6 +497,8 @@ several cores) rebuild `src/mercury.gen.ts` and `public/mercury/`.
   names against known landmarks, because a map turned by 180° looks perfectly fine otherwise.
 - **Sunlight** comes from the IAU spin (pck00011) and mean orbits, so no Horizons request is needed.
 - **Heights** are averages over cells, so peaks and pits come out smaller than published extremes. Titan's is very smooth: few places were measured.
+- **Shadows of the moons** (`src/shadows.ts`) come from the Horizons positions; checked against published times for 8 December 2026. The app shows them
+  when they happen; from Earth they are seen later, by the time light takes (41 minutes then).
 - **Europa's temperature** is calculated (`dayTemps`) from one average albedo, thermal inertia and emissivity (Lange et al. 2026, arXiv:2604.14374).
   Ganymede and Callisto were left out: published inertias run from under 50 to 1,900 depending on wavelength. Saturn's moons need the table in Howett et al. 2010.
 - **Titan's temperature** is a curve through published values by latitude. **Ganymede's polar caps** come from a model of one Juno flyby.
