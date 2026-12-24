@@ -343,6 +343,16 @@ when Hubble publishes a new year (add a line to `OPAL`). Everything is baked to 
 - One rotation per year; 2022 uses the second because the first has a 21% gap.
 - Pictures become tiles through `planetimg://<key>/z/x/y` (`imageTile`), which works for any whole-planet image.
 
+**What only Jupiter has** (`src/jupiter-extras.ts`; `python -I scripts/gen-jupiter-extras.py <download folder>` rebuilds `src/jupiter-extras.gen.ts`):
+winds, Voyager warmth by latitude, auroras, the moons' auroral spots, polar cyclones, and the magnetic bubble.
+- NMSU's wind table runs down printed columns, so its rows are out of order: sort by latitude.
+- Mura's cyclone table and Moirano's moon tracks both count longitude **west**. Cyclones: the numbers grow and they are known to drift
+  west. Tracks: measured points in the same record (x, y, z) land on them only that way. Excel swapped day and month in some cyclone dates.
+- The aurora ring is traced through JRM33 from 17 radii out. That number is a fit, not where the light really comes from (nearer 30): it is
+  what puts the southern ring within 1° of the reference oval in Zenodo 20852079 (whose `lattable4.txt` is south, colatitude by west longitude).
+- The bubble's edge follows 1,217 crossings; the usual nose (64.5 radii) agrees with Joy et al. 2002 (63 and 92). The shock's distance is an estimate,
+  because Juno never got far enough toward the sun to pin it down. MapLibre can't zoom out past -2, so `sideTurn` looks from behind to fit it in.
+
 ## Saturn, Uranus and Neptune
 
 `python -I scripts/gen-outer.py <download folder>` rebuilds `public/{saturn,uranus,neptune}/*.jpg` (1.3 MB) and `src/outer.gen.ts`.

@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { angleBetween } from '../../src/context';
 import { measurePixels } from '../../src/giants';
+import { bubbleChart, bubbleSize, edgeAt, JUPITER_EXTRAS, mainRings, MOON_COLORS, passAt, shockAt, spotAt } from '../../src/jupiter-extras';
+import { CYCLONES, SHOCK_DOTS, SPOTS, WIND } from '../../src/jupiter-extras.gen';
+import { footprints, makeField } from '../../src/giants';
+import { glowIn, windIn } from '../../src/outer';
+import { JRM33_ROWS } from '../../src/jupiter.gen';
 import { CLOUD_MAPS, deepHeat, fmtNum, JUPITER, probeAt, probeChart, upperTemp } from '../../src/jupiter';
 import { PROBE } from '../../src/jupiter.gen';
 import { bodyById, shownLayer } from '../../src/planets';
@@ -96,4 +101,54 @@ describe('Galileo probe', () => {
     expect(probe('1995-12-07T23:00Z')?.site.kind).toBe('entry');
     expect(timeline('jupiter').find((r) => r.mission.id === 'galileoprobe')!.segments.map((s) => s.kind)).toEqual(['descent']);
   });
+});
+
+describe('auroras, cyclones and the bubble', () => {
+  const T = (d: string) => Date.parse(d), extra = (id: string) => JUPITER_EXTRAS.find((x) => x.id === id)!;
+  test('the spots Io lights follow the magnetic field: within 1° or so of lines traced from its orbit', () => {
+    const [a, b] = footprints(makeField(JRM33_ROWS, 2021), 5.9, 144), [n, s] = a[0][1] > 0 ? [a, b] : [b, a];
+    for (const [ring, h] of [[n, 'N'], [s, 'S']] as const) {
+      const off = SPOTS.Io[h].map(([, lon, lat]) => Math.min(...ring.map((p) => angleBetween(p, [lon, lat]) * 57.3))).sort((x, y) => x - y);
+      expect(off[off.length >> 1], h).toBeLessThan(1); expect(off[off.length - 1], h).toBeLessThan(4);
+    }
+  });
+  test('spots are placed from where the moon is, and left out where never seen', () => {
+    const [m, lon, lat] = SPOTS.Io.S[10], [, , next] = SPOTS.Io.S[11];
+    expect(spotAt('Io', 'S', m)![0]).toBeCloseTo(lon, 6); expect(spotAt('Io', 'S', m)![1]).toBe(lat);
+    expect(spotAt('Io', 'S', m + 2.5)![1]).toBeCloseTo((lat + next) / 2, 5);
+    expect(Array.from({ length: 72 }, (_, i) => spotAt('Io', 'N', i * 5 - 178)).filter((x) => !x).length).toBeGreaterThan(15);
+    const d = extra('spots').draw(0, null, [{ name: 'Io', lon: m }, { name: 'Callisto', lon: 0 }]);
+    expect(d.dots!.some((x) => x.color === MOON_COLORS.Io && x.lat === lat)).toBe(true); expect(extra('spots').draw(0, null).dots).toEqual([]);
+    for (const g of d.ground!) for (let i = 1; i < g.path.length; i++) expect(Math.abs(g.path[i][0] - g.path[i - 1][0])).toBeLessThan(181);
+  });
+  test('the main auroras ring both poles, poleward of Io’s track', () => {
+    const lats = mainRings().map((r) => r.map((p) => Math.abs(p[1])));
+    for (const l of lats) { expect(Math.min(...l)).toBeGreaterThan(50); expect(Math.max(...l)).toBeLessThan(89); }
+  });
+  test('eight cyclones around the north pole, five around the south, drifting west', () => {
+    expect(passAt('north', 0)[1]).toHaveLength(9); expect(passAt('south', 0)[1]).toHaveLength(6);
+    for (const [pole, n, lo, hi] of [['north', 8, 81, 86], ['south', 5, 82, 87]] as const) for (const [, list] of CYCLONES[pole]) for (const [i, lon, lat] of list) {
+      expect(i).toBeLessThanOrEqual(n); expect(Math.abs(lon)).toBeLessThanOrEqual(180); expect(Math.sign(lat)).toBe(pole === 'north' ? 1 : -1);
+      if (i) { expect(Math.abs(lat)).toBeGreaterThan(lo); expect(Math.abs(lat)).toBeLessThan(hi); } else expect(Math.abs(lat)).toBeGreaterThan(86);
+    }
+    const one = (t: string) => passAt('south', T(t))[1].find(([i]) => i === 1)![1];
+    const west = (((one('2017-02-02') - one('2022-01-12')) % 360) + 360) % 360; expect(west).toBeGreaterThan(30); expect(west).toBeLessThan(60);
+    expect(passAt('south', T('2026-12-24'))[0]).toBe('2022-01-12'); expect(extra('cyclones').note(T('2026-12-24'))).toContain('ends in January 2022');
+  });
+  test('the bubble: usual size between the two published ones, measured on days it was crossed', () => {
+    expect(bubbleSize(T('1990-01-01')).on).toBeNull(); expect(bubbleSize(T('1990-01-01')).edge).toBeGreaterThan(60); expect(bubbleSize(T('1990-01-01')).edge).toBeLessThan(92);
+    const p10 = bubbleSize(T('1973-12-01T12:00Z')); expect(p10.on).not.toBeNull(); expect(p10.edge).toBeLessThan(60); // squeezed from 96 to 50 in days, as Pioneer 10 found
+    expect(bubbleSize(T('1973-11-27T20:00Z')).edge).toBeGreaterThan(80);
+    expect(edgeAt(60)(0)).toBe(60); expect(shockAt(60)(0)).toBe(60);
+    const usual = bubbleSize(0), near = SHOCK_DOTS.filter(([x, r]) => x > 0 && Math.hypot(x, r) > 0).map(([x, r]) => Math.hypot(x, r) / shockAt(usual.shock)(Math.atan2(r, x))).sort((a, b) => a - b);
+    expect(near[near.length >> 1]).toBeGreaterThan(0.65); expect(near[near.length >> 1]).toBeLessThan(1.3);
+    expect(extra('bubble').draw(0, [10, 2]).space!.length).toBeGreaterThan(20); expect(extra('bubble').draw(0, null)).toEqual({});
+    expect(bubbleChart()).not.toMatch(/NaN|undefined/); for (const x of JUPITER_EXTRAS) for (const t of ['1970-01-01', '2018-01-01', '2026-12-24']) expect(x.note(T(t))).not.toMatch(/NaN|undefined/);
+  });
+});
+test('winds: a fast eastward jet near 21°N, westward just south of it; warmth peaks at the dark belts', () => {
+  const jet = WIND.reduce((a, b) => (b[1] > a[1] ? b : a)); expect(windIn(WIND, 21)!).toBeGreaterThan(110); expect(Math.abs(jet[0])).toBeLessThan(23);
+  expect(windIn(WIND, 0)!).toBeGreaterThan(60); expect(windIn(WIND, -17)!).toBeLessThan(-40); expect(windIn(WIND, 85)).toBeNull();
+  const m = JUPITER.measures.find((x) => x.id === 'glow')!; expect(m.value(0, 0)!).toBeGreaterThan(m.value(0, 17.5)! + 2); expect(m.value(0, 70)).toBeNull();
+  expect(m.value(0, 0)!).toBeGreaterThan(115); expect(m.value(0, 0)!).toBeLessThan(130); expect(glowIn([[2.5, 1, 0]], 5, 40)).toBeNull();
 });

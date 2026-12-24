@@ -220,8 +220,8 @@ export interface Extra {
   side?: boolean;
   legend: string;
   note: (t: number) => string;
-  /** `sun`: the longitude and latitude the sun is over; null until it's known. */
-  draw: (t: number, sun: LL | null) => Drawing;
+  /** `sun`: the longitude and latitude the sun is over; null until it's known. `moons`: where the moons are, once known. */
+  draw: (t: number, sun: LL | null, moons?: { name: string; lon: number }[]) => Drawing;
 }
 
 /** One planet with measurements: what the panel offers and what the map draws. */
@@ -242,6 +242,8 @@ export interface World {
   ready?: () => boolean;
   /** Zoom for the view from the side (most bubbles need the farthest, -2). */
   sideZoom?: number;
+  /** Degrees around from the sun to look from; 90 (square on) unless the bubble is too big to fit that way. */
+  sideTurn?: number;
   /** How far east of its place in `magnet` the field has turned by a moment, degrees: only where the planet's spin is known better than the maps count it. */
   turn?: (t: number) => number;
   /** Under the field line switch while it is on. */

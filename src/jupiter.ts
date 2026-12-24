@@ -3,6 +3,9 @@
 // Data is baked by scripts/gen-jupiter.py. No map drawing here; see main.ts.
 // Longitudes are System III, east positive; latitudes planetocentric; lengths in Jupiter's equatorial radii.
 import { CLOUD_MAPS, DEEP_HEAT, JRM33_ROWS, PROBE, UPPER_TEMP } from './jupiter.gen';
+import { JUPITER_CHARTS, JUPITER_EXTRAS } from './jupiter-extras';
+import { WARMTH, WIND } from './jupiter-extras.gen';
+import { glowIn, glowMeasure, windMeasure } from './outer';
 import { link, magnet, makeField, OPAL_LINK, type Giant, type Measure, type RGB } from './giants';
 
 // ---------------------------------------------------------------- magnetic field (JRM33)
@@ -31,6 +34,8 @@ const MEASURES: Measure[] = [
     value: MAGNET.strength, grid: [180, 90], smooth: true,
     note: `Strength at the 1-bar level (about the cloud tops) in the JRM33 model, built from Juno’s magnetometer. Earth’s surface field is 0.25 to 0.65 gauss. The bright patch just south of the equator near 85°W is the “Great Blue Spot”: a knot of field, invisible to the eye. Source: ${link('https://doi.org/10.1029/2021JE007055', 'Connerney et al. 2022')}.`,
   },
+  glowMeasure((lat) => glowIn(WARMTH, 5, lat), [116, 125], 'Voyager 1 and 2, 1979', 'At Jupiter the dark belts and bright zones show up in it: the band near 17°N was coldest. Not measured poleward of 60°.', 'near 0.3 bar: just above the ammonia clouds'),
+  windMeasure(WIND, 150, 'Hubble, average of 1995–1998', `Bands blow in turn with and against the spin, on the edges of the belts and zones. The jets hardly change from year to year. The fastest here, near 21°N, is known to reach over 150 m/s. Measured by following clouds. Source: ${link('https://doi.org/10.1006/icar.2001.6646', 'García-Melendo & Sánchez-Lavega 2001')}, by way of ${link('https://atmos.nmsu.edu/planetary_datasets/jupiterjovian_winds.html', 'NMSU')}.`),
   {
     id: 'heat', label: 'Heat below the clouds', short: 'Microwave brightness', unit: 'K', when: 'Juno, average of orbits 1–61 (2016–2024)', domain: [800, 860], digits: 0,
     ramp: [[45, 14, 20], [120, 35, 30], [205, 85, 35], [250, 165, 75], [255, 240, 205]],
@@ -102,5 +107,5 @@ export const JUPITER: Giant = {
   id: 'jupiter', name: 'Jupiter', radiusKm: 71492, flat: 66854 / 71492, magnet: MAGNET, measures: MEASURES,
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Io’s orbit. Farther out, trapped gas stretches the field into a disk this model leaves out. The magnetic axis tilts ${(90 - MAGNET.poles.north[1]).toFixed(0)}° from the spin axis. Jupiter’s compass points south.`,
   credits: `Clouds: ${OPAL_LINK}, one map a year since 2015, taken from Earth orbit; and Cassini’s flyby in 2000 (NASA/JPL/Space Science Institute). Black at the poles was out of view.`,
-  charts: [{ id: 'galileo', title: 'Galileo probe: on the way down', html: probeChart, wire: wireProbeChart }],
+  charts: [{ id: 'galileo', title: 'Galileo probe: on the way down', html: probeChart, wire: wireProbeChart }, ...JUPITER_CHARTS], extras: JUPITER_EXTRAS, sideTurn: 130,
 };

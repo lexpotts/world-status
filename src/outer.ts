@@ -25,35 +25,36 @@ const fieldMeasure = (m: typeof SATURN_MAGNET, top: number, when: string, note: 
 
 // ---------------------------------------------------------------- winds
 /** Speed along the planet's spin at a latitude, m/s; null where none was measured. */
-export function windAt(p: Outer, lat: number): number | null {
-  const rows = WINDS[p], i = rows.findIndex(([l]) => l >= lat);
+export function windIn(rows: [number, number][], lat: number): number | null {
+  const i = rows.findIndex(([l]) => l >= lat);
   if (i < 0 || (i === 0 && rows[0][0] - lat > 0.5)) return null;
   if (i === 0) return rows[0][1];
   const [a, u] = rows[i - 1], [b, v] = rows[i];
   return b - a > 3 ? null : u + ((v - u) * (lat - a)) / (b - a);
 }
-const windMeasure = (p: Outer, top: number, when: string, note: string): Measure => ({
+export const windAt = (p: Outer, lat: number) => windIn(WINDS[p], lat);
+export const windMeasure = (rows: [number, number][], top: number, when: string, note: string): Measure => ({
   id: 'wind', label: 'Winds', short: 'Wind', unit: 'm/s', when, domain: [-top, top], digits: 0,
   // Against the spin, still, with the spin.
   ramp: [[42, 120, 214], [130, 170, 215], [120, 120, 118], [235, 160, 120], [235, 104, 52]],
-  value: (_lon, lat) => windAt(p, lat), grid: [1, 360], smooth: false,
+  value: (_lon, lat) => windIn(rows, lat), grid: [1, 360], smooth: false,
   note: `Speed around the planet, by latitude. Orange blows the way the planet turns, blue against it; gray is close to still. On Earth, 70 m/s is a category 5 hurricane. ${note}`,
 });
 
 // ---------------------------------------------------------------- temperature by latitude (Voyager infrared)
 /** Temperature at a latitude, K, blended between the middles of the bands measured; null outside them and in gaps. */
-export function glowAt(p: Outer, lat: number): number | null {
-  const rows = GLOW[p], width = p === 'saturn' ? 5 : 10;
+export function glowIn(rows: [number, number, number][], width: number, lat: number): number | null {
   const near = rows.find(([l]) => Math.abs(l - lat) <= width / 2);
   if (!near) return null;
   const next = rows.find(([l]) => Math.abs(l - near[0] - Math.sign(lat - near[0]) * width) < 0.1 && l !== near[0]);
   return next ? near[1] + ((next[1] - near[1]) * Math.abs(lat - near[0])) / width : near[1];
 }
-const glowMeasure = (p: Outer, domain: [number, number], when: string, note: string): Measure => ({
+export const glowAt = (p: Outer, lat: number) => glowIn(GLOW[p], p === 'saturn' ? 5 : 10, lat);
+export const glowMeasure = (at: (lat: number) => number | null, domain: [number, number], when: string, note: string, depth = 'near 0.1 to 0.2 bar: above most of the clouds, around the coldest layer'): Measure => ({
   id: 'glow', label: 'Temperature by latitude', short: 'Temperature', unit: 'K', when, domain, digits: 1,
   ramp: [[45, 14, 20], [120, 35, 30], [205, 85, 35], [250, 165, 75], [255, 240, 205]],
-  value: (_lon, lat) => glowAt(p, lat), grid: [1, 360], smooth: false,
-  note: `Heat the planet itself gives off, near 0.1 to 0.2 bar: above most of the clouds, around the coldest layer. It is an average around the planet, so it only varies with latitude. ${note} The color scale is stretched, and differs between planets. We averaged the raw readings ourselves: ${link('https://pds-rings.seti.org/holdings/volumes/VG_20xx/VG_2001/', 'Voyager infrared spectrometer, NASA PDS')} (25 to 33 micrometers).`,
+  value: (_lon, lat) => at(lat), grid: [1, 360], smooth: false,
+  note: `Heat the planet itself gives off, ${depth}. It is an average around the planet, so it only varies with latitude. ${note} The color scale is stretched, and differs between planets. We averaged the raw readings ourselves: ${link('https://pds-rings.seti.org/holdings/volumes/VG_20xx/VG_2001/', 'Voyager infrared spectrometer, NASA PDS')} (25 to 33 micrometers).`,
 });
 
 // ---------------------------------------------------------------- Saturn's upper atmosphere
@@ -140,8 +141,8 @@ export const SATURN: Giant = {
   linesNote: 'In Globe view they arch through space to scale: zoom out to see them. The outermost three reach the orbits of Enceladus, Dione and Rhea. Saturn’s field lines up with its spin almost perfectly, which no theory fully explains. A compass there points south.',
   measures: [
     fieldMeasure(SATURN_MAGNET, 0.9, 'Cassini’s last orbits, 2017', `It varies only with latitude in this model, because no tilt could be measured. Source: ${link('https://doi.org/10.1126/science.aat5434', 'Dougherty et al. 2018')} (“Cassini 11” model).`),
-    glowMeasure('saturn', [80, 92], 'Voyager 1 and 2, Nov 1980 and Aug 1981', 'The north was cooler: it was coming out of winter.'),
-    windMeasure('saturn', 450, 'Hubble, average of 2018–2025', `Measured by following clouds between Hubble images. Blank where clouds could not be followed. Source: ${link('https://zenodo.org/records/18362806', 'Félix-Bellmunt, Zenodo')} (CC BY 4.0).`),
+    glowMeasure((lat) => glowAt('saturn', lat), [80, 92], 'Voyager 1 and 2, Nov 1980 and Aug 1981', 'The north was cooler: it was coming out of winter.'),
+    windMeasure(WINDS.saturn, 450, 'Hubble, average of 2018–2025', `Measured by following clouds between Hubble images. Blank where clouds could not be followed. Source: ${link('https://zenodo.org/records/18362806', 'Félix-Bellmunt, Zenodo')} (CC BY 4.0).`),
     {
       id: 'upper', label: 'Upper atmosphere temperature', short: 'Upper atmosphere', unit: 'K', when: 'Cassini, 33 places, Jan 2016 – Aug 2017', domain: [340, 590], digits: 0,
       ramp: [[40, 14, 60], [110, 35, 120], [190, 65, 140], [245, 140, 160], [255, 235, 225]],
@@ -165,8 +166,8 @@ export const URANUS: Giant = {
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The outermost reach Miranda’s orbit. The magnetic axis tilts ${tilt(URANUS_MAGNET)}° from the spin axis and misses the planet’s center by a third of its radius. ${TURNED}`,
   measures: [
     { ...fieldMeasure(URANUS_MAGNET, 1.3, 'Voyager 2, 24 Jan 1986', `From one flyby, so only its broad shape is known. ${TURNED} Source: ${link('https://doi.org/10.1029/JA092iA13p15329', 'Connerney et al. 1987')} (“Q3” model).`), turns: true },
-    glowMeasure('uranus', [51, 56], 'Voyager 2, Jan 1986', 'Though the sun had shone on the south pole for 20 years, the dark north was just as warm. Colder bands circle both halves near 35°. Good to about half a degree.'),
-    windMeasure('uranus', 270, 'Keck and Gemini telescopes, 2012–2014', `Blank south of 46°S, where it was winter and no clouds could be followed. The curve assumes both halves match. Source: ${link('https://arxiv.org/abs/1512.05009', 'Sromovsky et al. 2015')}, fit 1.`),
+    glowMeasure((lat) => glowAt('uranus', lat), [51, 56], 'Voyager 2, Jan 1986', 'Though the sun had shone on the south pole for 20 years, the dark north was just as warm. Colder bands circle both halves near 35°. Good to about half a degree.'),
+    windMeasure(WINDS.uranus, 270, 'Keck and Gemini telescopes, 2012–2014', `Blank south of 46°S, where it was winter and no clouds could be followed. The curve assumes both halves match. Source: ${link('https://arxiv.org/abs/1512.05009', 'Sromovsky et al. 2015')}, fit 1.`),
   ],
   rings: narrowRings(URANUS_RINGS, 25559, `Ten narrow rings, in Globe view, at their true distances (${link('https://nssdc.gsfc.nasa.gov/planetary/factsheet/uranringfact.html', 'NASA fact sheet')}). Drawn thicker and brighter than they are: most are under 10 km wide and dark as coal. Two faint outer rings are left out.`),
   charts: [depthPanel('uranus'), { id: 'jwst', title: 'JWST: heat above the clouds', html: uranusChart, wire: wireUranusChart }, ...URANUS_CHARTS],
@@ -177,8 +178,8 @@ export const NEPTUNE: Giant = {
   linesNote: `In Globe view they arch through space to scale: zoom out to see them. The magnetic axis tilts ${tilt(NEPTUNE_MAGNET)}° from the spin axis and misses the planet’s center by about half its radius. ${DRIFT}`,
   measures: [
     { ...fieldMeasure(NEPTUNE_MAGNET, 1.2, 'Voyager 2, 25 Aug 1989', `From one flyby, so only its broad shape is known. ${DRIFT} Source: ${link('https://doi.org/10.1029/91JA01165', 'Connerney et al. 1991')} (“O8” model).`), turns: true },
-    glowMeasure('neptune', [52, 60], 'Voyager 2, Aug 1989', 'It is warmest at the equator and toward the south pole, then in summer, with a cold band near 50°S. Blank in the far north, which was out of view.'),
-    windMeasure('neptune', 400, 'Voyager 2, 1989', `A smooth curve through the speeds of clouds, which scatter widely around it; it assumes both halves match, and is cut off at 70°. Source: Sromovsky et al. 1993, as given in ${link('https://doi.org/10.1016/j.icarus.2018.04.009', 'Tollefson et al. 2018')}.`),
+    glowMeasure((lat) => glowAt('neptune', lat), [52, 60], 'Voyager 2, Aug 1989', 'It is warmest at the equator and toward the south pole, then in summer, with a cold band near 50°S. Blank in the far north, which was out of view.'),
+    windMeasure(WINDS.neptune, 400, 'Voyager 2, 1989', `A smooth curve through the speeds of clouds, which scatter widely around it; it assumes both halves match, and is cut off at 70°. Source: Sromovsky et al. 1993, as given in ${link('https://doi.org/10.1016/j.icarus.2018.04.009', 'Tollefson et al. 2018')}.`),
   ],
   rings: narrowRings(NEPTUNE_RINGS, 24764, `Four of the rings, in Globe view, at their true distances (${link('https://nssdc.gsfc.nasa.gov/planetary/factsheet/nepringfact.html', 'NASA fact sheet')}). Drawn far brighter than they are: they are mostly dust. The outer one, Adams, has thicker arcs that are left out.`),
   charts: [depthPanel('neptune'), ...NEPTUNE_CHARTS],

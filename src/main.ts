@@ -915,8 +915,7 @@ function renderLegend() {
       ? `<div class="legend-item"><b>On the surface</b><div class="chips"><span><i style="background:rgb(${KIND_RGB.lander});border:1.5px solid #fff"></i>lander working ${when}</span><span><i style="background:rgba(${KIND_RGB.lander},.6);border:1.5px solid #1e1400"></i>silent</span><span><i style="background:rgb(${KIND_RGB.rover})"></i>rover</span><span><i style="background:rgb(${TRAVERSE_RGB});border-radius:0;height:2px;width:12px"></i>drive so far</span><span><i style="background:rgb(255,95,95)"></i>impact</span></div></div>`
       : '';
     // Only what is on the map right now: a lightning storm may not be flashing, and some things need the Globe view.
-    const sunAt = b && moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null;
-    const shown = b ? extrasOn(b).filter((x) => (!x.globe || state.view === 'globe') && Object.values(x.draw(bodyTime(b), sunAt ? [sunAt[0], sunAt[1]] : null)).some((v) => !Array.isArray(v) || v.length)) : [];
+    const shown = b ? extrasOn(b).filter((x) => (!x.globe || state.view === 'globe') && Object.values(drawExtra(b, x)).some((v) => !Array.isArray(v) || v.length)) : [];
     const extraChip = shown.length ? `<div class="legend-item"><b>Only on ${b!.id === 'moon' ? 'the Moon' : esc(b!.name)}</b><div class="chips">${shown.map((x) => x.legend).join('')}</div></div>` : '';
     $('#legend').innerHTML = giant + extraChip + craftChip + surfaceChip + (state.planetFeatures && b && landmarks(b).length
       ? `<div class="legend-item"><b>${esc(currentBody()!.name)}</b><div class="chips">${currentBody()!.sun
@@ -1172,7 +1171,7 @@ for (const box of [panel, datesBox, info, $('#planet-panel')]) box.addEventListe
   if ((e.target as HTMLElement).dataset.act === 'giant-side') {
     const b = currentBody(), sun = b && moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null;
     document.body.classList.add('panel-collapsed'); // it needs the whole window; ☰ brings the panel back
-    if (sun) map.flyTo({ center: [((sun[0] + 90 + 540) % 360) - 180, 0], zoom: giantOf(b)?.sideZoom ?? -2, bearing: sun[1], pitch: 0 }); // the sun straight to the left
+    if (sun) map.flyTo({ center: [((sun[0] + (giantOf(b)?.sideTurn ?? 90) + 540) % 360) - 180, 0], zoom: giantOf(b)?.sideZoom ?? -2, bearing: sun[1], pitch: 0 }); // the sun straight to the left
     return;
   }
   const { jump: t, measure: show } = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]')?.dataset ?? {};
@@ -1263,8 +1262,13 @@ function fieldLinesNow(b: Body, g: World): GiantLine[] {
 // ---- what only one giant planet has
 const extrasOn = (b: Body): Extra[] => (giantOf(b)?.extras ?? []).filter((x) => state.extras[`${b.id}-${x.id}`] ?? x.on);
 /** Everything switched on, put together, around the moment shown. */
+/** What an extra draws right now. */
+function drawExtra(b: Body, x: Extra): Drawing {
+  const d = moonData?.body === b.id ? moonData : null, at = d ? craftAt(d.sun, bodyTime(b)) : null;
+  return x.draw(bodyTime(b), at ? [at[0], at[1]] : null, d ? moonsAt(d, bodyTime(b)) : []);
+}
 function extrasNow(b: Body): Required<Omit<Drawing, 'fog'>> & { fogs: Fog[] } {
-  const at = moonData?.body === b.id ? craftAt(moonData.sun, bodyTime(b)) : null, all = extrasOn(b).map((x) => x.draw(bodyTime(b), at ? [at[0], at[1]] : null));
+  const all = extrasOn(b).map((x) => drawExtra(b, x));
   return { ground: all.flatMap((d) => d.ground ?? []), dots: all.flatMap((d) => d.dots ?? []), labels: all.flatMap((d) => d.labels ?? []), space: all.flatMap((d) => d.space ?? []), fogs: all.flatMap((d) => d.fog ?? []) };
 }
 const fogParts = new Map<string, { id: string; image: HTMLCanvasElement; mesh: ReturnType<typeof ringMesh> }[]>();
