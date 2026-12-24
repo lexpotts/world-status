@@ -61,6 +61,8 @@ export const SERVICES = {
   osmc: { label: 'NOAA ocean observing (OSMC)', match: /osmc\.noaa\.gov/ },
   gdacs: { label: 'GDACS disaster alerts', match: /gdacs\.org/ },
   cneos: { label: 'NASA/JPL fireballs', match: /ssd-api\.jpl\.nasa\.gov\/fireball/ },
+  nwsrivers: { label: 'NOAA river gauges', match: /mapservices\.weather\.noaa\.gov/ },
+  sensorcommunity: { label: 'Sensor.Community (air quality)', match: /sensor\.community/ },
   sondehub: { label: 'SondeHub (weather balloons)', match: /sondehub\.org/ },
   launchlibrary: { label: 'Launch Library 2', match: /thespacedevs\.com/, limit: () => ({ window: H, max: 15, text: 'requests per hour' }) },
   itslive: { label: 'ITS_LIVE tiles', match: /glacierflow/ },

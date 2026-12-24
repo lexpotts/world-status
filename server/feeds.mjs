@@ -117,6 +117,32 @@ export const parseSondes = (j) => Object.values(j).map((frames) => {
     ms: num(f.vel_h) != null ? round(f.vel_h, 10) : null, track: num(f.heading), tempC: num(f.temp), maker: str(f.manufacturer) };
 }).filter(Boolean);
 
+/** Gauges with known flood levels, one page. The service writes levels as text and times without a zone (UTC). */
+export const parseRivers = (j) => (j.features ?? []).map(({ attributes: a }) => ({
+  id: a.gaugelid, lon: a.longitude, lat: a.latitude, t: utc(a.obstime), name: line2(str(a.waterbody), str(a.location)), state: str(a.state), status: str(a.status),
+  level: num(a.observed), units: str(a.units), flood: positive(a.flood), major: positive(a.major),
+})).map((r) => (r.flood && r.major > r.flood && r.level > r.major + 3 * (r.major - r.flood) ? { ...r, doubt: true } : r)); // far past any real flood: a broken gauge
+const middle = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+const positive = (x) => { const n = num(x); return n != null && n > 0 ? n : null; };
+const line2 = (a, b) => (a && b ? `${a} at ${b}` : a ?? b);
+/** Fine dust by place: the middle reading of the last few minutes, outdoor sensors only. A stuck sensor reads 0 or its top value. */
+export function parseAir(j) {
+  const at = new Map();
+  for (const r of j) {
+    const l = r.location, v = num(r.sensordatavalues?.find((s) => s.value_type === 'P2')?.value), t = utc(r.timestamp);
+    if (!l || l.indoor || v == null || v <= 0 || v >= 900 || t == null) continue;
+    const o = at.get(l.id) ?? { id: `s${l.id}`, lon: Number(l.longitude), lat: Number(l.latitude), t: 0, name: 'Air sensor', country: str(l.country), all: [] };
+    o.all.push(v); o.t = Math.max(o.t, t); at.set(l.id, o);
+  }
+  const rows = [...at.values()].map(({ all, ...o }) => ({ ...o, pm25: round(middle(all), 10) })), near = new Map(), cell = (r, x = 0, y = 0) => `${Math.floor(r.lon) + x},${Math.floor(r.lat) + y}`;
+  for (const r of rows) near.set(cell(r), [...(near.get(cell(r)) ?? []), r.pm25]);
+  // Very high, while four or more others within a degree or two read under a fifth of it: more likely a broken sensor than smoke.
+  return rows.map((r) => {
+    if (r.pm25 < 100) return r;
+    const all = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => near.get(cell(r, x, y)) ?? []));
+    return all.length > 4 && middle(all) < r.pm25 / 5 ? { ...r, doubt: true } : r;
+  });
+}
 /** Finland's open ship positions → the relay's ship rows [mmsi, lon, lat, sog, cog, heading, tMs]. */
 export const parseFinnishShips = (j) => j.features.map(({ mmsi, geometry: g, properties: p }) => {
   const cog = p.cog < 360 ? p.cog : null;
@@ -130,6 +156,7 @@ const month0 = (t, n = 0) => { const d = new Date(t); return Date.UTC(d.getUTCFu
 /**
  * load({ get, cached, t }) → rows. `t` is only set for feeds with `history: 'source'`, which can answer any past time.
  * ttl    how long a live answer is reused (also the fastest we ever ask the source)
+ * hold   a row missing from a new answer stays until it is this old (for sources that send only part each time)
  * keep   archive a snapshot every `everyMs` for `days`; `tier` as in store.mjs
  */
 export const FEEDS = {
@@ -152,6 +179,21 @@ export const FEEDS = {
     load: async ({ get }) => parseSigmets(await (await get('https://aviationweather.gov/api/data/isigmet?format=json')).json()) },
   alerts: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
     load: async ({ get }) => parseAlerts(await (await get('https://api.weather.gov/alerts/active?status=actual')).json()) },
+  rivers: { ttl: 15 * MIN, keep: { everyMs: 6 * H, days: 60, tier: 'medium' },
+    // Out-of-service gauges and ones with no flood level set are left out. The service sends 10,000 at a time.
+    load: async ({ get }) => {
+      const rows = [], url = (from) => `https://mapservices.weather.noaa.gov/eventdriven/rest/services/water/riv_gauges/MapServer/0/query?where=${encodeURIComponent("status in ('no_flooding','action','minor','moderate','major','low_threshold')")}&outFields=gaugelid,status,location,waterbody,state,obstime,units,flood,major,observed,secvalue,secunit,latitude,longitude&orderByFields=objectid&returnGeometry=false&f=json&resultOffset=${from}`;
+      for (let page = 0; page < 4; page++) {
+        const j = await (await get(url(rows.length))).json();
+        if (j.error) throw new Error(`river gauges: ${j.error.message ?? 'refused'}`);
+        rows.push(...parseRivers(j));
+        if (!j.exceededTransferLimit) break;
+      }
+      return rows;
+    } },
+  // The file covers a few minutes and is at times half empty, so a sensor's last reading stands for an hour.
+  air: { ttl: 5 * MIN, hold: H, keep: { everyMs: 6 * H, days: 30, tier: 'medium' },
+    load: async ({ get }) => parseAir(await (await get('https://data.sensor.community/static/v2/data.dust.min.json')).json()) },
   sondes: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
     load: async ({ get }) => parseSondes(await (await get('https://api.v2.sondehub.org/sondes/telemetry?duration=1h')).json()) },
   disasters: { ttl: 30 * MIN, history: 'source',
@@ -188,8 +230,15 @@ export const FEED_REACH = Object.fromEntries(kept.map(([id, f]) => { const r = M
 
 /** @param deps { get, gunzip, cached, store: () => Store, notRecorded } */
 export function createFeeds(deps) {
+  const held = new Map();
   const live = (id) => deps.cached(`feed:${id}`, FEEDS[id].ttl, async () => {
-    const rows = normalizeRows(await FEEDS[id].load(deps));
+    let rows = normalizeRows(await FEEDS[id].load(deps));
+    const { hold } = FEEDS[id];
+    if (hold) {
+      const since = Date.now() - hold;
+      rows = normalizeRows([...(held.get(id) ?? []).filter((r) => r.t > since), ...rows]);
+      held.set(id, rows);
+    }
     return { feed: id, time: Date.now(), rows };
   }, { persist: !!FEEDS[id].persist });
   return {

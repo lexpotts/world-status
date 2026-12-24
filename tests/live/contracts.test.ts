@@ -5,10 +5,13 @@
 // (blocks IPs that re-download within 2 h; the relay keeps a disk copy instead).
 import { beforeAll, describe, expect, test } from 'vitest';
 import { BORDER_SOURCE_LAYER, REPLACED_BORDERS } from '../../src/borders';
+import { gibsSources } from '../../shared/gibs-layers.mjs';
 import { LAYERS } from '../../src/layers';
 import { BODIES } from '../../src/planets';
 import type { Ctx, RasterDef } from '../../src/types';
 import { decodeGrib2 } from '../../server/grib2.mjs';
+import { gunzipSync } from 'node:zlib';
+import { FEEDS, normalizeRows } from '../../server/feeds.mjs';
 import { ACARTIA_URL, inatUrl, parseReports, parseSightings, parseTags, SIGHTING_TAXA } from '../../server/marine.mjs';
 
 const UA = { headers: { 'User-Agent': 'world-status contract tests' } };
@@ -46,10 +49,11 @@ describe('NASA GIBS', () => {
     expect([...used].filter((id) => !ids.has(id)), 'renamed or retired GIBS layers').toEqual([]);
   });
 
-  test('a dated tile actually serves an image', async () => {
-    const tc = LAYERS.find((l) => l.id === 'truecolor') as RasterDef;
-    const [u] = await tc.tiles(ctx(new Date(Date.now() - 2 * 86400_000)));
-    expect(await isImage(u.replace('{z}', '2').replace('{y}', '1').replace('{x}', '1'))).toBe(true);
+  test('a dated tile actually serves an image, from the usual satellite or its stand-in', async () => {
+    const day = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
+    const tiles = await Promise.all(gibsSources('truecolor').map(([layer, level]) =>
+      isImage(`https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${day}/GoogleMapsCompatible_Level${level}/2/1/1.jpg`)));
+    expect(tiles).toContain(true);
   });
 });
 
@@ -194,6 +198,22 @@ describe('marine life', () => {
     expect(Array.isArray(list)).toBe(true);
     if (list.length) expect(parseReports(list).length).toBeGreaterThan(0);
   }, 30_000);
+});
+
+describe('point feeds', () => {
+  // How many rows each source should have on any normal day, and the fields its layer can't do without.
+  const EXPECT: Record<string, [number, string[]]> = {
+    military: [5, ['altM', 'type']], trains: [20, ['operator', 'country']], stations: [3000, ['tempC', 'kn']], ocean: [800, ['kind']], sigmets: [1, ['hazard', 'ring']],
+    alerts: [0, []], rivers: [5000, ['status', 'level', 'flood']], air: [3000, ['pm25']], sondes: [1, ['altM']], disasters: [1, ['level', 'kind']], fireballs: [800, ['kt']], launches: [5, ['status']],
+  };
+  test('every feed has an expectation here', () => expect(Object.keys(EXPECT).sort()).toEqual(Object.keys(FEEDS).sort()));
+  test.concurrent.each(Object.entries(EXPECT))('%s: loads, with its fields', async (id, [least, fields]) => {
+    const get = async (u: string) => { const r = await fetch(u, { headers: { 'User-Agent': 'world-status contract tests', 'Digitraffic-User': 'contract-tests' }, signal: AbortSignal.timeout(45_000) }); if (!r.ok) throw new Error(`${r.status} ${u}`); return r; };
+    const deps = { get, gunzip: async (r: Response) => gunzipSync(Buffer.from(await r.arrayBuffer())).toString('utf8'), cached: (_k: string, _t: number, f: () => unknown) => f(), t: undefined };
+    const rows = normalizeRows(await (FEEDS as any)[id].load(deps)) as Record<string, unknown>[];
+    expect(rows.length).toBeGreaterThanOrEqual(least);
+    for (const f of rows.length ? fields : []) expect(rows.filter((r) => r[f] != null).length / rows.length, `${id}.${f} mostly missing`).toBeGreaterThan(0.3);
+  }, 60_000);
 });
 
 describe('tiles from other providers', () => {

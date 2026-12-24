@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseSigmets, parseSondes, ringCenter } from '../../server/feeds.mjs';
+import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseSigmets, parseSondes, ringCenter } from '../../server/feeds.mjs';
 import { Store } from '../../server/store.mjs';
 
 const NOW = Date.parse('2026-12-24T06:00:00Z'), H = 3600_000;
@@ -28,6 +28,19 @@ describe('one shape for every row', () => {
 });
 
 describe('parsers', () => {
+  test('river gauges: names, UTC times, and gauges that cannot be right', () => {
+    const g = (o) => ({ attributes: { gaugelid: 'ABAG1', status: 'minor', location: 'GA Highway 203', waterbody: 'Alabaha River', state: 'GA', obstime: '2026-12-24 05:30:00', units: 'ft', flood: '9', major: '14', observed: '9.19', latitude: 31.4, longitude: -82.3, ...o } });
+    const [a, b, c] = parseRivers({ features: [g({}), g({ observed: '43.63', status: 'major' }), g({ waterbody: 'N/A', flood: '-9999', major: '0' })] });
+    expect(a).toMatchObject({ id: 'ABAG1', name: 'Alabaha River at GA Highway 203', t: Date.parse('2026-12-24T05:30Z'), level: 9.19, flood: 9, major: 14, status: 'minor' });
+    expect(a.doubt).toBeUndefined(); expect(b.doubt).toBe(true); expect(c).toMatchObject({ name: 'GA Highway 203', flood: null, major: null });
+  });
+  test('air sensors: one row a place, indoor and stuck ones dropped, a lone wild reading doubted', () => {
+    const s = (id, pm, o = {}) => ({ timestamp: '2026-12-24 07:13:18', location: { id, latitude: '48.1', longitude: '9.1', country: 'DE', indoor: 0, ...o }, sensordatavalues: [{ value_type: 'P1', value: '99' }, { value_type: 'P2', value: String(pm) }] });
+    const rows = parseAir([s(1, 4), s(1, 8), s(1, 5), s(2, 6), s(3, 7), s(4, 5, { indoor: 1 }), s(5, 999.9), s(6, 0), s(7, 3), s(8, 9), s(9, 600), s(10, 300, { longitude: '80' })]);
+    expect(rows.map((r) => r.id)).toEqual(['s1', 's2', 's3', 's7', 's8', 's9', 's10']);
+    expect(rows[0]).toMatchObject({ lon: 9.1, lat: 48.1, pm25: 5, t: Date.parse('2026-12-24T07:13:18Z') });
+    expect(rows.filter((r) => r.doubt).map((r) => r.id)).toEqual(['s9']); // alone in India, 300 could be real
+  });
   test('aircraft: feet to meters, age of the position, ground', () => {
     const [a, b] = parseAdsb({ now: NOW, ac: [{ hex: 'ae1fde', flight: 'LUNAR07 ', r: '11-72207', t: 'EC45', alt_baro: 5800, gs: 71.5, track: 263, lat: 32, lon: -116, seen_pos: 2 }, { hex: 'b', alt_baro: 'ground', lat: 1, lon: 1 }] });
     expect(a).toMatchObject({ name: 'LUNAR07', altM: 1768, t: NOW - 2000, reg: '11-72207' });
@@ -104,6 +117,16 @@ describe('serving and recording', () => {
     expect(asked.filter((u) => /adsb/.test(u))).toHaveLength(n);
     expect((await f.at('military', Date.now())).rows).toHaveLength(1);
     expect((await f.at('military', Date.now() - 3 * H)).unavailable).toBeTruthy();
+  });
+  test('a half-empty answer does not lose air sensors, until their reading is an hour old', async () => {
+    let on = [[1, 5], [2, 70], [3, 5]];
+    const utc = (min) => new Date(Date.now() - min * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+    const f = createFeeds({ ...deps(), get: async () => ({ json: async () => on.map(([id, min]) => ({ timestamp: utc(min), location: { id, latitude: '48', longitude: '9', indoor: 0 }, sensordatavalues: [{ value_type: 'P2', value: String(min) }] })) }) });
+    expect((await f.at('air', null)).rows.map((r) => r.id)).toEqual(['s1', 's2', 's3']);
+    on = [[1, 0.5]];
+    const later = (await f.at('air', null)).rows;
+    expect(later.map((r) => r.id).sort()).toEqual(['s1', 's3']);
+    expect(later.find((r) => r.id === 's1').pm25).toBe(0.5); // the newer reading wins
   });
   test('every recorded feed has a limit on how long it is kept', () => {
     expect(Object.keys(FEED_REACH)).toEqual(Object.keys(FEED_RETENTION));

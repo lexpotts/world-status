@@ -168,6 +168,23 @@ const alerts = feedLayer({
   count: (r) => `${fmt(r.length)} warnings`, color: (r) => SEVERITY[r.severity] ?? [190, 200, 210, 255], size: () => 4,
   tip: (r) => `<b>${esc(r.name)}</b><br>${esc((r.area ?? '').slice(0, 140))}<br>${dim(r.until ? `until ${stamp(r.until)}` : '')}`,
 });
+const RIVER: Record<string, [RGBA, string]> = {
+  major: [[214, 80, 255, 255], 'major flood'], moderate: [[255, 70, 70, 255], 'moderate flood'], minor: [[255, 160, 50, 255], 'minor flood'], action: [[255, 225, 100, 255], 'getting high'],
+  no_flooding: [[90, 170, 230, 170], 'no flood'], low_threshold: [[165, 130, 95, 230], 'very low'],
+};
+const RIVER_RANK = Object.keys(RIVER), DOUBT: RGBA = [150, 150, 158, 200];
+const rivers = feedLayer({
+  id: 'rivers', feed: 'rivers', name: 'River levels & floods (US)', group: 'Hazards',
+  desc: 'Water level at every US river gauge that has a flood level set, against that level. Gauges with none set, or out of service, are left out. Not for decisions about safety: follow local warnings.',
+  source: { label: 'NOAA National Water Prediction Service', url: 'https://water.noaa.gov/' }, history: RELAY('6 hours', 60), refreshMs: 15 * 60_000,
+  legend: chips([...Object.values(RIVER), [DOUBT, 'reading looks wrong']]),
+  // Floods last, so they are drawn on top of the thousands that are fine.
+  pick: (rows) => [...rows].sort((a, b) => RIVER_RANK.indexOf(b.status) - RIVER_RANK.indexOf(a.status)),
+  count: (r) => { const n = r.filter((x) => !x.doubt && /minor|moderate|major/.test(x.status)).length; return `${fmt(n)} flooding, of ${fmt(r.length)} gauges`; },
+  color: (r) => (r.doubt ? DOUBT : (RIVER[r.status] ?? RIVER.no_flooding)[0]), size: (r) => (r.doubt ? 3 : (({ major: 8, moderate: 7, minor: 6, action: 4.5 }) as Record<string, number>)[r.status] ?? 2.4),
+  link: (r) => `https://water.noaa.gov/gauges/${encodeURIComponent(r.id.toLowerCase())}`,
+  tip: (r, now) => `<b>${esc(r.name)}</b>${r.state ? `, ${esc(r.state)}` : ''}<br>${r.level != null ? `${fmt(r.level)} ${esc(r.units ?? '')}` : 'Level not given'}: ${r.doubt ? 'far above any flood, so the gauge is probably broken' : (RIVER[r.status] ?? RIVER.no_flooding)[1]}${r.flood != null ? `<br>${dim(`floods from ${fmt(r.flood)}${r.major != null ? `, major from ${fmt(r.major)}` : ''} ${esc(r.units ?? '')}`)}` : ''}${r.t != null ? `<br>${dim(since(now - r.t))}` : ''}`,
+});
 const LEVEL: Record<string, RGBA> = { red: [255, 60, 60, 255], orange: [255, 160, 50, 255], green: [120, 200, 130, 255] };
 const disasters = feedLayer({
   id: 'disasters', feed: 'disasters', name: 'Disaster alerts (worldwide)', group: 'Hazards', hollow: true,
@@ -176,6 +193,19 @@ const disasters = feedLayer({
   legend: chips([[LEVEL.red, 'red: major'], [LEVEL.orange, 'orange: serious'], [LEVEL.green, 'green: small impact']]),
   count: (r) => `${fmt(r.length)} alerts`, color: (r) => LEVEL[r.level] ?? LEVEL.green, size: (r) => ({ red: 11, orange: 8 } as Record<string, number>)[r.level] ?? 5, link: (r) => (r.url?.startsWith('https://www.gdacs.org/') ? r.url : null),
   tip: (r) => `<b>${esc(r.name)}</b><br>${line(esc(r.kind), `${esc(r.level)} alert`)}${r.severity ? `<br>${esc(r.severity)}` : ''}<br>${dim(`${day(r.t)}${r.until && r.until - r.t! > DAY ? ` to ${day(r.until)}` : ''}`)}`,
+});
+
+// ---------------------------------------------------------------- air
+/** Fine dust, micrograms per cubic meter: steps of the US air quality index (2024). */
+const DUST: [number, RGBA, string][] = [[9, [80, 200, 120, 220], 'good'], [35.4, [250, 215, 80, 235], 'moderate'], [55.4, [255, 150, 60, 245], 'bad for sensitive people'], [125.4, [245, 80, 70, 255], 'unhealthy'], [225.4, [170, 90, 200, 255], 'very unhealthy'], [Infinity, [150, 40, 70, 255], 'hazardous']];
+export const dustStep = (v: number) => DUST.find(([top]) => v <= top) ?? DUST[0];
+const air = feedLayer({
+  id: 'air-sensors', feed: 'air', name: 'Air quality sensors (PM2.5)', group: 'Air quality',
+  desc: 'Fine dust measured right now by thousands of sensors that volunteers run at home, mostly in Europe. They are cheap and read too high in fog and damp air, so trust groups of them more than one alone. Indoor sensors are left out.',
+  source: { label: 'Sensor.Community', url: 'https://sensor.community/' }, history: RELAY('6 hours', 30), refreshMs: 15 * 60_000,
+  legend: chips([...DUST.map(([, c, l]): [RGBA, string] => [c, l]), [DOUBT, 'unlike its neighbors']]), pick: (rows) => [...rows].sort((a, b) => a.pm25 - b.pm25),
+  count: (r) => `${fmt(r.length)} sensors`, color: (r) => (r.doubt ? DOUBT : dustStep(r.pm25)[1]), size: (r) => (r.doubt ? 2.4 : 2.4 + Math.min(3, (r.pm25 ?? 0) / 50)),
+  tip: (r, now) => `<b>${r.pm25 != null ? `${r.pm25} µg/m³` : 'No reading of'} fine dust</b><br>${r.doubt ? 'Sensors around it read far less, so this one is probably broken' : `${dustStep(r.pm25)[2]}, if it stayed like this all day`}<br>${dim(line(r.country && `volunteer sensor, ${esc(r.country)}`, r.t != null && since(now - r.t)))}`,
 });
 
 // ---------------------------------------------------------------- space
@@ -199,4 +229,4 @@ const launches = feedLayer({
   tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
 });
 
-export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, disasters, ocean, fireballs, launches];
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, rivers, disasters, air, ocean, fireballs, launches];
