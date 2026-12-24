@@ -1208,12 +1208,14 @@ function startCraft(b: Body) {
   loadTraverses(b);
   if (!state.time) craftTimer = window.setInterval(() => { loadCraft(b); loadMoons(b); followMeasure(b); }, 10 * 60_000);
 }
+/** Wait before asking a source that failed again: 20 s, then twice as long each time, up to 10 min. */
+const retryIn = (tries: number) => Math.min(20_000 * 2 ** tries, 600_000);
 // ---- moons of the planets with measurements, and the sun's direction, around the moment shown
 const MOON_RGB: [number, number, number] = [235, 225, 200];
 let moonData: MoonData | null = null;
 let moonNote = '';
 let moonToken = 0;
-async function loadMoons(b: Body) {
+async function loadMoons(b: Body, tries = 0) {
   const token = ++moonToken, t = bodyTime(b);
   const covers = (d: MoonData | null) => !!d && d.body === b.id && t >= d.sun[0][0] && t <= d.sun[d.sun.length - 1][0];
   if (!giantOf(b)) { moonData = null; moonsChanged(b); return; }
@@ -1231,7 +1233,8 @@ async function loadMoons(b: Body) {
   } catch (err: any) {
     if (token !== moonToken || state.body !== b.id) return;
     console.warn('moons:', err);
-    moonNote = 'The moons’ places and the sun’s direction aren’t available right now: JPL Horizons didn’t answer. Change the time or reload to try again.';
+    moonNote = 'The moons’ places and the sun’s direction aren’t available right now: JPL Horizons didn’t answer. Trying again shortly.';
+    setTimeout(() => { if (token === moonToken && state.body === b.id) loadMoons(b, tries + 1); }, retryIn(tries));
   }
   moonsChanged(b);
   renderLegend();
@@ -1318,7 +1321,7 @@ function setPlanetNight(b: Body) {
 const traverses = new Map<string, TraverseRow[] | 'loading' | 'error'>();
 function loadTraverses(b: Body) {
   for (const m of MISSIONS) {
-    if (!m.traverse || !m.sites?.some((x) => x.body === b.id) || traverses.has(m.traverse)) continue;
+    if (!m.traverse || !m.sites?.some((x) => x.body === b.id) || (traverses.get(m.traverse) ?? 'error') !== 'error') continue; // one that failed is asked for again
     const rover = m.traverse;
     traverses.set(rover, 'loading');
     json<{ rows: TraverseRow[] }>(`/api/traverse?rover=${rover}`)
@@ -1327,7 +1330,7 @@ function loadTraverses(b: Body) {
       .finally(() => { const cur = currentBody(); if (cur?.id === b.id) { setPlanetLabels(cur); renderCraftList(cur); atlas.redraw(); rebuild(); } });
   }
 }
-async function loadCraft(b: Body) {
+async function loadCraft(b: Body, tries = 0) {
   const token = ++craftToken; // a newer request (another world or time) wins
   craftNote = 'Loading spacecraft positions…';
   renderCraftList(b);
@@ -1340,7 +1343,8 @@ async function loadCraft(b: Body) {
   } catch (err: any) {
     if (token !== craftToken || state.body !== b.id) return;
     craftData = null;
-    craftNote = `Spacecraft positions unavailable (${err.message || err}).`;
+    craftNote = `Spacecraft positions unavailable (${err.message || err}). Trying again shortly.`;
+    setTimeout(() => { if (token === craftToken && state.body === b.id) loadCraft(b, tries + 1); }, retryIn(tries));
   }
   setPlanetLabels(b);
   renderCraftList(b);

@@ -8,6 +8,7 @@ import { link, type Drawing, type Extra, type GiantLine, type LL, type Measure, 
 import { withHeight } from './small';
 import { splitDateLine } from './magnetosphere';
 import { conic, wireAcross } from './mars';
+import { BASINS } from './mercury-basins.gen';
 import { COLDEST, DAY_CURVES, HOLLOWS, SODIUM, VENTS } from './mercury.gen';
 
 type RGBA4 = [number, number, number, number];
@@ -146,7 +147,23 @@ export const vents = (): Drawing => ({
 const holes = HOLLOWS.reduce((s, h) => s + h[2], 0);
 export const hollows = (): Drawing => ({ dots: HOLLOWS.map(([lat, lon, n]) => ({ lon, lat, color: HOLLOW, radius: 2 + Math.sqrt(n) * 0.6, tip: `<b>Hollows</b><br>${n === 1 ? 'One group of pits' : `${n} groups of pits`} within about 40 km` })) });
 
+const BASIN: RGBA4 = [240, 205, 130, 235], FAINT: RGBA4 = [200, 185, 160, 120];
+/** Points on the ground `km` from a place, all the way around. */
+export function circleAround(lat: number, lon: number, km: number, n = 90): LL[] {
+  const d = km / KM, la = lat * RAD;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = (i / n) * 2 * Math.PI, y = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(a));
+    return [lon180(lon + Math.atan2(Math.sin(a) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(y)) / RAD), y / RAD];
+  });
+}
+export const basins = (): Drawing => ({
+  ground: BASINS.flatMap(([lat, lon, km, name, sure]) => splitDateLine(circleAround(lat, lon, km / 2)).map((path) => ({
+    path, color: sure ? BASIN : FAINT, width: sure ? 2 : 1.5, tip: `<b>${name || 'Unnamed'} basin</b><br>${km.toLocaleString('en-US')} km across${sure ? '' : '<br>probable: its rim is hard to make out'}`,
+  }))),
+});
+
 const EXTRAS: Extra[] = [
+  { id: 'basins', label: 'Giant impact basins', on: false, draw: basins, legend: '<span><i style="background:rgb(240,205,130)"></i>certain</span><span><i style="background:rgb(200,185,160)"></i>probable</span>', note: () => `${BASINS.length} scars more than 300 km across, from the first billion years. Many are buried by lava or worn down by later hits, and were found from height and gravity. The circles are drawn from each one’s center and size; the largest certain one is Caloris, about ${BASINS.find((b) => b[3] === 'Caloris')![2].toLocaleString('en-US')} km. Sources: ${link('https://doi.org/10.1029/2019JE006212', 'Orgel et al. 2020')}, from ${link('https://zenodo.org/records/24121845', 'Phillips 2026, Zenodo')} (CC BY 4.0).` },
   { id: 'poles', label: 'Hot and mild longitudes', on: true, draw: heatPoles, legend: '<span><i style="background:rgb(255,170,90)"></i>hottest at noon</span><span><i style="background:rgb(150,200,255)"></i>mildest at noon</span>', note: (t) => `Mercury spins exactly three times every two trips around the sun, so the same two longitudes, 0° and 180°, take turns facing it at each closest pass. ${sunText(t)}` },
   { id: 'vents', label: 'Explosive volcanoes', on: true, draw: vents, legend: '<span><i style="background:rgb(255,120,90)"></i>bright volcanic ash</span>', note: () => `${VENTS.length} patches of bright ash thrown out by gas-rich eruptions, probably billions of years ago. The largest is northeast of Rachmaninoff. Many more vents are known; these are the ones one study outlined. Source: ${link('https://zenodo.org/records/8200052', 'Zenodo')} (CC BY 4.0).` },
   { id: 'hollows', label: 'Hollows', on: false, draw: hollows, legend: '<span><i style="background:rgb(130,240,230)"></i>hollows; larger: more of them</span>', note: () => `Shallow, bright pits found on no other world, young enough that they may still be growing. Something in the rock seems to turn to gas in the heat. ${holes.toLocaleString('en-US')} were found by computer in MESSENGER’s pictures, gathered here by square degree. Sources: ${link('https://doi.org/10.1029/2024JH000431', 'Bickel et al. 2025')}, corrected in ${link('https://zenodo.org/records/24121845', 'Phillips 2026, Zenodo')} (CC BY 4.0).` },

@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { measureLegend, measurePixels } from '../../src/giants';
-import { aluminum, bubble, bubbleSize, crust, dayChart, fieldLines, gravity, groundTemp, heatPoles, hollows, iceShare, magnesium, magnetic, MERCURY, mercuryReady, mercurySky, readDay, readSodium, setMercuryMaps, sodiumChart, sulfur, sunLon, sunText, sunTrack, vents } from '../../src/mercury';
+import { aluminum, bubble, bubbleSize, crust, dayChart, fieldLines, gravity, groundTemp, heatPoles, basins, circleAround, hollows, iceShare, magnesium, magnetic, MERCURY, mercuryReady, mercurySky, readDay, readSodium, setMercuryMaps, sodiumChart, sulfur, sunLon, sunText, sunTrack, vents } from '../../src/mercury';
+import { BASINS } from '../../src/mercury-basins.gen';
 import { COLDEST, DAY_CURVES, HOLLOWS, VENTS } from '../../src/mercury.gen';
 import { heightsFor } from './heights';
 
@@ -62,7 +63,7 @@ describe('maps', () => {
 test('places and the bubble', () => {
   expect(hollows().dots!.length).toBe(HOLLOWS.length); expect(HOLLOWS.reduce((s, h) => s + h[2], 0)).toBe(6299); expect(vents().dots!.length).toBe(VENTS.length); expect(VENTS.length).toBe(56);
   expect(Math.abs(VENTS[0][0] - 35.9) + Math.abs(VENTS[0][1] - 64.3)).toBeLessThan(1);
-  for (const d of [hollows(), vents(), heatPoles()]) expect(JSON.stringify(d)).not.toMatch(/NaN|undefined|null/);
+  for (const d of [hollows(), vents(), heatPoles(), basins()]) expect(JSON.stringify(d)).not.toMatch(/NaN|undefined|null/);
   expect(bubbleSize(0.3075) * 1.45).toBeCloseTo(1.34, 1); expect(bubbleSize(0.4667) * 1.45).toBeCloseTo(1.54, 1);
   const s = bubble([0, 0], 0.39).space!; expect(s.flatMap((l) => l.path.flat()).every(Number.isFinite)).toBe(true); expect(s[0].path[0][2] / 6371_000).toBeGreaterThan(0.4); expect(s[0].path[0][2] / 6371_000).toBeLessThan(0.52);
   for (const x of MERCURY.extras!) for (const t of ['1974-03-29', '2012-06-01', '2026-12-24']) expect(x.note(T(t))).not.toMatch(/NaN|undefined|Invalid/);
@@ -74,3 +75,11 @@ test('charts', () => {
   for (let b = 0; b < 24; b++) expect(readSodium(b)).not.toMatch(/null|NaN/);
 });
 test('nothing breaks before the maps arrive', () => { const k = { maps: read('maps'), heat: read('heat') }; setMercuryMaps(null); expect(mercuryReady()).toBe(false); expect(groundTemp(0, 0, 0)).toBeNull(); expect(crust(0, 0)).toBeNull(); expect(iceShare(0, 89)).toBeNull(); setMercuryMaps(k); });
+
+test('basins: circles have the right size, also around a pole, and Caloris is where it should be', () => {
+  const RAD = Math.PI / 180, far = (a: number[], b: number[]) => Math.acos(Math.min(1, Math.sin(a[1] * RAD) * Math.sin(b[1] * RAD) + Math.cos(a[1] * RAD) * Math.cos(b[1] * RAD) * Math.cos((a[0] - b[0]) * RAD))) * 2439.4;
+  for (const [lat, lon] of [[0, 0], [30, 179], [88, 40], [-70, -100]]) for (const p of circleAround(lat, lon, 500)) expect(far(p, [lon, lat])).toBeCloseTo(500, 3);
+  const [lat, lon, km] = BASINS.find((b) => b[3] === 'Caloris')!;
+  expect(Math.abs(lat - 31)).toBeLessThan(3); expect(Math.abs(lon - 162)).toBeLessThan(3); expect(km).toBeGreaterThan(1400);
+  for (const b of BASINS) expect(b[2]).toBeGreaterThan(300);
+});
