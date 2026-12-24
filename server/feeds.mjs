@@ -82,6 +82,27 @@ export const parseOsmc = (text) => text.split('\n').filter(Boolean).map((l) => {
   const [id, type, country, t, lat, lon, sst, slp] = csvLine(l.trimEnd());
   return { id, lon: num(lon), lat: num(lat), t: ms(t), kind: platformKind(type), type: str(type)?.toLowerCase(), country: str(country), sstC: num(sst), hPa: num(slp) };
 });
+/** NOAA's latest buoy reports, as columns with a heading; MM = missing. Only the ones that measure waves. */
+export function parseWaves(text) {
+  const lines = text.split('\n').filter(Boolean), cols = lines[0].replace('#', '').trim().split(/\s+/), at = (n) => cols.indexOf(n);
+  if (at('WVHT') < 0) throw new Error('buoy file has no wave column');
+  return lines.filter((l) => !l.startsWith('#')).map((l) => {
+    const c = l.trim().split(/\s+/), v = (n) => num(c[at(n)]);
+    const [y, mo, d, h, mi] = ['YYYY', 'MM', 'DD', 'hh', 'mm'].map(v);
+    return { id: c[0], lat: v('LAT'), lon: v('LON'), t: ms(Date.UTC(y, mo - 1, d, h, mi)), name: `Buoy ${c[0]}`, waveM: v('WVHT'), periodS: v('DPD'), from: v('MWD'), windMs: v('WSPD'), windFrom: v('WDIR'), seaC: v('WTMP'), airC: v('ATMP') };
+  }).filter((r) => r.waveM != null && r.waveM < 30);
+}
+/** One tsunami center's newest bulletin (Atom). `level`: warning, advisory, watch, threat or information. */
+export function parseTsunami(xml) {
+  const text = (s) => str(s?.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/\s+/g, ' '));
+  const center = /PACIFIC/i.test(xml.split('<entry>')[0]) ? 'Pacific Tsunami Warning Center' : 'US National Tsunami Warning Center';
+  return xml.split('<entry>').slice(1).map((e) => {
+    const tag = (n) => e.match(new RegExp(`<${n}>([^<]*)</${n}>`))?.[1], field = (n) => text(e.match(new RegExp(`<strong>${n}:\\s*</strong>([\\s\\S]*?)<br`))?.[1]);
+    const link = e.match(/href="(https:\/\/www\.tsunami\.gov\/events\/[^"\s]+\.txt)"/)?.[1] ?? null, place = text(tag('title')), mag = field('Preliminary Magnitude')?.match(/[\d.]+/)?.[0];
+    return { id: link?.match(/events\/(\w+\/\d+\/\d+\/\d+\/\w+)/)?.[1] ?? tag('id'), lon: num(tag('geo:long')), lat: num(tag('geo:lat')), t: utc(tag('updated')),
+      name: place && place === place.toUpperCase() ? place.toLowerCase().replace(/(^|[\s-])\w/g, (c) => c.toUpperCase()) : place, level: field('Category')?.toLowerCase() ?? 'information', mag: num(mag), note: field('Note')?.replace(/^\*\s*/, '') ?? null, center, link };
+  });
+}
 export const parseSigmets = (j) => j.flatMap((s) => {
   const rings = (Array.isArray(s.coords?.[0]) ? s.coords : [s.coords ?? []]).map((r) => r.map((p) => [p.lon, p.lat])).filter((r) => r.length > 2);
   return rings.map((ring, i) => {
@@ -201,6 +222,11 @@ export const FEEDS = {
     } },
   ocean: { ttl: 30 * MIN, keep: { everyMs: 6 * H, days: 90, tier: 'medium' },
     load: async ({ get }) => parseOsmc(await (await get('https://osmc.noaa.gov/erddap/tabledap/OSMC_flattened.csv0?platform_code%2Cplatform_type%2Ccountry%2Ctime%2Clatitude%2Clongitude%2Csst%2Cslp&time%3E%3Dnow-12hours')).text()) },
+  waves: { ttl: 15 * MIN, keep: { everyMs: 3 * H, days: 90, tier: 'medium' },
+    load: async ({ get }) => parseWaves(await (await get('https://www.ndbc.noaa.gov/data/latest_obs/latest_obs.txt')).text()) },
+  // Each center publishes only its newest bulletin; `hold` keeps the earlier ones on the map for a week.
+  tsunami: { ttl: 2 * MIN, hold: 7 * DAY, keep: { everyMs: H, days: 365, tier: 'medium' },
+    load: async ({ get }) => (await Promise.all(['PAAQ', 'PHEB'].map(async (c) => parseTsunami(await (await get(`https://www.tsunami.gov/events/xml/${c}Atom.xml`)).text())))).flat() },
   sigmets: { ttl: 5 * MIN, keep: { everyMs: H, days: 90, tier: 'medium' },
     load: async ({ get }) => parseSigmets(await (await get('https://aviationweather.gov/api/data/isigmet?format=json')).json()) },
   alerts: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },

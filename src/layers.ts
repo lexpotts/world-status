@@ -422,6 +422,11 @@ const daynight: FieldDef = {
 
 // ============================================================== rasters
 
+/** Name of the US radar picture for a moment: every 5 minutes, ready a few minutes later; the finer kind starts in 2013. */
+export function usRadar(time: Date | null, now: number): string {
+  const t = new Date(Math.floor(Math.min(time?.getTime() ?? Infinity, now - 6 * 60_000) / 300_000) * 300_000);
+  return `${t.getUTCFullYear() < 2013 ? 'N0R' : 'N0Q'}-${t.toISOString().slice(0, 16).replace(/\D/g, '')}`;
+}
 const rasters: RasterDef[] = [
   {
     id: 'radar', name: 'Precipitation radar (live)', group: 'Weather', kind: 'raster', defaultOn: true,
@@ -437,6 +442,14 @@ const rasters: RasterDef[] = [
       const f = frames.reduce((best, x) => (Math.abs(x.time - t) < Math.abs(best.time - t) ? x : best), frames[frames.length - 1]);
       return [`${d.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`];
     },
+  },
+  {
+    id: 'radar-us', name: 'Rain radar (US, since 1995)', group: 'Weather', kind: 'raster',
+    legend: legendRamp(['rgb(75,100,161)', 'rgb(77,125,178)', 'rgb(75,214,144)', 'rgb(13,158,17)', 'rgb(70,125,8)', 'rgb(255,187,0)', 'rgb(227,0,0)', 'rgb(255,245,255)', 'rgb(234,43,236)'], ['light', 'moderate', 'heavy', 'hail']),
+    desc: 'All US weather radars in one picture, about 1 km sharp, every 5 minutes. Pick any date since 1995 to see a storm again, such as Hurricane Katrina on 29 August 2005. Lower 48 states only.',
+    source: { label: 'Iowa State University, from US National Weather Service radars', url: 'https://mesonet.agron.iastate.edu/docs/nexrad_mosaic/' },
+    maxzoom: 9, opacity: 0.8, refreshMs: 5 * 60_000, historyStart: '1995-01-01', history: 'Every 5 minutes since 1995; coarser colors before 2013. A few pictures are missing.',
+    tiles: (ctx) => [`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::USCOMP-${usRadar(ctx.time, Date.now())}/{z}/{x}/{y}.png`],
   },
   {
     id: 'precip-sat', name: 'Precipitation rate (satellite)', group: 'Weather', kind: 'raster', dated: true,

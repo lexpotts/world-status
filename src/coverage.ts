@@ -43,7 +43,7 @@ const DAILY: Dates = { step: 'day' }; // satellite days, from GIBS_DATED
 
 const FEED = (id: string): Dates => ({ archive: `feed:${id}`, last: 0 }); // recorded by the relay
 export const DATES: Record<string, Dates> = {
-  military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), rivers: FEED('rivers'), 'air-sensors': FEED('air'), sigmets: FEED('sigmets'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
+  military: FEED('military'), trains: FEED('trains'), stations: FEED('stations'), sondes: FEED('sondes'), rivers: FEED('rivers'), 'air-sensors': FEED('air'), sigmets: FEED('sigmets'), waves: FEED('waves'), tsunami: FEED('tsunami'), 'us-alerts': FEED('alerts'), 'ocean-sensors': FEED('ocean'),
   disasters: { from: D('2015-01-01') }, fireballs: { from: D('1988-04-15') }, launches: ANY('Any date, and 30 days ahead'),
   ...Object.fromEntries(Object.keys(GIBS_DATED).map((id) => [id, DAILY])),
   'merra-t': { step: 'month' }, chlorophyll: { step: 'day', wait: DAY },
@@ -57,7 +57,7 @@ export const DATES: Record<string, Dates> = {
   tags: { archive: 'tags', outside: 'all tracks, 2002–2026' },
   'sightings-whales': ANY('Any past date'), 'sightings-sharks': ANY('Any past date'),
   'whale-reports': { archive: 'whales:acartia', last: 0, settle: 23 * H },
-  radar: { last: 2 * H }, 'lightning-americas': { last: 4 * H }, 'lightning-mtg': { from: D('2025-05-30T15:00Z') },
+  radar: { last: 2 * H }, 'radar-us': { from: D('1995-01-01') }, 'lightning-americas': { last: 4 * H }, 'lightning-mtg': { from: D('2025-05-30T15:00Z') },
   'geo-ir': { last: 80 * DAY }, 'geo-color': { last: 80 * DAY },
   'wind-surface': gfs('surface'), 'wind-850': gfs('850'), 'wind-250': gfs('250'), 'wind-speed': gfs('surface'), t2m: gfs('t2m'), ozone: gfs('ozone'),
   aurora: { archive: 'aurora', last: 45 * MIN }, spacewx: { archive: 'swpc:kp', last: 6 * DAY }, magnetosphere: { archive: 'swpc:wind', last: 6 * DAY },

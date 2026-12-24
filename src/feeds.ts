@@ -150,7 +150,29 @@ const ocean = feedLayer({
   tip: (r, now) => `<b>${r.sstC != null ? `Sea ${r.sstC.toFixed(1)} °C` : esc(r.type ?? 'Ocean station')}</b> ${dim(esc(line(r.type, r.id)))}<br>${line(r.hPa != null && `${r.hPa.toFixed(1)} hPa air pressure`, r.country && esc(r.country.toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase())))}<br>${dim(`reported ${since(now - r.t!)}`)}`,
 });
 
+const WAVE: [number, RGBA][] = [[0, [70, 90, 160, 255]], [1, [80, 170, 220, 255]], [2, [110, 220, 170, 255]], [4, [255, 220, 90, 255]], [6, [255, 130, 60, 255]], [10, [230, 50, 140, 255]]];
+const waves = feedLayer({
+  id: 'waves', feed: 'waves', name: 'Wave height at buoys', group: 'Ocean & ice',
+  desc: 'Height of the waves measured by moored buoys, mostly around North America, with some in Europe, Asia and the tropics. It is the average of the highest third; single waves can be twice as high.',
+  source: { label: 'NOAA National Data Buoy Center', url: 'https://www.ndbc.noaa.gov/' }, history: RELAY('3 hours', 90), refreshMs: 15 * 60_000,
+  legend: legendRamp(WAVE.map(([, c]) => css(c)), ['0 m', '1', '2', '4', '6', '10+']),
+  count: (r) => `${fmt(r.length)} buoys`, color: (r) => ramp(WAVE, r.waveM ?? 0), size: (r) => 3 + Math.min(5, (r.waveM ?? 0) * 0.7),
+  link: (r) => `https://www.ndbc.noaa.gov/station_page.php?station=${encodeURIComponent(r.id)}`,
+  tip: (r, now) => `<b>Waves ${r.waveM?.toFixed(1) ?? '?'} m</b> ${dim(esc(r.name))}<br>${line(r.periodS && `${r.periodS} s apart`, r.from != null && `coming from ${point(r.from)}`)}<br>${line(r.windMs != null && `wind ${Math.round(r.windMs * 3.6)} km/h`, r.seaC != null && `sea ${r.seaC} °C`, r.airC != null && `air ${r.airC} °C`)}<br>${dim(`measured ${since(now - r.t!)}`)}`,
+});
+
 // ---------------------------------------------------------------- hazards
+const TSUNAMI: [RegExp, RGBA, string][] = [[/warning|threat/, [255, 50, 90, 255], 'warning'], [/advisory/, [255, 150, 50, 255], 'advisory'], [/watch/, [255, 225, 90, 255], 'watch'], [/./, [120, 200, 220, 255], 'information: usually no danger']];
+const tsunamiOf = (r: Row) => TSUNAMI.find(([re]) => re.test(r.level))!;
+const tsunami = feedLayer({
+  id: 'tsunami', feed: 'tsunami', name: 'Tsunami bulletins', group: 'Hazards',
+  desc: 'Bulletins from the two US tsunami warning centers, placed at the earthquake that set them off. Most say there is no danger. This app checks every 2 minutes and may miss some: never rely on it for safety. If the ground shakes long or hard near the coast, go uphill.',
+  source: { label: 'NOAA / National Weather Service', url: 'https://www.tsunami.gov/' }, history: RELAY('hour', 365), refreshMs: 2 * 60_000,
+  legend: chips(TSUNAMI.map(([, c, n]) => [c, n])), pick: (rows, now) => rows.filter((r) => now - (r.t ?? now) < 7 * 86400_000),
+  count: (r) => `${fmt(r.length)} in the last week`, color: (r) => tsunamiOf(r)[1], size: (r) => (/info/.test(r.level) ? 6 : 10),
+  link: (r) => r.link ?? null,
+  tip: (r, now) => `<b>Tsunami ${esc(r.level)}</b> ${dim(since(now - r.t!))}<br>${r.mag != null ? `Magnitude ${r.mag} quake, ` : ''}${esc(r.name)}<br>${r.note ? `${esc(r.note.slice(0, 200))}<br>` : ''}${dim(esc(r.center))}`,
+});
 const HAZARD: Record<string, [RGBA, string]> = { TS: [[255, 92, 92, 255], 'thunderstorms'], TURB: [[255, 190, 70, 255], 'turbulence'], ICE: [[125, 211, 252, 255], 'icing'], VA: [[214, 130, 255, 255], 'volcanic ash'], MTW: [[160, 220, 130, 255], 'mountain waves'], TC: [[255, 95, 178, 255], 'tropical cyclone'] };
 const hazardOf = (r: Row): [RGBA, string] => HAZARD[r.hazard] ?? [[190, 200, 210, 255], String(r.hazard ?? 'other hazard').toLowerCase()];
 const flightLevel = (ft: number) => (ft ? `${fmt(ft)} ft` : 'the ground');
@@ -272,4 +294,4 @@ const launches = feedLayer({
   tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
 });
 
-export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, waves, tsunami, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];

@@ -12,6 +12,7 @@ import type { Ctx, RasterDef } from '../../src/types';
 import { decodeGrib2 } from '../../server/grib2.mjs';
 import { gunzipSync } from 'node:zlib';
 import { FEEDS, normalizeRows } from '../../server/feeds.mjs';
+import { usRadar } from '../../src/layers';
 import { parseAirframe, parseRoute } from '../../server/flights.mjs';
 import { ACARTIA_URL, inatUrl, parseReports, parseSightings, parseTags, SIGHTING_TAXA } from '../../server/marine.mjs';
 
@@ -205,7 +206,7 @@ describe('point feeds', () => {
   // How many rows each source should have on any normal day, and the fields its layer can't do without.
   const EXPECT: Record<string, [number, string[]]> = {
     military: [5, ['altM', 'type']], trains: [20, ['operator', 'country']], stations: [3000, ['tempC', 'kn']], ocean: [800, ['kind']], sigmets: [1, ['hazard', 'ring']],
-    alerts: [0, []], rivers: [5000, ['status', 'level', 'flood']], air: [3000, ['pm25']], sondes: [1, ['altM']], disasters: [1, ['level', 'kind']], fireballs: [800, ['kt']], plants: [15000, ['fuel', 'mw']], cables: [500, ['lines', 'color']], waterways: [250, ['lines']], disputed: [15, ['ring', 'claim']], launches: [5, ['status']],
+    alerts: [0, []], rivers: [5000, ['status', 'level', 'flood']], air: [3000, ['pm25']], sondes: [1, ['altM']], disasters: [1, ['level', 'kind']], fireballs: [800, ['kt']], plants: [15000, ['fuel', 'mw']], cables: [500, ['lines', 'color']], waterways: [250, ['lines']], disputed: [15, ['ring', 'claim']], launches: [5, ['status']], waves: [80, ['waveM', 'periodS']], tsunami: [1, ['level', 'link', 'mag']],
   };
   test('every feed has an expectation here', () => expect(Object.keys(EXPECT).sort()).toEqual(Object.keys(FEEDS).sort()));
   test.concurrent.each(Object.entries(EXPECT))('%s: loads, with its fields', async (id, [least, fields]) => {
@@ -221,6 +222,13 @@ test('adsbdb: route and airframe fields', async () => {
   expect(parseRoute(await getJson('https://api.adsbdb.com/v0/callsign/DLH400'))).toMatchObject({ from: { code: 'FRA' }, to: { code: 'JFK' } });
   expect(parseAirframe(await getJson('https://api.adsbdb.com/v0/aircraft/3c4b28'))).toMatchObject({ reg: 'D-ABYH' });
 }, 30_000);
+
+describe('US radar from Iowa State', () => {
+  test.concurrent.each([null, new Date('2026-12-20T12:03Z'), new Date('2013-06-01T12:00Z'), new Date('2005-08-29T12:00Z'), new Date('1995-03-01T00:00Z')])('picture for %s', async (t) => {
+    const r = await fetch(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/ridge::USCOMP-${usRadar(t, Date.now())}/4/3/6.png`);
+    expect(r.status).toBe(200); expect(r.headers.get('content-type')).toBe('image/png'); expect((await r.arrayBuffer()).byteLength).toBeGreaterThan(300);
+  }, 40_000);
+});
 
 describe('tiles from other providers', () => {
   test.each([

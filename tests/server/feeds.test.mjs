@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseSigmets, parseSondes, ringCenter } from '../../server/feeds.mjs';
+import { createFeeds, csvLine, FEED_REACH, FEED_RETENTION, FEEDS, normalizeRows, parseAdsb, parseAir, parseAlerts, parseAmtraker, parseFinnishShips, parseFireballs, parseGdacs, parseLaunches, parseMetars, parseOsmc, parseRivers, parseSigmets, parseTsunami, parseWaves, parseSondes, ringCenter } from '../../server/feeds.mjs';
 import { Store } from '../../server/store.mjs';
 
 const NOW = Date.parse('2026-12-24T06:00:00Z'), H = 3600_000;
@@ -23,6 +23,18 @@ describe('one shape for every row', () => {
   test('areas across ±180° have their middle on them', () => {
     expect(ringCenter([[170, 0], [190, 0], [190, 10], [170, 10]])).toEqual([-180, 5]);
     expect(ringCenter([[175, 0], [-175, 0], [-175, 4], [175, 4]])[0]).toBe(-180);
+  });
+  test('buoys: only those measuring waves, MM is missing', () => {
+    const rows = parseWaves('#STN LAT LON YYYY MM DD hh mm WDIR WSPD GST WVHT DPD APD MWD PRES PTDY ATMP WTMP DEWP VIS TIDE\n#text deg deg yr mo day hr mn degT m/s m/s m sec sec degT hPa hPa degC degC degC nmi ft\n46001 56.3 -148.0 2026 12 24 07 50 MM 9.0 MM 5.5 11 MM 200 990 MM 3.1 6.0 MM MM MM\n14049 -12.0 65.0 2026 12 24 07 00 MM MM MM MM MM MM MM MM MM MM 29.8 MM MM MM\n');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: '46001', lon: -148, waveM: 5.5, periodS: 11, from: 200, windMs: 9, windFrom: null, seaC: 6, t: Date.UTC(2026, 11, 24, 7, 50) });
+    expect(() => parseWaves('<html>down</html>')).toThrow();
+  });
+  test('tsunami bulletins: level, place, magnitude, and only links to tsunami.gov', () => {
+    const xml = (o = {}) => `<feed><author><name>NWS PACIFIC TSUNAMI WARNING CENTER HONOLULU HI</name></author><entry><title>ABOUT 16 MILES EAST OF GUGUAN</title><updated>2026-12-18T22:42:32Z</updated><geo:lat>17.34</geo:lat><geo:long>146.1</geo:long><summary><div><strong>Category:</strong> ${o.cat ?? 'Information'}<br/><strong>Preliminary Magnitude: </strong>5.6(Mwp)<br/><b>Note:</b> <br/><strong>Definition: </strong><a href="${o.url ?? 'https://www.tsunami.gov/events/PHEB/2026/12/18/26352050/1/WEGM42/WEGM42.txt'}">x</a></div></summary><id>u1</id></entry></feed>`;
+    expect(parseTsunami(xml())).toEqual([{ id: 'PHEB/2026/12/18/26352050', lon: 146.1, lat: 17.34, t: Date.parse('2026-12-18T22:42:32Z'), name: 'About 16 Miles East Of Guguan', level: 'information', mag: 5.6, note: null, center: 'Pacific Tsunami Warning Center', link: 'https://www.tsunami.gov/events/PHEB/2026/12/18/26352050/1/WEGM42/WEGM42.txt' }]);
+    expect(parseTsunami(xml({ cat: 'Warning', url: 'https://evil.example/x.txt' }))[0]).toMatchObject({ level: 'warning', link: null, id: 'u1' });
+    expect(parseTsunami('<feed></feed>')).toEqual([]);
   });
   test('quoted CSV fields may hold commas', () => expect(csvLine('"RMK A, B",X,,"c ""q"""')).toEqual(['RMK A, B', 'X', '', 'c "q"']));
 });

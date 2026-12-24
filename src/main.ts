@@ -8,7 +8,7 @@ import type { BasemapDef, Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, R
 import { esc, json, ramp } from './util';
 import { GROUP_ORDER, MAP_Z } from './config';
 import { stackFlat } from './depth';
-import { unavailableAt } from './time';
+import { followsTime, unavailableAt } from './time';
 import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, imagerySource, nearestTime, rangesOf, rangeText, type Remote } from './coverage';
 import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
@@ -2248,9 +2248,7 @@ function setTime(t: Date | null) {
     }
     for (const id of state.enabled) {
       const def = byId.get(id)!;
-      // Satellites and the terminator are recomputed per frame; undated rasters never change.
-      const timeless = (def.kind === 'deck' && def.tickMs && !def.timeAware) || (def.kind === 'raster' && !def.dated && !def.historyLimitMs) || def.kind === 'dem' || def.kind === 'basemap';
-      if (!timeless) enable(id);
+      if (followsTime(def)) enable(id);
       else setStatus(id, { note: unavailable(def) });
     }
     rebuild();

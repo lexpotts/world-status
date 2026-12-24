@@ -88,6 +88,9 @@ moment where its source has history:
 | Sea ice extent card (vs 1981–2010 median, record lows) | NSIDC Sea Ice Index | daily since 1978 |
 | Glacier & ice sheet flow speed | NASA MEaSUREs ITS_LIVE (proxied) | fixed mosaic |
 | Radar | RainViewer | last 2 hours |
+| US rain radar | Iowa State University (US National Weather Service) | every 5 minutes since 1995 |
+| Wave height at buoys | NOAA NDBC | recorded here every 3 hours, 90 days |
+| Tsunami bulletins | tsunami.gov | recorded here, a year |
 | Lightning (Europe, Africa, Atlantic) | EUMETSAT MTG Lightning Imager | since 30 May 2025 |
 | Lightning (Americas, Pacific) | NOAA nowCOAST | last 4 hours |
 | Tagged animals (sharks, whales, seals, turtles, seabirds, fish) | TOPP / Stanford via NOAA CoastWatch | June 2002 – 3 Mar 2021 (not live) |

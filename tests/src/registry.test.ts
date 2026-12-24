@@ -3,7 +3,8 @@
 // in the wrong place, a dated layer ignoring the date, a duplicate id.
 import { describe, expect, test, vi } from 'vitest';
 import fs from 'node:fs';
-import { LAYERS } from '../../src/layers';
+import { LAYERS, usRadar } from '../../src/layers';
+import { followsTime } from '../../src/time';
 import { GROUP_ORDER, MAP_Z } from '../../src/config';
 import { BODIES } from '../../src/planets';
 import type { Ctx, RasterDef } from '../../src/types';
@@ -133,4 +134,25 @@ describe('regressions', () => {
 
 test('refresh times fit a browser timer, which wraps after 24.8 days', () => {
   for (const l of LAYERS) if ('refreshMs' in l && l.refreshMs) { expect(l.refreshMs, l.id).toBeLessThan(2 ** 31); expect(l.refreshMs, l.id).toBeGreaterThanOrEqual(15_000); }
+});
+
+test('US radar: whole 5 minutes, never one that is not ready, coarser before 2013', () => {
+  const now = Date.parse('2026-12-24T08:03:30Z');
+  expect(usRadar(null, now)).toBe('N0Q-202612240755');
+  expect(usRadar(new Date('2026-12-24T08:02:00Z'), now)).toBe('N0Q-202612240755');
+  expect(usRadar(new Date('2005-08-29T11:13:00Z'), now)).toBe('N0R-200508291110');
+});
+
+test('a layer whose pictures depend on the time is loaded again when the time changes', async () => {
+  vi.stubGlobal('fetch', () => Promise.reject(new Error('no network in unit tests')));
+  const unknown: string[] = [];
+  for (const l of LAYERS.filter((x): x is RasterDef => x.kind === 'raster')) {
+    const ask = async (t: Date | null) => { try { return JSON.stringify(await l.tiles(ctx(t))); } catch { return null; } };
+    const live = await ask(null), past = await ask(new Date('2026-10-05T09:00:00Z'));
+    if (live == null) { unknown.push(l.id); expect(followsTime(l), l.id).toBe(true); } else if (live !== past) expect(followsTime(l), `${l.id} would keep its live picture under a past date`).toBe(true);
+  }
+  vi.unstubAllGlobals();
+  expect(unknown.length).toBeLessThan(5);
+  expect(followsTime(LAYERS.find((l) => l.id === 'lightning-mtg')!)).toBe(true);
+  expect(followsTime(LAYERS.find((l) => l.id === 'bluemarble')!)).toBe(false);
 });
