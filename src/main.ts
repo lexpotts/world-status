@@ -833,10 +833,12 @@ const infoFor = (id: string) => dateInfo(id, remote, selectedMs(), Date.now(), s
 const jumpButton = (id: string, t: number) => (state.time && DATES[id].last != null && t > Date.now() - 3 * 3600_000)
   ? '<button class="link" data-jump="live">Go live</button>'
   : `<button class="link" data-jump="${t}">Go to ${dateText(t, DATES[id].step)}</button>`;
+/** A month's average counts from the month's end. */
+const ageFrom = (t: number, step?: string) => (step === 'month' ? Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth() + 1, 1) : t);
 /** One line on how a layer's data relates to the selected time; empty when it is current. */
 function whenHtml(id: string, withButton = true) {
   const i = infoFor(id), d = DATES[id], jump = withButton && i.jump != null ? ` ${jumpButton(id, i.jump)}` : '';
-  if (i.state === 'old') return `From <b>${dateText(i.shown!, d.step)}</b>, ${ageText((d.step ? Date.parse(new Date(selectedMs() ?? Date.now()).toISOString().slice(0, 10)) : selectedMs() ?? Date.now()) - i.shown!)} ${state.time ? 'earlier' : 'old'}.${jump}`;
+  if (i.state === 'old') return `From <b>${dateText(i.shown!, d.step)}</b>, ${ageText((d.step ? Date.parse(new Date(selectedMs() ?? Date.now()).toISOString().slice(0, 10)) : selectedMs() ?? Date.now()) - ageFrom(i.shown!, d.step))} ${state.time ? 'earlier' : 'old'}.${jump}`;
   if (i.shown != null && GIBS_DATED[id] && imageSource(id)[2]) return `From the satellite <b>${imageSource(id)[2]}</b>: the usual one has nothing for this day.`;
   if (i.state === 'missing') return `${d.outside && !state.status.get(id)?.note ? `Showing ${d.outside}.` : 'Nothing for this time.'}${jump}`;
   return '';
@@ -865,7 +867,7 @@ function renderStatus(id: string) {
   if (s.loading) { el.textContent = 'loading…'; el.title = ''; return; }
   if (s.error) { el.textContent = 'error'; el.title = s.error; return; }
   const data = state.data.get(id);
-  let count = (def.kind === 'deck' || def.kind === 'field') && def.count && data != null ? def.count(data as any) : '';
+  let count = (def.kind === 'deck' || def.kind === 'field') && def.count && data != null ? def.count(data as any, ctx().now.getTime()) : '';
   if (def.kind === 'wind' && data) {
     const g = data as WindGrid;
     const hh = (t: number) => new Date(t).toISOString().slice(11, 13);

@@ -65,7 +65,7 @@ export function feedLayer(s: Spec): DeckDef<Feed> {
   return {
     id: s.id, name: s.name, group: s.group, kind: 'deck', desc: s.desc, source: s.source, history: s.history, legend: s.legend, refreshMs: s.refreshMs,
     load: (ctx) => json<Feed>(`/api/feed?id=${s.feed}${ctx.time ? `&time=${ctx.time.toISOString()}` : ''}`),
-    count: (d) => s.count(d.rows),
+    count: (d, now) => s.count(s.pick ? s.pick(d.rows, now) : d.rows),
     render: (d, ctx) => {
       const now = ctx.now.getTime(), tick = Math.floor(now / 600_000), rows = shown(d, ctx), areas = rows.filter((r) => r.ring);
       const click = ({ object }: any) => { const r = object?.r ?? object, u = r && s.link?.(r); if (u) window.open(u, '_blank', 'noopener'); return true; };

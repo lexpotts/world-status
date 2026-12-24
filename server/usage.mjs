@@ -53,6 +53,16 @@ export const SERVICES = {
   coastwatch: { label: 'NOAA CoastWatch ERDDAP (animal tags)', match: /coastwatch\.pfeg\.noaa\.gov/ },
   inbo: { label: 'INBO (gull tracks)', match: /ipt\.inbo\.be/ },
   gbif: { label: 'GBIF (vulture tracks)', match: /api\.gbif\.org/ },
+  adsblol: { label: 'adsb.lol (military aircraft)', match: /api\.adsb\.lol/ },
+  digitraffic: { label: 'Digitraffic Finland (trains, ships)', match: /digitraffic\.fi/ },
+  amtraker: { label: 'Amtraker (trains)', match: /amtraker\.com/ },
+  awc: { label: 'NOAA Aviation Weather Center', match: /aviationweather\.gov/ },
+  nws: { label: 'US National Weather Service alerts', match: /api\.weather\.gov/ },
+  osmc: { label: 'NOAA ocean observing (OSMC)', match: /osmc\.noaa\.gov/ },
+  gdacs: { label: 'GDACS disaster alerts', match: /gdacs\.org/ },
+  cneos: { label: 'NASA/JPL fireballs', match: /ssd-api\.jpl\.nasa\.gov\/fireball/ },
+  sondehub: { label: 'SondeHub (weather balloons)', match: /sondehub\.org/ },
+  launchlibrary: { label: 'Launch Library 2', match: /thespacedevs\.com/, limit: () => ({ window: H, max: 15, text: 'requests per hour' }) },
   itslive: { label: 'ITS_LIVE tiles', match: /glacierflow/ },
 };
 export function classify(url) {

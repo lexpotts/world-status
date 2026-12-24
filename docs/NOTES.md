@@ -235,6 +235,21 @@ in that key**: labels with their positions (`labelsKey`) and the night-side cent
 
 Debugging: in dev, `window.__ws` exposes `{ map, overlay, state, atlas }`.
 
+## Point feeds (server/feeds.mjs, src/feeds.ts)
+
+New live sources go here instead of getting their own endpoint. The relay side of a feed is a URL and a parser;
+everything else is shared: `normalizeRows()` (bad positions dropped, longitudes wrapped, blanks removed, one row per
+id, impossible times dropped), caching, `/api/feed?id=&time=`, the archive (`feed:<id>`, saved when due by the
+`feeds` recorder job), and the dates the app offers. The app side is colors and words passed to `feedLayer()`.
+Feeds whose source can answer for any past time (`history: 'source'`) are asked instead of archived.
+
+**Stand-in satellites** (`GIBS_BACKUP` in shared/gibs-layers.mjs): Terra's daily images stop on 2 December 2026 and
+Suomi-NPP's on 2 November. A layer uses the first satellite in its list that has the day, and says so when it isn't
+the usual one.
+
+**`npm run audit`** switches on every layer (or world) in a real browser and reports errors, failed requests and
+missing data; add `-- layers --time 2026-12-20T12:00` for a past date. Run it after changing anything shared.
+
 ## Decisions
 
 - **deck.gl + MapLibre, not Google Maps** — Google only does Web Mercator + its 3D globe, needs billing.
@@ -250,6 +265,12 @@ Debugging: in dev, `window.__ws` exposes `{ map, overlay, state, atlas }`.
   takes pre-tiled CRSs, so it can't do this.
 
 ## Bugs we hit (and the tests that guard them)
+
+- **Past space weather showed today's.** Any time in the last 6 days got the live file, so labels and the magnetic
+  bubble used the current solar wind. Past times now always come from the archive (after loading the live file into it).
+- **"Error" instead of ships.** The ship route passed the feed's own `error` along, and the app treats any `error` as a
+  failed request, hiding thousands of known ships during an outage. Ships also vanished on every relay restart; the
+  last 2 hours now come back from the archive.
 
 | Symptom | Cause | Fix | Guard |
 | --- | --- | --- | --- |

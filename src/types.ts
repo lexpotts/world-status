@@ -84,7 +84,7 @@ export interface DeckDef<T = any> extends BaseDef {
   /** Lines for the atlas view (grid, plate boundaries). */
   atlasLines?: (data: T, ctx: Ctx) => AtlasLine[];
   /** Short status text, e.g. "8,412 aircraft". */
-  count?: (data: T) => string;
+  count?: (data: T, now: number) => string;
   /** Hover text for picked objects (HTML). */
   tooltip?: (object: any, data: T, now: number) => string | null;
   /** A small dashboard card (HTML) shown while the layer is on. */

@@ -1440,9 +1440,11 @@ export const routes = {
   },
   '/api/spaceweather': async (q) => {
     const t = parseTime(q);
-    // NOAA's own files cover the last week; older times come from the archive.
-    if (t !== null && Date.now() - t > 6 * DAY) return [spaceWeatherAt(t), 3600];
-    return [await cached('swpc', 5 * 60_000, loadSpaceWeather), 120];
+    if (t === null) return [await cached('swpc', 5 * 60_000, loadSpaceWeather), 120];
+    // NOAA's files hold 1 day (wind) to 7 days (Kp). Loading them files everything in the archive, which
+    // then has at least as much as they do, so any past time is answered from there.
+    if (Date.now() - t < 7 * DAY) await cached('swpc', 5 * 60_000, loadSpaceWeather).catch(() => {});
+    return [spaceWeatherAt(t), 300];
   },
   '/api/sun': async (q) => { const t = parseTime(q); return [await sunInfo(+q.get('source'), t), t == null ? 300 : 86400]; },
   '/api/sun-now': async (q) => [await sunNow(parseTime(q)), 300],

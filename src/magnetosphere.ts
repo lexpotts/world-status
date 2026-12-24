@@ -200,7 +200,7 @@ const bubble: DeckDef<SpaceWx> = {
   legend: `<div class="chips"><span><i style="background:${rgb(PAUSE)}"></i>edge of the bubble</span><span><i style="background:${rgb(SHOCK)}"></i>bow shock</span><span><i style="background:${rgb(WIND)}"></i>solar wind</span></div>`,
   refreshMs: 5 * 60_000, tickMs: 60_000,
   load: (ctx) => json(`/api/spaceweather${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
-  count: (d) => { const last = d.wind[d.wind.length - 1]; return last ? `${Math.round(last[1])} km/s upstream` : 'no data'; },
+  count: (d, now) => { const last = [...d.wind].reverse().find((w) => w[0] <= now && now - w[0] < 2 * 3600_000); return last ? `${Math.round(last[1])} km/s upstream` : 'no data'; },
   render: (d, ctx) => {
     const w = ctx.globe ? windAt(d.wind, d.mag, ctx.now.getTime()) : null;
     if (!w) return null; // a bubble tens of Earth radii long means nothing on a flat map

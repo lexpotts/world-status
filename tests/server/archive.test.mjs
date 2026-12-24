@@ -136,6 +136,19 @@ describe('space weather', () => {
     expect(past.mag[0].slice(1)).toEqual([12, -9]);
     expect(calls).toHaveLength(0);
   });
+  test('three days ago gets that day’s wind, not today’s, even while NOAA still lists both', async () => {
+    const now = Date.now(), t = now - 3 * 86400_000, tag = (ms) => new Date(ms).toISOString().slice(0, 19);
+    mod.store().putSeries('swpc:wind', [[t - 600_000, 333, 4]]);
+    upstream = [
+      [/noaa-planetary-k-index/, () => json([{ time_tag: tag(t - 3600_000), Kp: 2 }, { time_tag: tag(now), Kp: 7 }])],
+      [/noaa-scales/, () => json({ 0: { R: { Scale: '0' }, S: { Scale: '0' }, G: { Scale: '3' } } })],
+      [/rtsw_wind_1m/, () => json([{ time_tag: tag(now), active: true, proton_speed: 800, proton_density: 9 }])],
+      [/rtsw_mag_1m/, () => json([])], [/xrays-7-day/, () => json([])],
+    ];
+    const past = await api(`/api/spaceweather?time=${iso(t)}`);
+    expect(past.wind.at(-1)[1]).toBe(333);
+    expect(past.kp.at(-1)[1]).toBe(2);
+  });
 });
 
 describe('satellites', () => {

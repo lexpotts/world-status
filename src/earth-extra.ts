@@ -68,7 +68,7 @@ const spaceWeather: DeckDef<SpaceWx & { archived?: boolean }> = {
   history: 'NOAA keeps 1-7 days; the relay archives Kp, solar wind, IMF and X-rays from when it first ran (kept forever).',
   refreshMs: 5 * 60_000,
   load: (ctx) => json(`/api/spaceweather${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
-  count: (d) => (d.kp.length ? `Kp ${d.kp[d.kp.length - 1][1].toFixed(1)}` : 'no Kp'),
+  count: (d, now) => { const kp = at(d.kp, now, 12 * 3600_000); return kp ? `Kp ${kp[1].toFixed(1)}` : 'no Kp'; },
   render: () => null,
   card: (d, ctx) => {
     const T = ctx.now.getTime();
@@ -285,7 +285,7 @@ const globalTemp: DeckDef<TempSeries> = {
       .filter((r) => Number.isFinite(r[1]));
     return { months };
   },
-  count: (d) => { const l = d.months[d.months.length - 1]; return `${l[1] >= 0 ? '+' : ''}${l[1].toFixed(2)} °C`; },
+  count: (d, now) => { const l = [...d.months].reverse().find((m) => m[0] <= now); return !l ? 'no data' : `${l[1] >= 0 ? '+' : ''}${l[1].toFixed(2)} °C`; },
   render: () => null,
   card: (d, ctx) => {
     const T = ctx.now.getTime();
