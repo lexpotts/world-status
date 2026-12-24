@@ -7,7 +7,7 @@ import { esc, fmt, json, legendRamp, ramp } from './util';
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
 type XY = [number, number];
-export interface Row { id: string; lon: number; lat: number; t: number | null; name: string; ring?: XY[]; until?: number; [k: string]: any }
+export interface Row { id: string; lon: number; lat: number; t: number | null; name: string; ring?: XY[]; lines?: XY[][]; until?: number; [k: string]: any }
 export interface Feed { feed: string; time: number; rows: Row[]; recorded?: boolean }
 
 const css = (c: RGBA) => `rgb(${c.slice(0, 3)})`;
@@ -22,11 +22,11 @@ export function since(ms: number) {
 const point = (deg: number) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
 
 /** An outline with points every degree or so (the globe would cut corners), split where it crosses ±180°. */
-export function outline(ring: XY[]): XY[][] {
+export function outline(ring: XY[], open = false): XY[][] {
   const out: XY[][] = [];
   let cur: XY[] = [];
   const w = (x: number) => ((((x + 180) % 360) + 360) % 360) - 180;
-  for (let i = 0; i < ring.length; i++) {
+  for (let i = 0; i < ring.length - (open ? 1 : 0); i++) {
     const [x0, y0] = ring[i], next = ring[(i + 1) % ring.length], dx = w(next[0] - x0), dy = next[1] - y0;
     const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
     if (!dx && !dy) continue;
@@ -55,9 +55,12 @@ interface Spec {
   link?: (r: Row) => string | null;
   /** Outlined circles: things that are places or areas rather than single spots. */
   hollow?: boolean;
+  /** Only the lines or outlines, without a dot in the middle. */
+  noDot?: boolean;
+  width?: number;
 }
 const outlines = new WeakMap<Row, XY[][]>();
-const outlineOf = (r: Row) => { let o = outlines.get(r); if (!o) outlines.set(r, (o = outline(r.ring!))); return o; };
+const outlineOf = (r: Row) => { let o = outlines.get(r); if (!o) outlines.set(r, (o = r.lines ? r.lines.flatMap((l) => outline(l, true)) : outline(r.ring!))); return o; };
 
 export function feedLayer(s: Spec): DeckDef<Feed> {
   const shown = (d: Feed, ctx: Ctx) => (s.pick ? s.pick(d.rows, ctx.now.getTime()) : d.rows);
@@ -67,24 +70,24 @@ export function feedLayer(s: Spec): DeckDef<Feed> {
     load: (ctx) => json<Feed>(`/api/feed?id=${s.feed}${ctx.time ? `&time=${ctx.time.toISOString()}` : ''}`),
     count: (d, now) => s.count(s.pick ? s.pick(d.rows, now) : d.rows),
     render: (d, ctx) => {
-      const now = ctx.now.getTime(), tick = Math.floor(now / 600_000), rows = shown(d, ctx), areas = rows.filter((r) => r.ring);
+      const now = ctx.now.getTime(), tick = Math.floor(now / 600_000), rows = shown(d, ctx), areas = rows.filter((r) => r.ring || r.lines);
       const click = ({ object }: any) => { const r = object?.r ?? object, u = r && s.link?.(r); if (u) window.open(u, '_blank', 'noopener'); return true; };
       const a = (c: RGBA, k: number): RGBA => [c[0], c[1], c[2], Math.round(c[3] * k)];
       return [
         ...(areas.length ? [new PathLayer<{ r: Row; path: XY[] }>({
           id: `${s.id}:area`, data: areas.flatMap((r) => outlineOf(r).map((path) => ({ r, path }))), pickable: true, onClick: click,
-          getPath: (x) => x.path, getColor: (x) => s.color(x.r, now), getWidth: 1.6, widthUnits: 'pixels', updateTriggers: { getColor: tick },
+          getPath: (x) => x.path, getColor: (x) => s.color(x.r, now), getWidth: s.width ?? 1.6, widthUnits: 'pixels', updateTriggers: { getColor: tick },
         })] : []),
-        new ScatterplotLayer<Row>({
+        ...(s.noDot ? [] : [new ScatterplotLayer<Row>({
           id: s.id, data: rows, pickable: true, onClick: click, stroked: true, radiusUnits: 'pixels', lineWidthUnits: 'pixels',
           getPosition: (r) => [r.lon, r.lat], getRadius: (r) => size(r, now), getLineWidth: s.hollow ? 1.5 : 0.8,
           getFillColor: (r) => (s.hollow ? a(s.color(r, now), 0.35) : s.color(r, now)), getLineColor: (r) => (s.hollow ? s.color(r, now) : [10, 15, 25, 200]),
           updateTriggers: { getFillColor: tick, getLineColor: tick, getRadius: tick },
-        }),
+        })]),
       ];
     },
-    atlas: function* (d, ctx) { const now = ctx.now.getTime(); for (const r of shown(d, ctx)) yield { lon: r.lon, lat: r.lat, color: s.color(r, now), size: size(r, now) * 0.6 }; },
-    atlasLines: (d, ctx) => shown(d, ctx).filter((r) => r.ring).flatMap((r): AtlasLine[] => outlineOf(r).map((coords) => ({ coords, color: s.color(r, ctx.now.getTime()), width: 1.2 }))),
+    atlas: function* (d, ctx) { const now = ctx.now.getTime(); if (!s.noDot) for (const r of shown(d, ctx)) yield { lon: r.lon, lat: r.lat, color: s.color(r, now), size: size(r, now) * 0.6 }; },
+    atlasLines: (d, ctx) => shown(d, ctx).filter((r) => r.ring || r.lines).flatMap((r): AtlasLine[] => outlineOf(r).map((coords) => ({ coords, color: s.color(r, ctx.now.getTime()), width: (s.width ?? 1.6) * 0.75 }))),
     tooltip: (o, _d, now) => { const r: Row | undefined = o?.r ?? o; return r ? s.tip(r, now) + (s.link?.(r) ? '<br><span class="dim">click for the source’s page</span>' : '') : null; },
   };
 }
@@ -208,6 +211,31 @@ const air = feedLayer({
   tip: (r, now) => `<b>${r.pm25 != null ? `${r.pm25} µg/m³` : 'No reading of'} fine dust</b><br>${r.doubt ? 'Sensors around it read far less, so this one is probably broken' : `${dustStep(r.pm25)[2]}, if it stayed like this all day`}<br>${dim(line(r.country && `volunteer sensor, ${esc(r.country)}`, r.t != null && since(now - r.t)))}`,
 });
 
+// ---------------------------------------------------------------- lines and areas that stay put
+const hex = (h: string | undefined, a: number): RGBA | null => (h ? [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16), a] : null);
+const cables = feedLayer({
+  id: 'cables', feed: 'cables', name: 'Undersea internet cables', group: 'Land & people', noDot: true, width: 1.4,
+  desc: 'The cables on the sea floor that carry nearly all traffic between continents, in service or planned. Paths are drawn for looks: only the landing points are close to right. Click one for its owners and landing points.',
+  source: { label: 'TeleGeography Submarine Cable Map (CC BY-NC-SA 3.0)', url: 'https://www.submarinecablemap.com/' }, history: 'The current list only.', refreshMs: DAY,
+  legend: '<p class="hint">One color for each cable.</p>', count: (r) => `${fmt(r.length)} cables`, color: (r) => hex(r.color, 210) ?? [150, 170, 190, 210],
+  link: (r) => `https://www.submarinecablemap.com/submarine-cable/${encodeURIComponent(r.id)}`, tip: (r) => `<b>${esc(r.name)}</b><br>undersea cable`,
+});
+const RIVERS: RGBA = [96, 178, 255, 220];
+const waterways = feedLayer({
+  id: 'waterways', feed: 'waterways', name: 'Rivers (world, major)', group: 'Land & people', noDot: true, width: 1.5,
+  desc: 'The largest rivers, by name. Smaller ones, and water levels, are not in this map; for those in the US see River levels & floods.',
+  source: { label: 'Natural Earth (public domain)', url: 'https://www.naturalearthdata.com/' }, history: 'Fixed.', refreshMs: DAY,
+  legend: chips([[RIVERS, 'river']]), count: (r) => `${fmt(r.length)} rivers`, color: () => RIVERS, tip: (r) => `<b>${esc(r.name)}</b>${r.local && r.local !== r.name ? ` ${dim(esc(r.local))}` : ''}<br>river`,
+});
+const CLAIM: Record<string, [RGBA, string]> = { disputed: [[255, 190, 90, 255], 'claimed by more than one country'], breakaway: [[230, 130, 255, 255], 'runs itself, mostly unrecognized'] };
+const disputed = feedLayer({
+  id: 'disputed', feed: 'disputed', name: 'Disputed areas', group: 'Context', hollow: true, width: 2,
+  desc: 'Areas whose ownership is contested, as listed by Natural Earth, a volunteer map project. The words are theirs, not a ruling, and the list can be years behind events: Artsakh, for one, was dissolved in 2024 and is still on it.',
+  source: { label: 'Natural Earth (public domain)', url: 'https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-breakaway-disputed-areas/' }, history: 'Fixed list.', refreshMs: DAY,
+  legend: chips(Object.values(CLAIM)), count: (r) => `${fmt(r.length)} areas`, color: (r) => CLAIM[r.breakaway ? 'breakaway' : 'disputed'][0], size: () => 3.5,
+  tip: (r) => `<b>${esc(r.name)}</b><br>${r.claim ? esc(r.claim) : 'No details in the list'}<br>${dim('as listed by Natural Earth')}`,
+});
+
 // ---------------------------------------------------------------- power
 const FUEL: Record<string, [RGBA, string]> = {
   Coal: [[150, 120, 105, 235], 'coal'], Gas: [[255, 150, 90, 235], 'gas'], Oil: [[190, 70, 60, 235], 'oil'], Nuclear: [[205, 120, 255, 250], 'nuclear'], Hydro: [[80, 160, 255, 235], 'water'],
@@ -216,8 +244,8 @@ const FUEL: Record<string, [RGBA, string]> = {
 const fuelOf = (r: Row) => FUEL[({ Waste: 'Biomass', Petcoke: 'Oil' } as Record<string, string>)[r.fuel] ?? r.fuel] ?? FUEL.Other;
 const plants = feedLayer({
   id: 'power-plants', feed: 'plants', name: 'Power plants (2021)', group: 'Land & people',
-  desc: 'About 17,000 power plants of 10 megawatts or more, by what they run on; a larger dot makes more power. The list ends in 2021 and many entries are older, so newer solar and wind farms are missing.',
-  source: { label: 'Global Power Plant Database v1.3, World Resources Institute (CC BY 4.0)', url: 'https://datasets.wri.org/datasets/global-power-plant-database' }, history: 'Fixed list from June 2021.', refreshMs: 30 * DAY,
+  desc: 'About 21,000 power plants of 10 megawatts or more, by what they run on; a larger dot makes more power. The list ends in 2021 and many entries are older, so newer solar and wind farms are missing.',
+  source: { label: 'Global Power Plant Database v1.3, World Resources Institute (CC BY 4.0)', url: 'https://datasets.wri.org/datasets/global-power-plant-database' }, history: 'Fixed list from June 2021.', refreshMs: DAY,
   legend: chips(Object.values(FUEL)), pick: (rows) => [...rows].sort((a, b) => (b.mw ?? 0) - (a.mw ?? 0)),
   count: (r) => `${fmt(r.length)} plants`, color: (r) => fuelOf(r)[0], size: (r) => 1.6 + Math.min(9, Math.sqrt(r.mw ?? 0) / 9),
   tip: (r) => `<b>${esc(r.name)}</b><br>${line(`runs on ${fuelOf(r)[1]}`, r.mw != null && `${fmt(Math.round(r.mw))} MW`)}<br>${dim(line(r.country && esc(r.country), r.since && `running since ${r.since}`, r.owner && esc(r.owner)))}`,
@@ -244,4 +272,4 @@ const launches = feedLayer({
   tip: (r, now) => `<b>${esc(r.name)}</b><br>${esc(line(r.agency, r.orbit))}<br>${r.exact ? stamp(r.t!) : `${day(r.t)}, exact time not set`} ${dim(`(${since(now - r.t!)})`)}<br>${dim(esc(r.site ?? r.pad ?? ''))}`,
 });
 
-export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, rivers, disasters, air, ocean, plants, fireballs, launches];
+export const FEED_LAYERS: DeckDef<Feed>[] = [military, trains, stations, sondes, sigmets, alerts, rivers, disasters, air, ocean, plants, cables, waterways, disputed, fireballs, launches];

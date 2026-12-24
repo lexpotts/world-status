@@ -72,17 +72,17 @@ These fit existing layer types. Each needs a legend, attribution, honest dates a
 | 2.2 | **Done.** Farmland | GIBS `Agricultural_Lands_Croplands_2000`, `…Pastures_2000` ✅ | S | Year 2000: put it in the name |
 | 2.3 | **Done.** Light pollution (night light) | GIBS daily gap-filled `DayNightBand` ✅ | S | Extends the fixed 2016 layer. Shows light emitted upward, not sky brightness |
 | 2.4 | **Done.** Soil moisture | GIBS `SMAP_L4_Analyzed_Root_Zone_Soil_Moisture` ✅ | S | Helps show dryness; not a drought index |
-| 2.5 | US drought | US Drought Monitor GeoJSON ✅ | S | US only; check past-week files |
+| 2.5 | **Done** (this week only). US drought | US Drought Monitor GeoJSON ✅ | S | US only; check past-week files |
 | 2.6 | Detailed US radar | Iowa Environmental Mesonet NEXRAD tiles ✅ | S | Optional: worldwide radar already exists |
-| 2.7 | Rivers | Natural Earth 50m rivers ✅ | S | Major rivers only |
-| 2.8 | Disputed territory | Natural Earth disputed areas ✅ | S | Show the source and its date; don't present it as a ruling |
+| 2.7 | **Done.** Rivers | Natural Earth 50m rivers ✅ | S | Major rivers only |
+| 2.8 | **Done.** Disputed territory | Natural Earth disputed areas ✅ | S | Show the source and its date; don't present it as a ruling |
 | 2.9 | **Done.** Forest disturbance | GIBS `OPERA_L3_DIST-ALERT-HLS_Color_Index` ✅ | S | Includes fire, storms, etc., so don't label it "logging" |
 | 2.10 | Tide predictions | NOAA CO-OPS stations ✅ | M | Mostly US. Global tides need a model (8.7) |
 | 2.11 | Radio stations | Radio Browser ✅ | M | Only stations with coordinates; play on click, never automatically |
 | 2.12 | US flight restrictions | FAA TFR list ✅ | M | The list has no shapes, so find the geometry first. Not for navigation; not worldwide |
 | 2.13 | Radiation readings | Safecast ✅ | M | The sample was from 2019. Always show the age and unit; don't call it live |
 
-**Next:** 2.5 and 2.7–2.8 (shapes). The last four need more
+**Next:** 2.6 (US radar), 2.10 (tides) and 2.13 (radiation). The last four need more
 than a new map source.
 
 **Done when:** each layer passes the layer-list tests, shows its coverage and age, and is listed in the

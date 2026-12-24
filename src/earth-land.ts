@@ -59,6 +59,13 @@ export const LAND_LAYERS: RasterDef[] = [
     tiles: fixed('Agricultural_Lands_Pastures_2000', 7),
   },
   {
+    id: 'drought', name: 'Drought (US, this week)', group: 'Hazards', kind: 'raster',
+    legend: chips([['rgb(255,255,0)', 'unusually dry'], ['rgb(252,211,127)', 'moderate'], ['rgb(255,170,0)', 'severe'], ['rgb(230,0,0)', 'extreme'], ['rgb(115,0,0)', 'exceptional']]),
+    desc: 'Drawn each week by experts from rain, soil, rivers and reports from the ground. New maps come out on Thursdays and show the Tuesday before. United States and Puerto Rico only.',
+    source: { label: 'US Drought Monitor (NDMC, USDA, NOAA)', url: 'https://droughtmonitor.unl.edu/' }, maxzoom: 8, opacity: 0.6, historyLimitMs: 7 * 86400_000, history: 'This week’s map only.',
+    tiles: () => ['https://ndmcgeodata.unl.edu/cgi-bin/mapserv.exe?map=/ms4w/apps/usdm/map/usdm_current_wms.map&SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=usdm_current&STYLES=&FORMAT=image/png&TRANSPARENT=true&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}'],
+  },
+  {
     id: 'flood-water', name: 'Flood water (satellite, 3 days)', group: 'Hazards', kind: 'raster', dated: true,
     legend: chips([['rgb(250,30,36)', 'flood'], ['rgb(255,255,0)', 'floods often'], ['rgb(50,210,245)', 'usual water'], ['rgb(175,175,175)', 'not enough data']]),
     desc: 'Water where there usually is none, seen over 3 days. Clouds hide floods, and the shadows of hills can look like one. Zoom in to see it.',

@@ -246,11 +246,15 @@ Feeds whose source can answer for any past time (`history: 'source'`) are asked 
 Two extras: `hold` keeps rows that go missing from one answer until they are that old (Sensor.Community's file is at times half
 empty, or just `null`), and a parser may set `doubt: true` on a reading that can't be right (a river far above any flood, a dust
 sensor reading five times its neighbors). Such rows are drawn grey and say so; they are never dropped silently.
+A row can carry `ring` (an area) or `lines` (rivers, cables); `noDot` leaves out the dot in the middle.
 `tests/live` loads every feed for real, and fails when a new feed has no expectation there.
 
 **Stand-in satellites** (`GIBS_BACKUP` in shared/gibs-layers.mjs): Terra's daily images stop on 2 December 2026 and
 Suomi-NPP's on 2 November. A layer uses the first satellite in its list that has the day, and says so when it isn't
 the usual one.
+
+**Refresh times** over 24.8 days wrap in browser timers and fire nonstop. `main.ts` caps them at a day, a test checks them, and the
+audit reports any layer that asks for the same thing more than four times.
 
 **`npm run audit`** switches on every layer (or world) in a real browser and reports errors, failed requests and
 missing data; add `-- layers --time 2026-12-20T12:00` for a past date. Run it after changing anything shared.

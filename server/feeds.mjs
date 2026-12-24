@@ -2,7 +2,8 @@
 // To add one: write an entry with a parser that returns rows, then its look in src/feeds.ts.
 //
 // A row is { id, lon, lat, t, name, ... }: `t` = ms the observation is from (or null), other fields are the
-// feed's own, `ring` = [[lon, lat], ...] for an area (lon/lat are then its middle). normalizeRows() enforces it.
+// feed's own, `ring` = [[lon, lat], ...] for an area (lon/lat are then its middle),
+// `lines` = [[[lon, lat], ...], ...] for a river or cable. normalizeRows() enforces it.
 const MIN = 60_000, H = 3600_000, DAY = 24 * H;
 
 const num = (x) => { const n = typeof x === 'string' ? (x.trim() === '' ? NaN : Number(x)) : x; return typeof n === 'number' && Number.isFinite(n) ? n : null; };
@@ -144,7 +145,22 @@ export function parseAir(j) {
     return all.length > 4 && middle(all) < r.pm25 / 5 ? { ...r, doubt: true } : r;
   });
 }
-/** WRI's list of power plants; those under 10 MW (half of them) are left out. */
+const thin = (line) => line.map(([x, y]) => [round(wrap(x), 1e3), round(y, 1e3)]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+const parts = (g) => (g?.type === 'LineString' ? [g.coordinates] : g?.type === 'MultiLineString' ? g.coordinates : []).map(thin).filter((l) => l.length > 1);
+/** Lines that belong together (a river comes in pieces) become one row, placed at the middle of the longest piece. */
+function lineRows(features, key, fields) {
+  const by = new Map();
+  for (const f of features) { const id = str(key(f.properties)), lines = parts(f.geometry); if (id && lines.length) by.set(id, { ...by.get(id), ...fields(f.properties), id, lines: [...(by.get(id)?.lines ?? []), ...lines] }); }
+  return [...by.values()].map((r) => { const l = r.lines.reduce((a, b) => (b.length > a.length ? b : a)), [lon, lat] = l[l.length >> 1]; return { ...r, lon, lat }; });
+}
+export const parseCables = (j) => lineRows(j.features, (p) => p.id, (p) => ({ name: str(p.name), color: /^#[0-9a-f]{6}$/i.test(p.color ?? '') ? p.color : null }));
+export const parseWaterways = (j) => lineRows(j.features, (p) => p.name && (p.rivernum ? `${p.rivernum}` : p.name), (p) => ({ name: str(p.name_en) ?? str(p.name), local: str(p.name), rank: num(p.scalerank) }));
+export const parseDisputed = (j) => j.features.flatMap(({ properties: p, geometry: g }, k) => (g.type === 'Polygon' ? [g.coordinates[0]] : g.coordinates.map((c) => c[0])).map((ring, i) => {
+  const [lon, lat] = ringCenter(ring), breakaway = /breakaway/i.test(p.TYPE);
+  return { id: `${p.BRK_A3 ?? k}-${k}-${i}`, lon, lat, ring: thin(ring), name: str(p.BRK_NAME) ?? str(p.NAME), breakaway: breakaway || undefined, claim: str(p.NOTE_BRK) };
+}));
+const EARTH = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/';
+/** WRI's list of power plants; those under 10 MW (over a third) are left out. */
 export function parsePlants(csv) {
   const [head, ...rows] = csv.trim().split(/\r?\n/).map(csvLine), at = Object.fromEntries(head.map((k, i) => [k, i]));
   return rows.map((r) => ({
@@ -213,6 +229,12 @@ export const FEEDS = {
     } },
   fireballs: { ttl: DAY, persist: true,
     load: async ({ get }) => parseFireballs(await (await get('https://ssd-api.jpl.nasa.gov/fireball.api?req-loc=true')).json()) },
+  cables: { ttl: 30 * DAY, persist: true,
+    load: async ({ get }) => parseCables(await (await get('https://www.submarinecablemap.com/api/v3/cable/cable-geo.json')).json()) },
+  waterways: { ttl: 365 * DAY, persist: true,
+    load: async ({ get }) => parseWaterways(await (await get(`${EARTH}ne_50m_rivers_lake_centerlines.geojson`)).json()) },
+  disputed: { ttl: 90 * DAY, persist: true,
+    load: async ({ get }) => parseDisputed(await (await get(`${EARTH}ne_50m_admin_0_breakaway_disputed_areas.geojson`)).json()) },
   plants: { ttl: 365 * DAY, persist: true, // a finished list: version 1.3, June 2021
     load: async ({ get }) => parsePlants(await (await get('https://raw.githubusercontent.com/wri/global-power-plant-database/master/output_database/global_power_plant_database.csv')).text()) },
   launches: { ttl: H, history: 'source',

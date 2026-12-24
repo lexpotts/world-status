@@ -609,7 +609,7 @@ function enable(id: string) {
   clearInterval(state.timers.get(id));
   // A past moment doesn't change, so only live data refreshes on a timer.
   const refresh = 'refreshMs' in def ? def.refreshMs : undefined;
-  if (refresh && !state.time) state.timers.set(id, window.setInterval(load, refresh));
+  if (refresh && !state.time) state.timers.set(id, window.setInterval(load, Math.min(refresh, 24 * 3600_000))); // over 24.8 days the browser's timer wraps and fires nonstop
 }
 function disable(id: string) {
   const def = byId.get(id)!;

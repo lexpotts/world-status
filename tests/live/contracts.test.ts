@@ -204,7 +204,7 @@ describe('point feeds', () => {
   // How many rows each source should have on any normal day, and the fields its layer can't do without.
   const EXPECT: Record<string, [number, string[]]> = {
     military: [5, ['altM', 'type']], trains: [20, ['operator', 'country']], stations: [3000, ['tempC', 'kn']], ocean: [800, ['kind']], sigmets: [1, ['hazard', 'ring']],
-    alerts: [0, []], rivers: [5000, ['status', 'level', 'flood']], air: [3000, ['pm25']], sondes: [1, ['altM']], disasters: [1, ['level', 'kind']], fireballs: [800, ['kt']], plants: [15000, ['fuel', 'mw']], launches: [5, ['status']],
+    alerts: [0, []], rivers: [5000, ['status', 'level', 'flood']], air: [3000, ['pm25']], sondes: [1, ['altM']], disasters: [1, ['level', 'kind']], fireballs: [800, ['kt']], plants: [15000, ['fuel', 'mw']], cables: [500, ['lines', 'color']], waterways: [250, ['lines']], disputed: [15, ['ring', 'claim']], launches: [5, ['status']],
   };
   test('every feed has an expectation here', () => expect(Object.keys(EXPECT).sort()).toEqual(Object.keys(FEEDS).sort()));
   test.concurrent.each(Object.entries(EXPECT))('%s: loads, with its fields', async (id, [least, fields]) => {

@@ -107,6 +107,9 @@ moment where its source has history:
 | Vegetation greenness, soil moisture, vegetation loss, daily night lights | NASA GIBS (VIIRS, SMAP, OPERA) | daily since Sep 2025 / Mar 2015 / Jan 2023 / Jan 2018 |
 | Flood water, ocean plankton, sea surface salinity | NASA GIBS (VIIRS, SMAP) | daily since Jun 2025 / Dec 2017 / May 2015 |
 | Population density, croplands, pastures | CIESIN and SEDAC, via NASA GIBS | fixed: 2020 / 2000 / 2000 |
+| Drought (US) | US Drought Monitor | this week's map |
+| Undersea internet cables | TeleGeography (CC BY-NC-SA 3.0) | the current list |
+| Major rivers; disputed areas | Natural Earth | fixed |
 | Power plants of 10 MW or more | WRI Global Power Plant Database (CC BY 4.0) | fixed: June 2021 |
 | Air quality (aerosols, smoke index, CO) | NASA GIBS | daily |
 | Day / night | computed | any time |

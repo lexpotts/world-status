@@ -130,3 +130,7 @@ describe('regressions', () => {
     }
   });
 });
+
+test('refresh times fit a browser timer, which wraps after 24.8 days', () => {
+  for (const l of LAYERS) if ('refreshMs' in l && l.refreshMs) { expect(l.refreshMs, l.id).toBeLessThan(2 ** 31); expect(l.refreshMs, l.id).toBeGreaterThanOrEqual(15_000); }
+});

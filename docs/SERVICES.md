@@ -38,6 +38,9 @@ No key needed: everything else below.
 | **NOAA river gauges** (`mapservices.weather.noaa.gov`, riv_gauges) | River levels & floods (US) | relay | none | Public domain. No published limit; 10,000 gauges per answer. | Once per 15 min. Readings far above any flood are marked as doubtful, not hidden. |
 | **Sensor.Community** `data.dust.min.json` | Air quality sensors | relay | none | Open data, no key. One 4 MB file, rebuilt every few minutes. | Once per 5 min while the layer is on; only outdoor PM2.5 is kept. The file is at times half empty, so each sensor's last reading stands for an hour. Sensors that disagree wildly with their neighbors are marked. |
 | **WRI Global Power Plant Database** v1.3 (GitHub) | Power plants | relay | none | CC BY 4.0. No longer updated (June 2021). | One 12 MB file, read once and kept for a year. |
+| **US Drought Monitor** WMS | Drought (US, this week) | browser | none | Free with credit. Current week only. | Map tiles straight from their server. |
+| **TeleGeography** submarine cable map | Undersea internet cables | relay | none | CC BY-NC-SA 3.0: **not for commercial use**. | Once a month, kept on disk. |
+| **Natural Earth** 1:50m (GitHub) | Rivers; disputed areas | relay | none | Public domain. | Once a year and once in 90 days, kept on disk. |
 | **NASA/JPL CNEOS** fireballs | Fireballs | relay | none | Public domain; one request at a time. | Once a day, kept on disk. |
 | **Launch Library 2** | Rocket launches | relay | none | **15 requests an hour** without a key. | Fetched by whole month: this month every 2 h, past months kept. |
 | **NASA FIRMS** public CSVs | Fires, Lava | relay | none | 24 h file ~6 MB; 7-day file ~30 MB. No published limit on the CSVs. | 24 h cached 30 min; 7-day file cached 1 h and filtered by date in memory. |

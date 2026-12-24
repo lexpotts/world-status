@@ -64,6 +64,8 @@ export const SERVICES = {
   nwsrivers: { label: 'NOAA river gauges', match: /mapservices\.weather\.noaa\.gov/ },
   sensorcommunity: { label: 'Sensor.Community (air quality)', match: /sensor\.community/ },
   wri: { label: 'WRI power plants (GitHub)', match: /global-power-plant-database/ },
+  cablemap: { label: 'TeleGeography (undersea cables)', match: /submarinecablemap\.com/ },
+  naturalearth: { label: 'Natural Earth (rivers, disputed areas)', match: /natural-earth-vector/ },
   sondehub: { label: 'SondeHub (weather balloons)', match: /sondehub\.org/ },
   launchlibrary: { label: 'Launch Library 2', match: /thespacedevs\.com/, limit: () => ({ window: H, max: 15, text: 'requests per hour' }) },
   itslive: { label: 'ITS_LIVE tiles', match: /glacierflow/ },

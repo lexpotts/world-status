@@ -43,6 +43,8 @@ ws.onmessage = (m) => {
   if (d.method === 'Runtime.consoleAPICalled' && e.type === 'error') p.errors.push(e.args.map((a) => a.value ?? a.description ?? '').join(' ').slice(0, 300));
   if (d.method === 'Network.responseReceived') {
     p.requests++;
+    const asked = e.response.url;
+    if (/\/api\//.test(asked)) p.same.set(asked, (p.same.get(asked) ?? 0) + 1);
     if (e.response.status >= 400) p.failed.push(`${e.response.status} ${e.response.url.slice(0, 200)}`);
   }
 };
@@ -52,7 +54,7 @@ async function openPage(state) {
   const { result: { browserContextId } } = await send('Target.createBrowserContext');
   const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const p = { errors: [], failed: [], requests: 0 };
+  const p = { errors: [], failed: [], requests: 0, same: new Map() };
   pages.set(sessionId, p);
   await send('Runtime.enable', {}, sessionId); await send('Page.enable', {}, sessionId); await send('Network.enable', {}, sessionId);
   await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 850, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -66,7 +68,7 @@ async function openPage(state) {
   p.send = (m, a) => send(m, a, sessionId);
   p.close = () => send('Target.disposeBrowserContext', { browserContextId });
   /** Everything logged since the last call. */
-  p.take = () => { const r = { errors: [...new Set(p.errors)], failed: p.failed, requests: p.requests }; p.errors = []; p.failed = []; p.requests = 0; return r; };
+  p.take = () => { const r = { errors: [...new Set(p.errors)], failed: p.failed, requests: p.requests, loop: [...p.same].filter(([, n]) => n > 4).map(([u, n]) => `${n} times ${u.replace(/^https?:\/\/[^/]+/, '')}`) }; p.errors = []; p.failed = []; p.requests = 0; p.same = new Map(); return r; };
   for (let i = 0; i < 100; i++) { await sleep(300); if (await p.run('return !!window.__ws?.map?.isStyleLoaded?.() && !!document.querySelector("#body")?.value').catch(() => false)) return p; }
   throw new Error('the app did not start (is `npm run dev` running?)');
 }
@@ -111,7 +113,7 @@ async function layers(ids) {
     const card = CLICKABLE.includes(lid) && !r.note && view === 'mercator' ? await click(p, lid) : '';
     const log = p.take();
     await p.run(`${settle}document.querySelector('.layer[data-id="${lid}"] input').click();await w(150)`);
-    const bad = r.error ? `ERROR ${r.error}` : r.loading ? 'STUCK loading' : log.errors.length ? 'PAGE ERROR' : wide.length ? `TOO WIDE ${wide[0]}` : tips.bad.length ? 'BAD HOVER TEXT' : /[A-Z]{3}/.test(card.slice(0, 5)) ? card : r.note ? 'no data' : r.slow ? 'slow tiles' : 'ok';
+    const bad = r.error ? `ERROR ${r.error}` : r.loading ? 'STUCK loading' : log.errors.length ? 'PAGE ERROR' : log.loop.length ? `ASKS NONSTOP ${log.loop[0]}` : wide.length ? `TOO WIDE ${wide[0]}` : tips.bad.length ? 'BAD HOVER TEXT' : /[A-Z]{3}/.test(card.slice(0, 5)) ? card : r.note ? 'no data' : r.slow ? 'slow tiles' : 'ok';
     results.push({ kind: 'layer', id: lid, result: bad, ...r, ...log, tips, card });
     console.log(`${bad === 'ok' ? '  ' : '! '}${lid.padEnd(24)} ${String(r.ms).padStart(6)} ms  ${bad}  ${r.text}${r.when ? `  [${r.when}]` : ''}${log.failed.length ? `  ${log.failed.length}/${log.requests} requests failed: ${summary(log.failed).join(' ; ')}` : ''}${tips.n ? `  ${tips.n} hovers` : ''}${tips.bad.length ? ` BAD ${tips.bad.slice(0, 3).join(' ; ')}` : ''}${card ? `  ${card}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
   }
@@ -121,7 +123,7 @@ async function world(bid) {
   const p = await openPage({ enabled: [], view: view === 'mercator' ? 'globe' : view, body: bid, planetGrid: true, planetFeatures: true, planetCraft: true, rings: true, moons: true });
   await setTime(p); await sleep(4000);
   const say = async (name, r = {}) => {
-    const tips = await p.run(TIPS), wide = await p.run(WIDE), log = p.take(), bad = log.errors.length ? 'PAGE ERROR' : wide.length ? `TOO WIDE ${wide[0]}` : tips.bad.length ? 'BAD HOVER TEXT' : log.failed.length ? 'requests failed' : 'ok';
+    const tips = await p.run(TIPS), wide = await p.run(WIDE), log = p.take(), bad = log.errors.length ? 'PAGE ERROR' : log.loop.length ? `ASKS NONSTOP ${log.loop[0]}` : wide.length ? `TOO WIDE ${wide[0]}` : tips.bad.length ? 'BAD HOVER TEXT' : log.failed.length ? 'requests failed' : 'ok';
     results.push({ kind: 'world', id: `${bid}/${name}`, result: bad, ...r, ...log, tips, wide });
     console.log(`${bad === 'ok' ? '  ' : '! '}${`${bid}/${name}`.padEnd(34)} ${bad}${tips.n ? `  ${tips.n} hovers` : ''}${tips.bad.length ? ` BAD ${tips.bad.slice(0, 3).join(' ; ')}` : ''}${log.failed.length ? `  ${log.failed.length}/${log.requests}: ${summary(log.failed).join(' ; ')}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
   };
