@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { BORDER_SOURCE_LAYER, REPLACED_BORDERS } from '../../src/borders';
 import { gibsSources } from '../../shared/gibs-layers.mjs';
 import { LAYERS } from '../../src/layers';
-import { BODIES } from '../../src/planets';
+import { BODIES , CLOSEUPS } from '../../src/planets';
 import type { Ctx, RasterDef } from '../../src/types';
 import { decodeGrib2 } from '../../server/grib2.mjs';
 import { gunzipSync } from 'node:zlib';
@@ -242,3 +242,12 @@ describe('tiles from other providers', () => {
     expect(await check()).toBe(true);
   });
 });
+
+test('NASA rover maps: a picture in the middle of every close-up, at its widest and sharpest', async () => {
+  for (const c of CLOSEUPS.mars) for (const z of [c.min, c.max]) {
+    const [w, so, e, n] = c.bounds, lon = c.id === 'jezero' ? 77.3225 : (w + e) / 2, lat = c.id === 'jezero' ? 18.4973 : (so + n) / 2, k = 2 ** z;
+    const x = Math.floor(((lon + 180) / 360) * k), y = k - 1 - Math.floor(((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * k);
+    const r = await fetch(c.tiles.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`), { headers: { Origin: 'http://localhost:5173' }, signal: AbortSignal.timeout(20_000) });
+    expect(r.status, `${c.id} at zoom ${z}`).toBe(200); expect(r.headers.get('access-control-allow-origin')).toBe('*');
+  }
+}, 60_000);

@@ -73,17 +73,16 @@ These fit existing layer types. Each needs a legend, attribution, honest dates a
 | 2.3 | **Done.** Light pollution (night light) | GIBS daily gap-filled `DayNightBand` ✅ | S | Extends the fixed 2016 layer. Shows light emitted upward, not sky brightness |
 | 2.4 | **Done.** Soil moisture | GIBS `SMAP_L4_Analyzed_Root_Zone_Soil_Moisture` ✅ | S | Helps show dryness; not a drought index |
 | 2.5 | **Done** (this week only). US drought | US Drought Monitor GeoJSON ✅ | S | US only; check past-week files |
-| 2.6 | Detailed US radar | Iowa Environmental Mesonet NEXRAD tiles ✅ | S | Optional: worldwide radar already exists |
+| 2.6 | **Done** (since 1995). Detailed US radar | Iowa Environmental Mesonet NEXRAD tiles ✅ | S | Optional: worldwide radar already exists |
 | 2.7 | **Done.** Rivers | Natural Earth 50m rivers ✅ | S | Major rivers only |
 | 2.8 | **Done.** Disputed territory | Natural Earth disputed areas ✅ | S | Show the source and its date; don't present it as a ruling |
 | 2.9 | **Done.** Forest disturbance | GIBS `OPERA_L3_DIST-ALERT-HLS_Color_Index` ✅ | S | Includes fire, storms, etc., so don't label it "logging" |
-| 2.10 | Tide predictions | NOAA CO-OPS stations ✅ | M | Mostly US. Global tides need a model (8.7) |
+| 2.10 | **Done** as measured levels, not predictions. Tides | NOAA CO-OPS stations ✅ | M | US only. Global tides need a model (8.7) |
 | 2.11 | Radio stations | Radio Browser ✅ | M | Only stations with coordinates; play on click, never automatically |
 | 2.12 | US flight restrictions | FAA TFR list ✅ | M | The list has no shapes, so find the geometry first. Not for navigation; not worldwide |
-| 2.13 | Radiation readings | Safecast ✅ | M | The sample was from 2019. Always show the age and unit; don't call it live |
+| 2.13 | **Done** with the official networks of Germany and Finland. Radiation | BfS, STUK ✅ | M | Safecast (tt.safecast.org, about 150 live counters worldwide) gives counts, not doses: needs a confirmed conversion per sensor |
 
-**Next:** 2.6 (US radar), 2.10 (tides) and 2.13 (radiation). The last four need more
-than a new map source.
+**Left:** 2.11 (radio stations) and 2.12 (US flight restrictions). Both need more than a new map source.
 
 **Done when:** each layer passes the layer-list tests, shows its coverage and age, and is listed in the
 README and `SERVICES.md`.
@@ -160,7 +159,7 @@ source and date. Missing places must not look like proof that nothing is there.
 ### Other worlds
 - [ ] **5.1 Place names (M).** Replace the short hand-written lists with the USGS/IAU gazetteer (download page ✅),
   showing more names as you zoom. Check longitude direction and datum for each world.
-- [ ] **5.2 Rover paths (M).** Start with Perseverance: NASA's route GeoJSON responds ✅, and its name says
+- [x] **5.2 Rover paths (M).** Done for Perseverance and Curiosity, with Ingenuity's flights and close-up photos of the ground; other rovers have no open route file yet. First check: Perseverance: NASA's route GeoJSON responds ✅, and its name says
   it runs to sol 2022. Then Curiosity and other missions ❔, with sol/date labels.
 - [ ] **5.3 Lander and orbiter paths (M).** Landing sites exist, and phase 0 adds ±1 h orbiter ground
   tracks. Add selectable times and longer tracks within Horizons' limits. Add landing

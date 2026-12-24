@@ -13,7 +13,7 @@ import { ageText, DATES, dateInfo, dateText, imageryDay, imageryIso, imagerySour
 import { GIBS_DATED } from '../shared/gibs-layers.mjs';
 import { applyVisibleOrder, mergeOrder, nudge } from './order';
 import { borderLayers, BORDER_SOURCE_LAYER, BORDERS_BOTTOM, REPLACED_BORDERS } from './borders';
-import { addPlanetImage, BODIES, bodyById, imageTile, mercLat, planetImages, shownLayer, usgsTile, type Body } from './planets';
+import { addPlanetImage, BODIES, bodyById, imageTile, mercLat, planetImages, shownLayer, usgsTile, type Body, CLOSEUPS } from './planets';
 import { capMesh, linesLegend, measureLegend, measureWhen, paintFog, paintMeasure, paintRings, ringCircle, ringMesh, sliceMesh, turnLines, type Drawing, type Extra, type Fog, type GiantLine, type Measure, type RingSheet, type World } from './giants';
 import { MARS } from './mars';
 import { MERCURY } from './mercury';
@@ -1355,7 +1355,7 @@ function setPlanetNight(b: Body) {
   else {
     map.addSource('planet-night', { type: 'image', url, coordinates });
     const ids = map.getStyle().layers.map((l) => l.id);
-    map.addLayer({ id: 'planet-night', type: 'raster', source: 'planet-night', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, ids[ids.indexOf('planet') + 1]);
+    map.addLayer({ id: 'planet-night', type: 'raster', source: 'planet-night', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, aboveBase(ids));
   }
 }
 /** Rover drive histories (NASA MMGIS waypoints via the relay), loaded once per session. */
@@ -1811,6 +1811,18 @@ function setPlanetLabels(b: Body | null) {
   ];
 }
 
+/** Where to put a layer that goes right on top of the base map and its close-ups. */
+const aboveBase = (ids: string[]) => ids[ids.reduce((at, id, i) => (id === 'planet' || id.startsWith('planet-near-') ? i : at), -1) + 1];
+/** Sharp pictures of small areas over the photographic base map; they only load when zoomed in on them. */
+function setCloseups(b: Body | null) {
+  for (const l of map.getStyle().layers) if (l.id.startsWith('planet-near-')) { map.removeLayer(l.id); map.removeSource(l.id); }
+  if (!b || !CLOSEUPS[b.id] || !map.getLayer('planet') || planetLayerId(b) !== (b.defaultLayer ?? b.layers[0].id) || state.extras[`${b.id}-photos`] === false) return;
+  for (const c of CLOSEUPS[b.id]) {
+    const id = `planet-near-${c.id}`;
+    map.addSource(id, { type: 'raster', tiles: [c.tiles], scheme: 'tms', tileSize: 256, bounds: c.bounds, minzoom: c.min, maxzoom: c.max, attribution: '<a href="https://science.nasa.gov/mission/mars-2020-perseverance/location-map/" target="_blank" rel="noopener">NASA/JPL-Caltech/UA/USGS, ESA/DLR/FU Berlin</a>' });
+    map.addLayer({ id, type: 'raster', source: id, minzoom: c.min, paint: { 'raster-fade-duration': 150 } }, aboveBase(map.getStyle().layers.map((l) => l.id)));
+  }
+}
 function setPlanetBase(b: Body) {
   if (b.sun) { loadSun(b); return; }
   // Between dated maps, the old one stays up until the new one is ready.
@@ -1824,6 +1836,7 @@ function setPlanetBase(b: Body) {
     attribution: '<a href="https://astrogeology.usgs.gov/search?pmi-target=" target="_blank" rel="noopener">USGS Astrogeology</a>',
   });
   map.addLayer({ id: 'planet', type: 'raster', source: 'planet', paint: { 'raster-fade-duration': 150 } }, map.getStyle().layers[0]?.id);
+  setCloseups(b);
   loadPlanetTexture(b, layer);
   if (giantOf(b)) { setMeasure(b); setPlanetNight(b); }
 }
@@ -1887,7 +1900,7 @@ function setMeasure(b: Body) {
     if (!planetImages.has(measureKey(b, m))) addPlanetImage(measureKey(b, m), measureImage(b, m));
     map.addSource('planet-measure', { type: 'raster', tiles: [`planetimg://${measureKey(b, m)}/{z}/{x}/{y}`], tileSize: 256, maxzoom: 3 });
     const ids = map.getStyle().layers.map((l) => l.id);
-    map.addLayer({ id: 'planet-measure', type: 'raster', source: 'planet-measure', paint: { 'raster-fade-duration': 0, 'raster-opacity': state.measureOpacity } }, ids[Math.max(ids.indexOf('planet'), ids.indexOf('planet-night')) + 1]);
+    map.addLayer({ id: 'planet-measure', type: 'raster', source: 'planet-measure', paint: { 'raster-fade-duration': 0, 'raster-opacity': state.measureOpacity } }, ids.includes('planet-night') ? ids[ids.indexOf('planet-night') + 1] : aboveBase(ids));
   }
   paintAtlas(b);
   if (state.view === 'globe') rebuild();
@@ -1998,7 +2011,7 @@ function wireGiant(el: HTMLElement, b: Body, g: World) {
   el.querySelector<HTMLInputElement>('#jm')?.addEventListener('change', (e) => { state.moons = (e.target as HTMLInputElement).checked; setPlanetLabels(b); redraw(); });
   el.querySelector<HTMLInputElement>('#jn')!.addEventListener('change', (e) => { state.planetNight = (e.target as HTMLInputElement).checked; setPlanetNight(b); redraw(); });
   el.querySelector<HTMLInputElement>('#jr')?.addEventListener('change', (e) => { state.rings = (e.target as HTMLInputElement).checked; redraw(); });
-  el.querySelectorAll<HTMLInputElement>('[data-extra]').forEach((c) => c.addEventListener('change', () => { state.extras[`${b.id}-${c.dataset.extra}`] = c.checked; setPlanetLabels(b); redraw(); }));
+  el.querySelectorAll<HTMLInputElement>('[data-extra]').forEach((c) => c.addEventListener('change', () => { state.extras[`${b.id}-${c.dataset.extra}`] = c.checked; if (c.dataset.extra === 'photos') setCloseups(b); setPlanetLabels(b); redraw(); }));
   el.querySelectorAll<HTMLInputElement>('input[name=jm]').forEach((r) => r.addEventListener('change', () => { state.measures[b.id] = r.value; setMeasure(b); redraw(); }));
   const strength = el.querySelector<HTMLInputElement>('#jo');
   strength?.addEventListener('input', () => {
@@ -2027,6 +2040,7 @@ function applyBody() {
   scheduleDates();
   if (!styleReady) return;
   state.gen++; // drop any Earth responses still in flight
+  setCloseups(null);
   if (b) {
     for (const id of state.timers.keys()) clearInterval(state.timers.get(id));
     state.timers.clear();
@@ -2035,7 +2049,7 @@ function applyBody() {
     state.selection = null;
     renderSelection();
     for (const l of map.getStyle().layers) {
-      if ((l.type as string) === 'custom' || l.id === 'planet' || l.id === 'planet-measure' || l.id === 'planet-night') continue;
+      if ((l.type as string) === 'custom' || l.id === 'planet' || l.id.startsWith('planet-')) continue;
       if (!hiddenEarth.has(l.id)) hiddenEarth.set(l.id, (map.getLayoutProperty(l.id, 'visibility') as string) ?? 'visible');
       map.setLayoutProperty(l.id, 'visibility', 'none');
     }

@@ -267,7 +267,8 @@ usual route, which is only drawn when the aircraft is somewhere it could be on i
 audit reports any layer that asks for the same thing more than four times.
 
 **`npm run audit`** switches on every layer (or world) in a real browser and reports errors, failed requests and
-missing data; add `-- layers --time 2026-12-20T12:00` for a past date. Run it after changing anything shared.
+missing data; add `-- layers --time 2026-12-20T12:00` for a past date, `--travel <time>` to check that everything follows the clock there and
+back, `--phone` for a phone-sized screen. Run it after changing anything shared.
 
 ## Decisions
 
@@ -497,6 +498,11 @@ several cores) rebuild `src/mercury.gen.ts` and `public/mercury/`.
   names against known landmarks, because a map turned by 180° looks perfectly fine otherwise.
 - **Sunlight** comes from the IAU spin (pck00011) and mean orbits, so no Horizons request is needed.
 - **Heights** are averages over cells, so peaks and pits come out smaller than published extremes. Titan's is very smooth: few places were measured.
+- **Close-up photos on Mars** (`CLOSEUPS` in `src/planets.ts`) are NASA's rover-map tiles, rows counted from the south, only over the Viking color map.
+  `aboveBase()` keeps them under measurements and night shading.
+- **Ingenuity's flights** (`scripts/gen-ingenuity.py`): NASA's path file has flights 12 and 13 swapped, and its distances run high; the script
+  swaps them back and uses the flight log's distances.
+- **Tide gauges** answer one at a time (about 240 requests); their reference heights are kept for 30 days.
 - **Shadows of the moons** (`src/shadows.ts`) come from the Horizons positions; checked against published times for 8 December 2026. The app shows them
   when they happen; from Earth they are seen later, by the time light takes (41 minutes then).
 - **Europa's temperature** is calculated (`dayTemps`) from one average albedo, thermal inertia and emissivity (Lange et al. 2026, arXiv:2604.14374).

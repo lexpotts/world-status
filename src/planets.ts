@@ -13,6 +13,18 @@ export interface PlanetLayer {
   image?: string; date?: string; credit?: string; features?: Feature[];
 }
 export interface Feature { name: string; lat: number; lon: number; kind: 'landing' | 'feature' | 'region'; note: string }
+/** Sharp pictures of a small area, shown over the base map from `min` zoom on: west, south, east, north. */
+export interface Closeup { id: string; tiles: string; bounds: [number, number, number, number]; min: number; max: number }
+const ROVER_MAPS = 'https://mars.nasa.gov/mmgis-maps/';
+/** NASA's public rover maps, widest first. Their rows are counted from the south. */
+export const CLOSEUPS: Record<string, Closeup[]> = {
+  mars: [
+    { id: 'syrtis', tiles: `${ROVER_MAPS}M20/Layers/HMC_13E10_co5_colorcorrect_rect/{z}/{x}/{y}.png`, bounds: [67.5, 15.01, 78.74, 29.99], min: 7, max: 12 },
+    { id: 'gale', tiles: `${ROVER_MAPS}MSL/Layers/MSL_CTX_ortho_mosaic_6m/{z}/{x}/{y}.png`, bounds: [135.98, -7.84, 139.48, -3.4], min: 7, max: 13 },
+    { id: 'jezero', tiles: `${ROVER_MAPS}M20/Layers/M20_HiRISE_RGB_CTX_mosaic_25cm_v7_Merge_LERC_clip/{z}/{x}/{y}.png`, bounds: [77.158, 18.238, 77.511, 18.52], min: 10, max: 19 },
+    { id: 'curiosity', tiles: `${ROVER_MAPS}MSL/Layers/MSL_Gale_HiRISE-LRGB_78quads/{z}/{x}/{y}.png`, bounds: [137.327, -4.875, 137.478, -4.556], min: 10, max: 18 },
+  ],
+};
 export interface Body {
   id: string;
   name: string;

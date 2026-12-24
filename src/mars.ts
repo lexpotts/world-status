@@ -350,8 +350,12 @@ export function helicopter(t: number): Drawing {
 
 const EXTRAS: Extra[] = [
   {
+    id: 'photos', label: 'Close-up photos at the rovers', on: true, legend: '', draw: () => ({}),
+    note: () => `Zoom in where Perseverance and Curiosity drive, and the blurry base map gives way to photos from orbit, sharp enough to show single boulders (about 25 cm a pixel in the middle). Shown on the Viking color map, in Globe and Flat view. Fly to <button class="link" data-fly="77.40,18.47,12">Perseverance’s route</button> or <button class="link" data-fly="137.40,-4.69,12">Curiosity’s</button>. Pictures by Mars Reconnaissance Orbiter and Mars Express, from ${link('https://science.nasa.gov/mission/mars-2020-perseverance/location-map/', 'NASA’s rover maps')}.`,
+  },
+  {
     id: 'helicopter', label: 'Ingenuity’s flights', on: true, draw: helicopter, legend: '<span><i style="background:rgb(120,220,255);border-radius:0;height:2px;width:12px"></i>helicopter flight</span>',
-    note: (t) => { const n = FLIGHTS.filter((f) => Date.parse(f[1]) <= t).length; return `The first aircraft on another planet flew 72 times beside Perseverance, from April 2021 to January 2024: about 129 minutes and 17 km in all, up to 24 m high, in air about 1% as dense as ours. ${n === 72 ? 'All are drawn' : n ? `${n} had been flown by the selected time` : 'None had been flown yet at the selected time'}, too small to see from far away. <button class="link" data-fly="77.36,18.46,10">Fly there</button> Paths and dates: ${link('https://science.nasa.gov/mission/mars-2020-perseverance/ingenuity-mars-helicopter/', 'NASA/JPL-Caltech')}.`; },
+    note: (t) => { const n = FLIGHTS.filter((f) => Date.parse(f[1]) <= t).length; return `The first aircraft on another planet flew 72 times beside Perseverance, from April 2021 to January 2024: about 129 minutes and 17 km in all, up to 24 m high, in air about 1% as dense as ours. ${n === 72 ? 'All are drawn' : n ? `${n} had been flown by the selected time` : 'None had been flown yet at the selected time'}, too small to see from far away. <button class="link" data-fly="77.39,18.47,12">Fly there</button> Paths and dates: ${link('https://science.nasa.gov/mission/mars-2020-perseverance/ingenuity-mars-helicopter/', 'NASA/JPL-Caltech')}.`; },
   },
   { id: 'frost', label: 'Season and winter frost', on: true, draw: frost, note: frostNote, legend: '<span><i style="background:rgb(225,245,255);border-radius:0;height:2px;width:12px"></i>edge of the dry-ice frost</span>' },
   {
