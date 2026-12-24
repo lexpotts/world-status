@@ -36,7 +36,7 @@ No key needed: everything else below.
 | **SondeHub** | Weather balloons | relay | none | CC BY-SA 2.0. | Once per 2 min. |
 | **GDACS** | Disaster alerts | relay | none | Free with credit. | 30 min; past days cached 30 days. |
 | **NOAA river gauges** (`mapservices.weather.noaa.gov`, riv_gauges) | River levels & floods (US) | relay | none | Public domain. No published limit; 10,000 gauges per answer. | Once per 15 min. Readings far above any flood are marked as doubtful, not hidden. |
-| **Sensor.Community** `data.dust.min.json` | Air quality sensors | relay | none | Open data, no key. One 4 MB file, rebuilt every few minutes. | Once per 5 min while the layer is on; only outdoor PM2.5 is kept. The file is at times half empty, so each sensor's last reading stands for an hour. Sensors that disagree wildly with their neighbors are marked. |
+| **Sensor.Community** `data.dust.min.json` | Air quality sensors | relay | none | Open data, no key. One 4 MB file, rebuilt every few minutes. | Once per 5 min while the layer is on; only outdoor PM2.5 is kept. The live file is at times half empty or `null`: then the hourly file stands in, and each sensor's last reading holds for an hour. Sensors that disagree wildly with their neighbors are marked. |
 | **WRI Global Power Plant Database** v1.3 (GitHub) | Power plants | relay | none | CC BY 4.0. No longer updated (June 2021). | One 12 MB file, read once and kept for a year. |
 | **US Drought Monitor** WMS | Drought (US, this week) | browser | none | Free with credit. Current week only. | Map tiles straight from their server. |
 | **TeleGeography** submarine cable map | Undersea internet cables | relay | none | CC BY-NC-SA 3.0: **not for commercial use**. | Once a month, kept on disk. |

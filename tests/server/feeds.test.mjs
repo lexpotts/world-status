@@ -133,7 +133,9 @@ describe('serving and recording', () => {
     store.put('feed:air', Date.now(), later); // ...and after a restart the archive stands in
     expect((await createFeeds(broken()).at('air', null)).rows).toHaveLength(2);
     store = new Store(':memory:');
-    await expect(createFeeds(broken()).at('air', null)).rejects.toThrow(/rebuilding/);
+    await expect(createFeeds(broken()).at('air', null)).rejects.toThrow(/no readings/);
+    const hour = createFeeds({ ...deps(), get: async (u) => ({ json: async () => (/1h/.test(u) ? [{ timestamp: utc(20), location: { id: 9, latitude: '48', longitude: '9', indoor: 0 }, sensordatavalues: [{ value_type: 'P2', value: '7' }] }] : null) }) });
+    expect((await hour.at('air', null)).rows.map((r) => r.id)).toEqual(['s9']); // the hourly averages stand in
   });
   test('every recorded feed has a limit on how long it is kept', () => {
     expect(Object.keys(FEED_REACH)).toEqual(Object.keys(FEED_RETENTION));

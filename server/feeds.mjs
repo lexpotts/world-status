@@ -128,7 +128,7 @@ const positive = (x) => { const n = num(x); return n != null && n > 0 ? n : null
 const line2 = (a, b) => (a && b ? `${a} at ${b}` : a ?? b);
 /** Fine dust by place: the middle reading of the last few minutes, outdoor sensors only. A stuck sensor reads 0 or its top value. */
 export function parseAir(j) {
-  if (!Array.isArray(j)) throw new Error('Sensor.Community is rebuilding its file; trying again shortly'); // it sends "null" meanwhile
+  if (!Array.isArray(j)) throw new Error('Sensor.Community has no readings to give right now'); // it sends "null"
   const at = new Map();
   for (const r of j) {
     const l = r.location, v = num(r.sensordatavalues?.find((s) => s.value_type === 'P2')?.value), t = utc(r.timestamp);
@@ -218,7 +218,11 @@ export const FEEDS = {
     } },
   // The file covers a few minutes and is at times half empty, so a sensor's last reading stands for an hour.
   air: { ttl: 5 * MIN, hold: H, keep: { everyMs: 6 * H, days: 30, tier: 'medium' },
-    load: async ({ get }) => parseAir(await (await get('https://data.sensor.community/static/v2/data.dust.min.json')).json()) },
+    // When their live file is empty, the averages of the last hour stand in.
+    load: async ({ get }) => {
+      const ask = async (file) => parseAir(await (await get(`https://data.sensor.community/static/v2/${file}`)).json());
+      return ask('data.dust.min.json').catch(() => ask('data.1h.json'));
+    } },
   sondes: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
     load: async ({ get }) => parseSondes(await (await get('https://api.v2.sondehub.org/sondes/telemetry?duration=1h')).json()) },
   disasters: { ttl: 30 * MIN, history: 'source',
