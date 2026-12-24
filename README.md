@@ -90,6 +90,7 @@ moment where its source has history:
 | Radar | RainViewer | last 2 hours |
 | US rain radar | Iowa State University (US National Weather Service) | every 5 minutes since 1995 |
 | Wave height at buoys | NOAA NDBC | recorded here every 3 hours, 90 days |
+| Asteroids passing close | NASA/JPL CNEOS | any date since 1900 |
 | Tsunami bulletins | tsunami.gov | recorded here, a year |
 | Lightning (Europe, Africa, Atlantic) | EUMETSAT MTG Lightning Imager | since 30 May 2025 |
 | Lightning (Americas, Pacific) | NOAA nowCOAST | last 4 hours |

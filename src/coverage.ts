@@ -60,6 +60,7 @@ export const DATES: Record<string, Dates> = {
   radar: { last: 2 * H }, 'radar-us': { from: D('1995-01-01') }, 'lightning-americas': { last: 4 * H }, 'lightning-mtg': { from: D('2025-05-30T15:00Z') },
   'geo-ir': { last: 80 * DAY }, 'geo-color': { last: 80 * DAY },
   'wind-surface': gfs('surface'), 'wind-850': gfs('850'), 'wind-250': gfs('250'), 'wind-speed': gfs('surface'), t2m: gfs('t2m'), ozone: gfs('ozone'),
+  asteroids: { from: D('1900-01-10') },
   aurora: { archive: 'aurora', last: 45 * MIN }, spacewx: { archive: 'swpc:kp', last: 6 * DAY }, magnetosphere: { archive: 'swpc:wind', last: 6 * DAY },
   'field-lines': { from: D('1900-01-01'), to: D('2030-01-01') },
   globaltemp: { from: D('1850-01-01'), lag: 45 * DAY, step: 'month', dataTime: (d, t) => [...d.months].reverse().find((m: [number, number]) => m[0] <= t)?.[0] },

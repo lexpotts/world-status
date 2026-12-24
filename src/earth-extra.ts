@@ -2,6 +2,7 @@
 // temperature, sea ice + ice flow, more imagery, geophysics and terrain.
 import { IconLayer, ScatterplotLayer } from '@deck.gl/layers';
 import type { Ctx, DeckDef, DemDef, FieldDef, FieldGrid, LayerDef, RasterDef, RGBA } from './types';
+import { asteroids } from './asteroids';
 import { LAND_LAYERS } from './earth-land';
 import { esc, fmt, gibsDaily, GIBS_SRC, json, legendRamp, paletteLegend, ramp } from './util';
 
@@ -70,7 +71,7 @@ const spaceWeather: DeckDef<SpaceWx & { archived?: boolean }> = {
   refreshMs: 5 * 60_000,
   load: (ctx) => json(`/api/spaceweather${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
   count: (d, now) => { const kp = at(d.kp, now, 12 * 3600_000); return kp ? `Kp ${kp[1].toFixed(1)}` : 'no Kp'; },
-  render: () => null,
+  render: () => null, cardOnly: true,
   card: (d, ctx) => {
     const T = ctx.now.getTime();
     const kp = at(d.kp, T, 12 * 3600_000); // NOAA's planetary Kp lags a few hours
@@ -287,7 +288,7 @@ const globalTemp: DeckDef<TempSeries> = {
     return { months };
   },
   count: (d, now) => { const l = [...d.months].reverse().find((m) => m[0] <= now); return !l ? 'no data' : `${l[1] >= 0 ? '+' : ''}${l[1].toFixed(2)} °C`; },
-  render: () => null,
+  render: () => null, cardOnly: true,
   card: (d, ctx) => {
     const T = ctx.now.getTime();
     const cur = at(d.months, T) ?? d.months[d.months.length - 1];
@@ -318,7 +319,7 @@ const seaIceCard: DeckDef<{ north: IceHemi; south: IceHemi }> = {
   history: 'Daily since 1978.', refreshMs: 6 * 3600_000,
   load: (ctx) => json(`/api/seaice${ctx.time ? `?date=${ctx.date}` : ''}`),
   count: (d) => `${d.north.extent.toFixed(2)} / ${d.south.extent.toFixed(2)} M km²`,
-  render: () => null,
+  render: () => null, cardOnly: true,
   card: (d) => {
     const hemi = (name: string, h: IceHemi) => {
       const diff = h.median != null ? h.extent - h.median : null;
@@ -474,7 +475,7 @@ const windSpeed: FieldDef = {
 
 export const EXTRA_LAYERS: LayerDef[] = [
   vesselTraffic,
-  aurora, spaceWeather,
+  aurora, spaceWeather, asteroids,
   volcanoes, lava, so2,
   gfsT2m, ...temperatureRasters, globalTemp,
   seaIceCard, ...iceRasters,

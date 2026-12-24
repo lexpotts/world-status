@@ -313,7 +313,7 @@ const mapLayerIds = new Map<string, string[]>();
 // legends around. Wind particles (own canvas) and base map parts aren't part of it.
 type OrderDef = MapDef | DeckDef;
 const isMapDef = (l: LayerDef): l is MapDef => l.kind === 'raster' || l.kind === 'field' || (l.kind === 'dem' && l.mode === 'relief');
-const isOrderable = (l: LayerDef): l is OrderDef => isMapDef(l) || l.kind === 'deck';
+const isOrderable = (l: LayerDef): l is OrderDef => isMapDef(l) || (l.kind === 'deck' && !l.cardOnly);
 state.order = mergeOrder(saved.order, [...mapOrder.map((l) => l.id), ...LAYERS.filter((l) => l.kind === 'deck').map((l) => l.id)]);
 let orderRank = new Map<string, number>();
 const rankOf = (id: string) => orderRank.get(id) ?? -1;

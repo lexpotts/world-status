@@ -79,6 +79,8 @@ export interface DeckDef<T = any> extends BaseDef {
   /** Reload when the selected time changes even though it also re-renders on a tick (satellites). */
   timeAware?: boolean;
   render: (data: T, ctx: Ctx) => Layer | Layer[] | null;
+  /** Draws nothing on the map, only its card: no opacity or stacking controls, no legend box. */
+  cardOnly?: boolean;
   /** Point summary used by the atlas (alternate projection) view. */
   atlas?: (data: T, ctx: Ctx) => Iterable<AtlasPoint>;
   /** Lines for the atlas view (grid, plate boundaries). */

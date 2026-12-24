@@ -5,6 +5,7 @@ import http from 'node:http';
 import { decodeGrib2 } from './grib2.mjs';
 import { Store } from './store.mjs';
 import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
+import { parsePasses, passesUrl } from './asteroids.mjs';
 import { CALLSIGN, fits, parseAirframe, parseRoute } from './flights.mjs';
 import { aisTypeLabel, flagFromMmsi, mmsiKind, motion, trailPieces, VesselRegistry } from './vessels.mjs';
 import { IdentityStore } from './identities.mjs';
@@ -1473,6 +1474,11 @@ export const routes = {
   '/api/ozone': async (q) => {
     const target = Math.round((parseTime(q) ?? Date.now()) / (3 * H)) * 3 * H;
     return [await cached(`ozone:${target}`, 30 * 60_000, () => loadWind('ozone', target)), 1800];
+  },
+  '/api/asteroids': async (q) => {
+    const t = parseTime(q) ?? Date.now();
+    if (t < Date.UTC(1900, 0, 10)) return [{ rows: [] }, 3600];
+    return [{ rows: await cached(`cad:${new Date(t).toISOString().slice(0, 10)}`, 6 * H, async () => parsePasses(await (await get(passesUrl(t))).json())) }, 3600];
   },
   '/api/spaceweather': async (q) => {
     const t = parseTime(q);

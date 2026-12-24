@@ -60,6 +60,7 @@ export const SERVICES = {
   nws: { label: 'US National Weather Service alerts', match: /api\.weather\.gov/ },
   osmc: { label: 'NOAA ocean observing (OSMC)', match: /osmc\.noaa\.gov/ },
   gdacs: { label: 'GDACS disaster alerts', match: /gdacs\.org/ },
+  cad: { label: 'NASA/JPL asteroid passes', match: /ssd-api\.jpl\.nasa\.gov\/cad/ },
   cneos: { label: 'NASA/JPL fireballs', match: /ssd-api\.jpl\.nasa\.gov\/fireball/ },
   nwsrivers: { label: 'NOAA river gauges', match: /mapservices\.weather\.noaa\.gov/ },
   sensorcommunity: { label: 'Sensor.Community (air quality)', match: /sensor\.community/ },
