@@ -253,6 +253,10 @@ A row can carry `ring` (an area) or `lines` (rivers, cables); `noDot` leaves out
 Suomi-NPP's on 2 November. A layer uses the first satellite in its list that has the day, and says so when it isn't
 the usual one.
 
+**Following the time**: `followsTime()` in `src/time.ts` decides which layers load again when another time is picked. A raster needs `dated`,
+`historyStart` or `historyLimitMs`; a deck layer with `tickMs` needs `timeAware`. Until 24 December 2026 European lightning and the magnetic
+bubble kept their live picture under past dates. `npm run audit -- layers --travel 2026-12-20T12:00` checks this for every layer.
+
 **AIS codes for "not available"** (speed 102.3, course 360, heading 511) go through `motion()` in `server/vessels.mjs`, also when old
 snapshots are read. Before 24 December 2026 one ship in seven was drawn pointing north because of them.
 

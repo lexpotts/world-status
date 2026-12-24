@@ -3,6 +3,7 @@
 //   npm run audit -- layers           Earth layers only          npm run audit -- worlds    other worlds only
 //   npm run audit -- layers --time 2026-12-20T12:00              at a past time
 //   npm run audit -- layers fires,quakes --json out.json         just these (ids or world ids)
+//   npm run audit -- layers --travel 2026-12-20T12:00            open live, go to that time and back: does each layer follow?
 // Needs the relay and `vite` running (npm run dev). Uses Edge or Chrome with its own empty profile.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,7 +12,7 @@ import path from 'node:path';
 
 const args = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? null : args.splice(i, 2)[1]; };
-const time = flag('time'), out = flag('json'), view = flag('view') ?? 'mercator', url = flag('url') ?? 'http://localhost:5173/', pagesMax = +(flag('pages') ?? 4);
+const travel = flag('travel'), time = flag('time'), out = flag('json'), view = flag('view') ?? 'mercator', url = flag('url') ?? 'http://localhost:5173/', pagesMax = +(flag('pages') ?? 4);
 const what = ['layers', 'worlds'].includes(args[0]) ? [args.shift()] : ['layers', 'worlds'];
 const only = args[0]?.split(',');
 const EXE = [process.env.BROWSER_PATH, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -73,7 +74,8 @@ async function openPage(state) {
   throw new Error('the app did not start (is `npm run dev` running?)');
 }
 const settle = `const w=(ms)=>new Promise(r=>setTimeout(r,ms));`;
-const setTime = (p) => time && p.run(`${settle}const [d,t]=${JSON.stringify(time)}.split('T');const i=document.querySelector('#t-date'),r=document.querySelector('#t-hour');i.value=d;i.dispatchEvent(new Event('change',{bubbles:true}));r.value=+(t??'12').slice(0,2);r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}));await w(1500)`);
+const globalTime = time;
+const setTime = (p, time = globalTime) => time && p.run(`${settle}const [d,t]=${JSON.stringify(time)}.split('T');const i=document.querySelector('#t-date'),r=document.querySelector('#t-hour');i.value=d;i.dispatchEvent(new Event('change',{bubbles:true}));r.value=+(t??'12').slice(0,2);r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}));await w(1500)`);
 const summary = (l) => [...new Set(l.map((f) => f.replace(/\/\d+\/\d+\/\d+(\.\w+)?(?=$|\?)/, '/…').slice(0, 130)))].slice(0, 2);
 
 const results = [];
@@ -97,10 +99,34 @@ async function click(p, lid) {
   await sleep(1500);
   return p.run(`const s=document.querySelector('#selection'),t=s.innerText.replace(/\\s+/g,' ');const r=s.hidden?'CLICK DID NOTHING':/undefined|NaN|\\bnull\\b/.test(t)?'BAD CARD '+t.slice(0,200):'opens: '+t.slice(0,90);s.querySelector('.close')?.click();__ws.map.jumpTo({center:[10,25],zoom:1.6});return r`);
 }
+/** What a layer shows: the addresses of its map tiles, and its data as text (long lists cut short). */
+const SHOWS = (lid) => `const t0=performance.now(),s=()=>__ws.state.status.get('${lid}');await w(500);while(performance.now()-t0<30000){const v=s();if(v&&!v.loading&&(v.at||v.note||v.error))break;await w(100)}await w(200);
+  const v=s()??{},src=Object.entries(__ws.map.getStyle().sources).filter(([k])=>k.split(/[:~#]/)[0]==='${lid}').flatMap(([,x])=>x.tiles??[x.url??x.type]),d=__ws.state.data.get('${lid}');
+  let text='';try{text=JSON.stringify(d,(k,x)=>/^(fetched|asOf|now|age|time)$/i.test(k)?undefined:x)??''}catch{text='?'}let h=0;for(let i=0;i<text.length;i++)h=(h*31+text.charCodeAt(i))|0;
+  return{note:v.note??'',error:v.error??'',src:v.note?'':src.join(' '),data:v.note?'':text.length+':'+h}`;
+/** Opens each layer live, picks a past time, and compares it with the same layer opened at that time; then goes back to live. */
+async function follow(p, list) {
+  const shows = (lid) => p.run(settle + SHOWS(lid)), toggle = (lid) => p.run(`${settle}document.querySelector('.layer[data-id="${lid}"] input').click();await w(200)`);
+  for (const lid of list) {
+    await toggle(lid); const live = await shows(lid);
+    await setTime(p, travel); const went = await shows(lid);
+    await toggle(lid); await toggle(lid); const fresh = await shows(lid);
+    await p.run(`${settle}document.querySelector('#live-btn').click();await w(900)`); const back = await shows(lid);
+    await toggle(lid);
+    const log = p.take(), wrong = [];
+    for (const k of ['note', 'error', 'src', 'data']) if (went[k] !== fresh[k]) wrong.push(`${k} did not follow: ${went[k].slice(0, 110)} | ${fresh[k].slice(0, 110)}`);
+    if (back.note !== live.note || back.error !== live.error) wrong.push(`live again differs: ${live.note || live.error} | ${back.note || back.error}`);
+    if (live.src !== back.src && back.src === went.src) wrong.push('still shows the past after going live');
+    if (log.errors.length) wrong.push(log.errors[0]);
+    results.push({ kind: 'travel', id: lid, result: wrong.length ? 'DID NOT FOLLOW' : 'ok', wrong, live, went, fresh, back });
+    console.log(`${wrong.length ? '! ' : '  '}${lid.padEnd(24)} ${wrong.join(' ;; ') || `ok  ${went.note || (went.src !== live.src || went.data !== live.data ? 'changed with the time' : 'same at any time')}`}`);
+  }
+}
 const CLICKABLE = ['aircraft', 'ships', 'tags', 'sat-gps-ops'];
 async function layers(ids) {
   const p = await openPage({ enabled: [], known: ids.all, view, body: 'earth' });
   await setTime(p); await sleep(1500); p.take();
+  if (travel) { await follow(p, ids.mine); return p.close(); }
   for (const lid of ids.mine) {
     const r = await p.run(`${settle}const row=document.querySelector('.layer[data-id="${lid}"]'),c=row.querySelector('input'),s=()=>__ws.state.status.get('${lid}');
       const t0=performance.now();if(!c.checked)c.click();

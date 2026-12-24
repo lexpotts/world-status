@@ -198,7 +198,7 @@ const bubble: DeckDef<SpaceWx> = {
   source: { label: 'NOAA SWPC solar wind; Shue 1998, Jelínek 2012 models', url: 'https://www.swpc.noaa.gov/products/real-time-solar-wind' },
   history: 'The last few days from NOAA; older times only where the relay was recording solar wind.',
   legend: `<div class="chips"><span><i style="background:${rgb(PAUSE)}"></i>edge of the bubble</span><span><i style="background:${rgb(SHOCK)}"></i>bow shock</span><span><i style="background:${rgb(WIND)}"></i>solar wind</span></div>`,
-  refreshMs: 5 * 60_000, tickMs: 60_000,
+  refreshMs: 5 * 60_000, tickMs: 60_000, timeAware: true,
   load: (ctx) => json(`/api/spaceweather${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
   count: (d, now) => { const last = [...d.wind].reverse().find((w) => w[0] <= now && now - w[0] < 2 * 3600_000); return last ? `${Math.round(last[1])} km/s upstream` : 'no data'; },
   render: (d, ctx) => {

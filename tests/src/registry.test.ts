@@ -156,3 +156,16 @@ test('a layer whose pictures depend on the time is loaded again when the time ch
   expect(followsTime(LAYERS.find((l) => l.id === 'lightning-mtg')!)).toBe(true);
   expect(followsTime(LAYERS.find((l) => l.id === 'bluemarble')!)).toBe(false);
 });
+
+test('a layer that asks the server for a time asks again when the time changes', async () => {
+  for (const l of LAYERS.filter((x) => x.kind === 'deck')) {
+    const asked = async (t: Date | null) => {
+      const urls: string[] = [];
+      vi.stubGlobal('fetch', (u: string) => { urls.push(String(u)); return Promise.reject(new Error('no network in unit tests')); });
+      await (async () => (l as any).load?.(ctx(t)))().catch(() => {});
+      return urls.join(' ');
+    };
+    if ((await asked(null)) !== (await asked(new Date('2026-10-05T09:00:00Z')))) expect(followsTime(l), l.id).toBe(true);
+  }
+  vi.unstubAllGlobals();
+});
