@@ -101,6 +101,36 @@ export function titanTemp(lat: number, share: number): number {
 }
 const cassiniShare = (t: number) => Math.max(0, Math.min(1, (t - CASSINI[0]) / (CASSINI[1] - CASSINI[0])));
 
+// ---------------------------------------------------------------- Europa's temperature
+const LATS = 19, HOURS = 200;
+/**
+ * Temperature (K) of plain ground through one day, by latitude 0, 5 … 90° and time of day (0 = midnight): sunlight in, heat radiated out,
+ * and heat stored in and given back by the ground below (`inertia`, J m⁻² K⁻¹ s^-½). Sun over the equator; `days` = length of its day.
+ */
+export function dayTemps(au: number, albedo: number, inertia: number, glow: number, days: number, cycles = 40): Float32Array {
+  const out = new Float32Array(LATS * HOURS), N = 26, dz = 0.25, dt = 1 / HOURS, sig = 5.670374e-8 * glow, scale = inertia * Math.sqrt(Math.PI / (days * 86400));
+  for (let j = 0; j < LATS; j++) {
+    const top = (1361 / (au * au)) * (1 - albedo) * Math.cos(j * 5 * RAD), T = new Float64Array(N).fill(Math.max(30, 0.9 * (top / Math.PI / sig) ** 0.25)), old = new Float64Array(N);
+    for (let c = 0; c < cycles; c++) for (let k = 0; k < HOURS; k++) {
+      old.set(T);
+      const sun = top * Math.max(0, -Math.cos(2 * Math.PI * k * dt));
+      T[0] += ((dt * 2 * Math.PI) / dz) * ((old[1] - old[0]) / dz + (sun - sig * old[0] ** 4) / scale);
+      for (let i = 1; i < N - 1; i++) T[i] += ((dt * Math.PI) / (dz * dz)) * (old[i - 1] - 2 * old[i] + old[i + 1]);
+      T[N - 1] = T[N - 2]; // nothing flows in from deep down
+      if (c === cycles - 1) out[j * HOURS + k] = T[0];
+    }
+  }
+  return out;
+}
+let europa: Float32Array | null = null;
+/** °C at a place whose local time is `hour` (0–24). Albedo and inertia: averages of Lange et al. 2026, from Galileo; emissivity as they assumed. */
+export function europaTemp(lat: number, hour: number): number {
+  europa ??= dayTemps(5.2, 0.64, 56, 0.9, 3.5512);
+  const y = Math.min(LATS - 1.001, Math.abs(lat) / 5), x = (((hour / 24) * HOURS) % HOURS + HOURS) % HOURS, j = Math.floor(y), i = Math.floor(x), u = x - i;
+  const row = (r: number) => europa![r * HOURS + i] * (1 - u) + europa![r * HOURS + ((i + 1) % HOURS)] * u;
+  return row(j) * (1 - y + j) + row(j + 1) * (y - j) - 273.15;
+}
+
 // ---------------------------------------------------------------- Io and Ganymede
 export const hotSpots = (): Drawing => ({ dots: HOT_SPOTS.map(([lat, lon, name, seen, fresh]) => ({ lon, lat, color: (fresh ? [255, 235, 120, 235] : [255, 110, 50, 225]) as RGBA4, radius: 2.5 + Math.sqrt(seen) * 1.1,
   tip: `<b>${name || 'Unnamed hot spot'}</b><br>Seen glowing on ${seen} of Juno’s orbits${fresh ? '<br>First found by Juno' : ''}` })) });
@@ -133,7 +163,11 @@ export const SMALL_WORLDS: World[] = [
   ] }),
   world('io', 'Io', 1821.6, 1, [], { extras: [extra({ id: 'hotspots', label: 'Volcanoes glowing', on: true, draw: hotSpots, legend: '<span><i style="background:rgb(255,110,50)"></i>known before Juno</span><span><i style="background:rgb(255,235,120)"></i>new; larger: seen more often</span>',
     note: `${HOT_SPOTS.length} hot spots that NASA’s Juno saw in infrared on twelve of its passes, 2017–2021; ${HOT_SPOTS.filter((h) => h[4]).length} of them weren’t in older lists. Jupiter’s pull kneads Io and keeps its rock molten. Not every volcano erupts at once, and Juno saw the poles better than most of the equator. Source: ${link('https://zenodo.org/records/7487894', 'Zambon et al. 2022, Zenodo')} (CC BY 4.0).` })] }),
-  world('europa', 'Europa', 1560.8, 1, []),
+  world('europa', 'Europa', 1560.8, 1, [], { measures: [{
+    id: 'temp', label: 'Ground temperature', short: 'Ground temperature', unit: '°C', when: 'worked out for the selected time', domain: [-210, -140], digits: 0, ramp: [[20, 20, 60], [60, 60, 150], [150, 80, 160], [235, 130, 90], [255, 235, 160]], grid: [180, 90], smooth: true,
+    frame: (t) => Math.round(smallSky('europa', t).sun[0] / 2), value: (lon, lat, frame = 0) => europaTemp(lat, 12 + (lon - frame * 2) / 15),
+    note: `A calculation, not a measurement: sunlight warms the ice, and it cools through a night of nearly two Earth days. It uses the average reflectivity (0.64) and heat storage that ${link('https://arxiv.org/abs/2604.14374', 'Lange et al. 2026')} worked out from NASA’s Galileo spacecraft. Real ground differs by some 10 °C from place to place, as darker ice gets warmer. Left out: the hours in Jupiter’s shadow, the slight seasons and the changing distance to the sun.`,
+  }] }),
   world('ganymede', 'Ganymede', 2631.2, 1, [], {
     magnet: GANYMEDE_MAGNET,
     linesNote: `The only moon known to make its own magnetic field, from a molten iron core. These lines are its simple magnet (${link('https://doi.org/10.1006/icar.2002.6834', 'Kivelson et al. 2002')}); north and south are swapped compared with Earth’s today. Farther out Jupiter’s much larger field takes over, which this doesn’t show.`,

@@ -77,6 +77,18 @@ export function groupNearby<T extends { lon: number; lat: number; name: string }
   return groups;
 }
 
+/** Which line each label goes on (0 = beside its point), so that labels of points close together sit under one another. */
+export function labelRows(points: { lon: number; lat: number }[]): number[] {
+  const rows: number[] = [];
+  points.forEach((p, i) => {
+    const taken = new Set(points.slice(0, i).flatMap((q, k) => (Math.abs(lon180(p.lon - q.lon)) < 35 && Math.abs(p.lat - q.lat) < 5 ? [rows[k]] : [])));
+    let r = 0;
+    while (taken.has(r)) r++;
+    rows.push(r);
+  });
+  return rows;
+}
+
 /** Grid lines every `step`°, densified so they follow the sphere; equator and prime meridian flagged. */
 export function gridLines(step = 30, maxLat = 85) {
   const lines: { path: [number, number][]; main: boolean }[] = [];

@@ -493,6 +493,8 @@ several cores) rebuild `src/mercury.gen.ts` and `public/mercury/`.
   names against known landmarks, because a map turned by 180° looks perfectly fine otherwise.
 - **Sunlight** comes from the IAU spin (pck00011) and mean orbits, so no Horizons request is needed.
 - **Heights** are averages over cells, so peaks and pits come out smaller than published extremes. Titan's is very smooth: few places were measured.
+- **Europa's temperature** is calculated (`dayTemps`) from one average albedo, thermal inertia and emissivity (Lange et al. 2026, arXiv:2604.14374).
+  Ganymede and Callisto were left out: published inertias run from under 50 to 1,900 depending on wavelength. Saturn's moons need the table in Howett et al. 2010.
 - **Titan's temperature** is a curve through published values by latitude. **Ganymede's polar caps** come from a model of one Juno flyby.
 - Left out: Io's sulfur dioxide map (covers 22%, direction unclear) and Enceladus's jets (no list to download).
 - A source that fails is asked again after 20 s, then 40 s, up to 10 min (`retryIn` in `main.ts`).

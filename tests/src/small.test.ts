@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { BODIES } from '../../src/planets';
-import { gridAt, hotSpots, SMALL_WORLDS, setGrid, smallSky, titanTemp } from '../../src/small';
+import { dayTemps, europaTemp, gridAt, hotSpots, SMALL_WORLDS, setGrid, smallSky, titanTemp } from '../../src/small';
 import { findPlaces, fitPlaces, placeZoom, sizeText, type Place } from '../../src/places';
 import { heightsFor } from './heights';
 import { NAME_COUNTS, SPIN } from '../../src/small.gen';
@@ -99,4 +99,25 @@ it('the planets’ height maps line up with places whose height is known', async
   expect(at(MARS, -133.8, 18.6)).toBeGreaterThan(17); expect(at(MARS, 70, -42.4)).toBeLessThan(-5); expect(at(MARS, 0, 65)).toBeLessThan(-3); // Olympus Mons, Hellas, the northern lowland
   expect(at(MOON, -158.6, 5.4)).toBeGreaterThan(8); expect(at(MOON, -173, -70.4)).toBeLessThan(-6); expect(at(MOON, 18, 28)).toBeLessThan(-1); // the highest point, Antoniadi, Mare Serenitatis
   expect(at(MERCURY, 57.6, 27.6)).toBeLessThan(-4); expect(at(MERCURY, 33, 68)).toBeGreaterThan(at(MERCURY, -60, 68) + 0.8); // Rachmaninoff; the northern rise, about 1.5 km above the plains around it (Zuber et al. 2012)
+});
+
+describe('Europa’s temperature', () => {
+  const at = (lat: number, h: number) => europaTemp(lat, h) + 273.15;
+  test('lies in the range Galileo’s data gives: nights 67–93 K, days 101–148 K', () => {
+    const day = Array.from({ length: 96 }, (_, i) => at(0, i / 4)), lo = Math.min(...day), hi = Math.max(...day);
+    expect(lo).toBeGreaterThan(67); expect(lo).toBeLessThan(93); expect(hi).toBeGreaterThan(120); expect(hi).toBeLessThan(148);
+    const hot = day.indexOf(hi) / 4; expect(hot).toBeGreaterThan(12); expect(hot).toBeLessThan(15); // warmest after noon
+    expect(at(80, 12)).toBeLessThan(at(40, 12)); expect(at(-40, 9)).toBe(at(40, 9)); expect(at(90, 0)).toBeGreaterThan(20);
+  });
+  test('energy in equals energy out over a day, and it has settled', () => {
+    const a = dayTemps(5.2, 0.64, 56, 0.9, 3.5512), b = dayTemps(5.2, 0.64, 56, 0.9, 3.5512, 80);
+    const out = a.slice(0, 200).reduce((s, x) => s + 0.9 * 5.670374e-8 * x ** 4, 0) / 200, sun = (1361 / 5.2 ** 2) * 0.36 / Math.PI;
+    expect(Math.abs(out / sun - 1)).toBeLessThan(0.02); expect(Math.abs(a[0] - b[0])).toBeLessThan(0.5);
+  });
+  test('matches a separate calculation by another method (Fourier series, 1,024 steps a day)', () => {
+    for (const [inertia, row, noon, max, midnight, min] of [[20, 0, 131.51, 131.86, 73.62, 68.79], [20, 12, 107.67, 108.35, 67.7, 63.66], [56, 0, 123.3, 124.79, 86.8, 82.27], [56, 12, 99.07, 100.81, 77.56, 74.21]]) {
+      const a = dayTemps(5.2, 0.64, inertia, 0.9, 3.5512).slice(row * 200, row * 200 + 200);
+      [a[100] - noon, Math.max(...a) - max, a[0] - midnight, Math.min(...a) - min].forEach((d) => expect(Math.abs(d)).toBeLessThan(0.5));
+    }
+  });
 });

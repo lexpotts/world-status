@@ -29,7 +29,7 @@ import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { setShipTrail, trailText, type ShipTrail } from './ship-trail';
 import { flightCard, setFlight, type Flight } from './flight';
-import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLines, groupNearby, RADIUS_KM, scaleBar, trackPaths, type Craft } from './context';
+import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLines, groupNearby, labelRows, RADIUS_KM, scaleBar, trackPaths, type Craft } from './context';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
 import { MISSIONS, MOMENTS, presentAt, sitesAt } from '../shared/missions.mjs';
 import { axis, fmtYears, KIND_LABEL, KIND_RGB, timeline, traverseAt, type TraverseRow } from './missions';
@@ -1632,6 +1632,7 @@ function planetDeckLayers() {
   if (state.planetCraft && craftData?.body === b.id) {
     const paths = craftPaths(b);
     const marks = facing(craftMarkers(b));
+    const rows = labelRows(marks);
     out.push(
       new PathLayer({
         id: 'planet-craft-tracks', data: paths, getPath: (d: any) => d.path, widthUnits: 'pixels', getWidth: 1.6,
@@ -1646,7 +1647,7 @@ function planetDeckLayers() {
         id: 'planet-craft-labels', data: marks,
         getPosition: (d: any) => [d.lon, d.lat],
         getText: (d: any) => (d.members.length > 1 ? d.name : `${d.name} · ${fmtDistance(d.members[0].altKm)}`),
-        getSize: 12, getColor: [...CRAFT_RGB, 255], getPixelOffset: [9, 0], getTextAnchor: 'start', getAlignmentBaseline: 'center',
+        getSize: 12, getColor: [...CRAFT_RGB, 255], getPixelOffset: (_: any, { index }: { index: number }) => [9, 14 * rows[index]], getTextAnchor: 'start', getAlignmentBaseline: 'center',
         outlineWidth: 4, outlineColor: [0, 0, 0, 220], fontSettings: SMALL_TEXT, characterSet: 'auto', fontFamily: FONT,
       }),
     );

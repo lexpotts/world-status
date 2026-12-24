@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { angleBetween, craftAt, fmtDistance, gridLabels, gridLines, groupNearby, RADIUS_KM, scaleBar, trackPaths, type TrackRow } from '../../src/context';
+import { angleBetween, craftAt, fmtDistance, gridLabels, gridLines, groupNearby, labelRows, RADIUS_KM, scaleBar, trackPaths, type TrackRow } from '../../src/context';
 import { BODIES } from '../../src/planets';
 
 const M = 60_000;
@@ -63,5 +63,13 @@ describe('orientation and scale', () => {
   });
   test('every world has a radius', () => {
     for (const b of BODIES) expect(RADIUS_KM[b.id], b.id).toBeGreaterThan(5);
+  });
+});
+
+describe('labelRows', () => {
+  test('puts labels of nearby points under one another and leaves far ones alone', () => {
+    const at = (lon: number, lat: number) => ({ lon, lat });
+    expect(labelRows([at(0, 0), at(3, 1), at(2, -1), at(90, 0), at(0, 40)])).toEqual([0, 1, 2, 0, 0]);
+    expect(labelRows([at(179, 0), at(-179, 0)])).toEqual([0, 1]);
   });
 });

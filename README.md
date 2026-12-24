@@ -200,7 +200,7 @@ aside (Globe view), and charts of the wind since 2015 and of the air five probes
 **Moons, dwarf planets and asteroids** show sunlight and the night side at the selected time, and what has been measured:
 - **Height of the ground** on Phobos, Ceres, Vesta, Enceladus, Titan, Pluto and Charon.
 - **Water and iron** in the soil of Ceres, **hydrogen** in that of Vesta.
-- **Io's** glowing volcanoes (Juno), **Ganymede's** own magnetic field, its lines and the edges of its polar caps, and **Titan's** ground temperature.
+- **Io's** glowing volcanoes (Juno), **Ganymede's** own magnetic field, its lines and the edges of its polar caps, **Titan's** ground temperature, and **Europa's**, worked out from the ice properties Galileo measured.
 
 Every world has an optional 30° grid (equator, prime meridian and poles) and a scale bar in its own
 kilometers. Where [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) has data, you also see spacecraft:
