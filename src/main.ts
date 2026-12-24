@@ -184,7 +184,7 @@ const overlay = new MapboxOverlay({
     const now = (state.time ?? new Date()).getTime();
     const html = def?.kind === 'deck' && def.tooltip
       ? def.tooltip(object, state.data.get(def.id), now)
-      : tooltip(layer.id, object, state.data.get(layer.id), now);
+      : tooltip(def?.id ?? layer.id, object, state.data.get(def?.id ?? layer.id), now);
     return html ? { html, className: 'tip' } : null;
   },
 });

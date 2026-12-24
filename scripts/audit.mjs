@@ -81,6 +81,7 @@ const results = [];
 const TIPS = `const bad=new Map();let n=0;const o=__ws.overlay._props;
   for(const l of o.layers.flat(9)){if(!l||!l.props.pickable||!Array.isArray(l.props.data))continue;
     for(const object of l.props.data.slice(0,4000)){n++;let t;try{t=o.getTooltip({object,layer:l,coordinate:null,x:0,y:0})}catch(e){t={html:'THROWS '+e.message}}
+      if(!t&&!bad.has(l.id))bad.set(l.id,l.id+': no hover text');
       const m=t&&/THROWS.*|.{0,40}\\b(undefined|NaN|null|Invalid Date|Infinity)\\b.{0,20}/.exec(t.html);if(m&&!bad.has(m[1]??m[0]))bad.set(m[1]??m[0],l.id+': '+m[0])}}
   return{n,bad:[...bad.values()]}`;
 // Anything in a scrolling box that sticks out sideways: it gives the panel a sideways scrollbar.
