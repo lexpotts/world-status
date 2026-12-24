@@ -97,3 +97,30 @@ export class VesselRegistry {
     return rows.length + changes.length;
   }
 }
+
+/** AIS says "not available" with codes: speed 102.3, course 360, heading 511. Gives [knots, course, heading], null when not known. */
+export function motion(sog, cog, heading) {
+  const deg = (x) => (typeof x === 'number' && x >= 0 && x < 360 ? x : null), course = deg(cog);
+  return [typeof sog === 'number' && sog >= 0 && sog < 102.2 ? sog : null, course, deg(heading) ?? course];
+}
+
+/**
+ * Where a ship has been: [lon, lat, tMs][] pieces from its rows in saved snapshots, oldest first. Split where it wasn't heard for
+ * 6 hours, or where it would have had to go over 60 knots (two ships sharing a number, or a false position).
+ */
+export function trailPieces(points) {
+  const pieces = [];
+  let cur = [];
+  for (const p of points) {
+    const last = cur[cur.length - 1];
+    if (last) {
+      if (p[2] <= last[2]) continue; // the same report, still in the next snapshot
+      const h = (p[2] - last[2]) / 3600_000, dx = ((((p[0] - last[0] + 180) % 360) + 360) % 360) - 180;
+      const nm = 60 * Math.hypot(p[1] - last[1], dx * Math.cos((p[1] * Math.PI) / 180));
+      if (h > 6 || nm / h > 60) { pieces.push(cur); cur = []; }
+    }
+    cur.push([p[0], p[1], p[2]]);
+  }
+  if (cur.length) pieces.push(cur);
+  return pieces.filter((x) => x.length > 1);
+}

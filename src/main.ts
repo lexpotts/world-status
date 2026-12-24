@@ -27,6 +27,7 @@ import { NEPTUNE, SATURN, URANUS } from './outer';
 import { offLimbImage, regionNote, solarB0, SUN_CHANNELS, sunMaps, sunPlaneMesh, type SunRegion } from './sun';
 import { MeshBitmapLayer } from './sun-plane';
 import { PathLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
+import { setShipTrail, trailText, type ShipTrail } from './ship-trail';
 import { flightCard, setFlight, type Flight } from './flight';
 import { angleBetween, craftAt, EARTH_RADIUS_KM, fmtDistance, gridLabels, gridLines, groupNearby, RADIUS_KM, scaleBar, trackPaths, type Craft } from './context';
 import { WindParticles, type WindGrid, type WindHost } from './wind';
@@ -1040,6 +1041,16 @@ async function loadFlight(p: any[]) {
   setFlight(f);
   if (flightAsked !== ask) { flightAsked = ask; rebuild(); atlas.redraw(); }
 }
+let trailAsked = '';
+async function loadShipTrail(mmsi: number) {
+  const t = await json<ShipTrail>(`/api/ship-trail?mmsi=${mmsi}${state.time ? `&time=${state.time.toISOString()}` : ''}`).catch(() => null);
+  const el = document.getElementById('ship-trail');
+  if (!t || !el || state.selection?.id !== mmsi) return;
+  el.textContent = trailText(t);
+  setShipTrail(t);
+  const what = `${mmsi} ${t.pieces.map((p) => p.length)} ${state.time?.getTime() ?? ''}`;
+  if (trailAsked !== what) { trailAsked = what; rebuild(); atlas.redraw(); }
+}
 /** Fill the ship card with identity details from the relay (its AIS static data + Global Fishing Watch). */
 async function loadVesselDetails(mmsi: string) {
   try {
@@ -1086,9 +1097,10 @@ function renderSelection() {
   } else if (sel.layer === 'ships') {
     const s = data?.rows.find((r: any) => r[0] === sel.id);
     if (s) {
-      html = tooltip('ships', s, data)!.replace(' · click for details', '') + '<div id="vessel-details" class="dim small">Looking up vessel…</div>';
+      html = tooltip('ships', s, data)!.replace(' · click for details', '') + '<div id="vessel-details" class="dim small">Looking up vessel…</div><div id="ship-trail" class="dim small"></div>';
       links = [['MarineTraffic', `https://www.marinetraffic.com/en/ais/details/ships/mmsi:${s[0]}`]];
       loadVesselDetails(String(s[0]));
+      loadShipTrail(s[0]);
     }
   } else if (sel.layer === 'tags') {
     const a = data?.animals.find((x: any) => x.id === sel.id);

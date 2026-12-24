@@ -1,6 +1,6 @@
 // Ship identity from AIS static messages, flag from MMSI, and type labels.
 import { describe, expect, test } from 'vitest';
-import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from '../../server/vessels.mjs';
+import { motion, trailPieces, aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from '../../server/vessels.mjs';
 import { IdentityStore } from '../../server/identities.mjs';
 import { Store } from '../../server/store.mjs';
 
@@ -125,4 +125,20 @@ describe('MMSI helpers', () => {
     expect(aisTypeLabel(0)).toBeNull();
     expect(aisTypeLabel(null)).toBeNull();
   });
+});
+
+test('"not available" codes are not speeds or directions', () => {
+  expect(motion(102.3, 360, 511)).toEqual([null, null, null]);
+  expect(motion(0, 0, 0)).toEqual([0, 0, 0]);
+  expect(motion(12.5, 90, 511)).toEqual([12.5, 90, 90]);
+  expect(motion(5, 360, 270)).toEqual([5, null, 270]);
+  expect(motion(undefined, undefined, undefined)).toEqual([null, null, null]);
+});
+describe('trails', () => {
+  const H = 3600_000;
+  test('repeats go, long silences and impossible jumps split it', () => {
+    const p = trailPieces([[0, 0, 0], [0, 0, 0], [0.2, 0, H], [0.4, 0, 2 * H], [0.6, 0, 20 * H], [0.8, 0, 21 * H], [50, 40, 22 * H], [50.1, 40, 23 * H], [9, 9, 23.5 * H]]);
+    expect(p.map((x) => x.length)).toEqual([3, 2, 2]);
+  });
+  test('crossing ±180° is not a jump', () => expect(trailPieces([[179.9, 0, 0], [-179.9, 0, H]])).toHaveLength(1));
 });

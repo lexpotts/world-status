@@ -93,7 +93,7 @@ describe('parsers', () => {
   });
   test('Finnish ships: "not available" codes are not speeds or headings', () => {
     const f = (p) => ({ mmsi: 230005750, geometry: { coordinates: [23, 59] }, properties: { sog: 102.3, cog: 360, heading: 511, timestampExternal: NOW, ...p } });
-    expect(parseFinnishShips({ features: [f({}), f({ sog: 9, cog: 90 })] })).toEqual([[230005750, 23, 59, 0, null, null, NOW], [230005750, 23, 59, 9, 90, 90, NOW]]);
+    expect(parseFinnishShips({ features: [f({}), f({ sog: 9, cog: 90 })] })).toEqual([[230005750, 23, 59, null, null, null, NOW], [230005750, 23, 59, 9, 90, 90, NOW]]);
   });
 });
 

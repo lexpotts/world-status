@@ -6,7 +6,7 @@ import { decodeGrib2 } from './grib2.mjs';
 import { Store } from './store.mjs';
 import { instrumentFetch, SERVICES, Usage } from './usage.mjs';
 import { CALLSIGN, fits, parseAirframe, parseRoute } from './flights.mjs';
-import { aisTypeLabel, flagFromMmsi, mmsiKind, VesselRegistry } from './vessels.mjs';
+import { aisTypeLabel, flagFromMmsi, mmsiKind, motion, trailPieces, VesselRegistry } from './vessels.mjs';
 import { IdentityStore } from './identities.mjs';
 import { presentAt, SOL0, SOL_MS } from '../shared/missions.mjs';
 import { ARCHIVE_REACH, archiveRanges, gibsDomainUrl, parseGibsDomain } from './coverage.mjs';
@@ -424,8 +424,7 @@ export function startAis() {
       }
       const id = info.get(md.MMSI);
       ships.set(md.MMSI, [
-        +md.longitude.toFixed(5), +md.latitude.toFixed(5), p.Sog, p.Cog,
-        p.TrueHeading === 511 || p.TrueHeading == null || p.TrueHeading > 360 ? p.Cog : p.TrueHeading,
+        +md.longitude.toFixed(5), +md.latitude.toFixed(5), ...motion(p.Sog, p.Cog, p.TrueHeading),
         id?.name ?? (md.ShipName || '').trim(), Date.now(), id?.type ?? null,
       ]);
     } catch { /* ignore malformed frames */ }
@@ -437,7 +436,7 @@ export function startAis() {
 export function restoreShips(now = Date.now()) {
   const saved = store().atOrBefore('ships', now, 2 * H);
   let n = 0;
-  for (const [mmsi, ...row] of saved?.value ?? []) if (!ships.has(mmsi) && now - row[6] < 2 * H) { ships.set(mmsi, row); n++; }
+  for (const [mmsi, ...row] of saved?.value ?? []) if (!ships.has(mmsi) && now - row[6] < 2 * H) { row.splice(2, 3, ...motion(row[2], row[3], row[4])); ships.set(mmsi, row); n++; }
   return n;
 }
 /** Finland's coast stations (open data, no key) fill in the Baltic, where the main feed hears little. */
@@ -634,7 +633,22 @@ function archiveShips(now = Date.now()) {
 }
 function shipsAt(t) {
   const s = store().nearest('ships', t, 25 * 60_000);
-  return s ? { count: s.value.length, rows: s.value, recorded: true } : notRecorded('ships', 'ships');
+  // Snapshots from before 24 December 2026 hold the "not available" codes as if they were readings.
+  return s ? { count: s.value.length, rows: s.value.map((r) => [...r.slice(0, 3), ...motion(r[3], r[4], r[5]), ...r.slice(6)]), recorded: true } : notRecorded('ships', 'ships');
+}
+
+/** The last 3 days of one ship, from the archive. Reading takes a while, so other requests get a turn in between. */
+const TRAIL_MS = 3 * DAY;
+async function shipTrail(mmsi, t) {
+  const to = t ?? Date.now(), points = [];
+  for (const at of store().times('ships').filter((x) => x > to - TRAIL_MS && x <= to).sort((a, b) => a - b)) {
+    const r = store().nearest('ships', at, 1)?.value.find((x) => x[0] === mmsi);
+    if (r) points.push([r[1], r[2], r[7]]);
+    await new Promise((ok) => setImmediate(ok));
+  }
+  const now = t == null ? ships.get(mmsi) : null;
+  if (now) points.push([now[0], now[1], now[6]]);
+  return { mmsi, pieces: trailPieces(points) };
 }
 
 // ---------------------------------------------------------------- volcanoes (Smithsonian GVP)
@@ -1387,6 +1401,11 @@ export const routes = {
   '/api/plates': async () => [await cached('plates:pb2002', 365 * DAY, async () =>
     (await get('https://raw.githubusercontent.com/fraxen/tectonicplates/master/GeoJSON/PB2002_boundaries.json')).json(), { persist: true }), 86400],
   '/api/gfw': async (q) => [await gfwInfo(q.get('date')), 3600],
+  '/api/ship-trail': async (q) => {
+    const mmsi = Number(q.get('mmsi')), t = parseTime(q);
+    if (!Number.isInteger(mmsi) || mmsi <= 0) throw new BadRequest('bad mmsi');
+    return [await cached(`trail:${mmsi}:${t ?? Math.floor(Date.now() / (10 * 60_000))}`, 10 * 60_000, () => shipTrail(mmsi, t)), 60];
+  },
   '/api/vessel': async (q) => [await vesselDetails(q.get('mmsi')), 0],
   '/api/aircraft-id': async (q) => {
     const icao = (q.get('icao24') ?? '').toLowerCase();

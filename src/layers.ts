@@ -5,6 +5,7 @@ import { WIND_STOPS } from './wind';
 import { EXTRA_LAYERS } from './earth-extra';
 import { FEED_LAYERS } from './feeds';
 import { flightLines } from './flight';
+import { shipTrail, TRAIL_COLOR } from './ship-trail';
 import { REFERENCE_LAYERS } from './reference';
 import { LIGHTNING_LAYERS } from './lightning';
 import { MAGNETIC_LAYERS } from './magnetosphere';
@@ -70,7 +71,7 @@ const aircraft: DeckDef<{ time: number; rows: Plane[] }> = {
 };
 
 // ============================================================== ships
-type Ship = [number, number, number, number, number, number, string, number, number | null];
+type Ship = [number, number, number, number | null, number | null, number | null, string, number, number | null];
 function shipColor(type: number | null): RGBA {
   if (type == null) return [170, 180, 190, 230];
   if (type >= 70 && type < 80) return [80, 200, 120, 240]; // cargo
@@ -86,23 +87,31 @@ const ships: DeckDef<{ rows: Ship[] }> = {
   id: 'ships', name: 'Ships (AIS)', group: 'Movement', kind: 'deck',
   desc: 'Vessel transponders streamed from terrestrial AIS receivers. Coverage is coastal; builds up over the first minutes.',
   source: { label: 'aisstream.io', url: 'https://aisstream.io' },
-  legend: `<div class="chips">${SHIP_TYPES.map(([n, t]) => `<span><i style="background:rgb(${shipColor(t).slice(0, 3)})"></i>${n}</span>`).join('')}</div>`,
+  legend: `<div class="chips">${SHIP_TYPES.map(([n, t]) => `<span><i style="background:rgb(${shipColor(t).slice(0, 3)})"></i>${n}</span>`).join('')}<span>dot = direction not known</span></div>`,
   refreshMs: 15_000,
   history: 'Past times come from the relay archive: every 30 min while AIS is connected, kept 7 days.',
   load: (ctx) => json(`/api/ships${ctx.time ? `?time=${ctx.time.toISOString()}` : ''}`),
   count: (d) => `${fmt(d.rows.length)} vessels`,
-  render: (d, ctx) =>
+  render: (d, ctx) => [
+    new PathLayer<[number, number][]>({ id: 'ships:trail', data: ctx.selection?.layer === 'ships' ? shipTrail(ctx.selection.id) : [], getPath: (p) => p, getColor: TRAIL_COLOR, getWidth: 2, widthUnits: 'pixels' }),
+    // Direction not known: a dot rather than an arrow that would claim one.
+    new ScatterplotLayer<Ship>({
+      id: 'ships:still', data: d.rows.filter((s) => s[5] == null), pickable: true, radiusUnits: 'pixels', getPosition: (s) => [s[1], s[2]],
+      getRadius: (s) => (ctx.selection?.id === s[0] ? 7 : 2.2), getFillColor: (s) => shipColor(s[8]), updateTriggers: { getRadius: ctx.selection?.id }, onClick: ({ object }) => ctx.select('ships', object?.[0] ?? null),
+    }),
     new IconLayer<Ship>({
-      id: 'ships', data: d.rows, pickable: true,
+      id: 'ships', data: d.rows.filter((s) => s[5] != null), pickable: true,
       iconAtlas: ARROW, iconMapping: ICON_MAP, getIcon: () => 'i',
       getPosition: (s) => [s[1], s[2]],
       getAngle: (s) => -(s[5] ?? 0),
-      getSize: (s) => (ctx.selection?.id === s[0] ? 22 : s[3] > 0.5 ? 10 : 6),
+      getSize: (s) => (ctx.selection?.id === s[0] ? 22 : (s[3] ?? 0) > 0.5 ? 10 : 6),
       sizeMinPixels: 4,
       getColor: (s) => shipColor(s[8]),
       updateTriggers: { getSize: ctx.selection?.id },
       onClick: ({ object }) => ctx.select('ships', object?.[0] ?? null),
     }),
+  ],
+  atlasLines: (_d, ctx) => (ctx.selection?.layer === 'ships' ? shipTrail(ctx.selection.id) : []).map((coords): AtlasLine => ({ coords, color: TRAIL_COLOR, width: 1.5 })),
   atlas: function* (d) {
     for (const s of d.rows) yield { lon: s[1], lat: s[2], color: shipColor(s[8]), size: 1.4 };
   },
@@ -566,7 +575,7 @@ export function tooltip(layerId: string, o: any, data: unknown, now = Date.now()
     const s = o as Ship;
     const kind = aisTypeLabel(s[8]) ?? 'Type not reported';
     const flag = flagFromMmsi(s[0])?.country;
-    return `<b>${esc(s[6] || 'MMSI ' + s[0])}</b><br>${esc(kind)}${flag ? ` · ${esc(flag)} flag` : ''}<br>${s[3]?.toFixed(1)} kn · ${Math.round(s[4] ?? 0)}°<br><span class="dim">MMSI ${s[0]} · ${Math.round((now - s[7]) / 60000)} min ago · click for details</span>`;
+    return `<b>${esc(s[6] || 'MMSI ' + s[0])}</b><br>${esc(kind)}${flag ? ` · ${esc(flag)} flag` : ''}<br>${s[3] != null ? `${s[3].toFixed(1)} kn` : 'speed not given'}${s[4] != null && (s[3] ?? 1) > 0.3 ? ` · heading ${Math.round(s[4])}°` : ''}<br><span class="dim">MMSI ${s[0]} · ${Math.round((now - s[7]) / 60000)} min ago · click for details</span>`;
   }
   if (layerId === 'fires') {
     const f = o as Fire;

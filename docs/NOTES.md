@@ -253,6 +253,12 @@ A row can carry `ring` (an area) or `lines` (rivers, cables); `noDot` leaves out
 Suomi-NPP's on 2 November. A layer uses the first satellite in its list that has the day, and says so when it isn't
 the usual one.
 
+**AIS codes for "not available"** (speed 102.3, course 360, heading 511) go through `motion()` in `server/vessels.mjs`, also when old
+snapshots are read. Before 24 December 2026 one ship in seven was drawn pointing north because of them.
+
+**Clicked ship or aircraft**: `/api/ship-trail` reads the ship's last 3 days from the archive (0.3 s); `/api/flight` asks adsbdb for the
+usual route, which is only drawn when the aircraft is somewhere it could be on it (`fits()`).
+
 **Refresh times** over 24.8 days wrap in browser timers and fire nonstop. `main.ts` caps them at a day, a test checks them, and the
 audit reports any layer that asks for the same thing more than four times.
 

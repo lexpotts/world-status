@@ -4,6 +4,8 @@
 // A row is { id, lon, lat, t, name, ... }: `t` = ms the observation is from (or null), other fields are the
 // feed's own, `ring` = [[lon, lat], ...] for an area (lon/lat are then its middle),
 // `lines` = [[[lon, lat], ...], ...] for a river or cable. normalizeRows() enforces it.
+import { motion } from './vessels.mjs';
+
 const MIN = 60_000, H = 3600_000, DAY = 24 * H;
 
 const num = (x) => { const n = typeof x === 'string' ? (x.trim() === '' ? NaN : Number(x)) : x; return typeof n === 'number' && Number.isFinite(n) ? n : null; };
@@ -170,8 +172,7 @@ export function parsePlants(csv) {
 }
 /** Finland's open ship positions → the relay's ship rows [mmsi, lon, lat, sog, cog, heading, tMs]. */
 export const parseFinnishShips = (j) => j.features.map(({ mmsi, geometry: g, properties: p }) => {
-  const cog = p.cog < 360 ? p.cog : null;
-  return [mmsi, g.coordinates[0], g.coordinates[1], p.sog < 102 ? p.sog : 0, cog, p.heading < 360 ? p.heading : cog, p.timestampExternal];
+  return [mmsi, g.coordinates[0], g.coordinates[1], ...motion(p.sog, p.cog, p.heading), p.timestampExternal];
 }).filter((r) => r[0] > 0 && Math.abs(r[2]) <= 90 && r[6] > 0);
 export const FINNISH_SHIPS = 'https://meri.digitraffic.fi/api/ais/v1';
 
