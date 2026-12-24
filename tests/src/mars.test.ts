@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { measureLegend, measurePixels, measureWhen } from '../../src/giants';
-import { BUBBLE, conic, crust, dust, dustAt, dustChart, dustFrame, frostEdge, groundField, groundTemp, MARS as W, marsLoops, marsReady, marsTime, MY24, pressure, roverChart, roverWeather, seasonText, setMarsTables, SOL, STORMS, water, type WeatherRow } from '../../src/mars';
+import { BUBBLE, conic, crust, dust, dustAt, dustChart, dustFrame, frostEdge, groundField, groundTemp, helicopter, MARS as W, marsLoops, marsReady, marsTime, MY24, pressure, roverChart, roverWeather, seasonText, setMarsTables, SOL, STORMS, water, type WeatherRow } from '../../src/mars';
 import { DUST_LS, DUST_MEAN, DUST_SOLS, PROFILES } from '../../src/mars.gen';
 import { heightsFor } from './heights';
 
@@ -129,5 +129,22 @@ describe('panel', () => {
     setMarsTables(null, null, null);
     expect(marsReady()).toBe(false); expect(groundTemp(0, 0, 0)).toBeNull(); expect(extra('frost').draw(0, null).ground).toEqual([]);
     load();
+  });
+});
+
+describe('Ingenuity', () => {
+  const at = (d: string) => helicopter(Date.parse(d));
+  test('nothing before April 2021; then one more path per flight, ending where it stood', () => {
+    expect(at('2021-04-18')).toEqual({});
+    expect(at('2021-04-19T12:00Z').ground).toHaveLength(1);
+    const all = at('2026-01-01');
+    expect(all.ground).toHaveLength(72); expect(all.dots![0].tip).toContain('18 Jan 2024');
+    expect(all.dots![0].lon).toBeCloseTo(77.3225, 3); expect(all.dots![0].lat).toBeCloseTo(18.4973, 3);
+  });
+  test('each path starts where the one before ended, and is as long as the log says for straight flights', () => {
+    const p = at('2026-01-01').ground!.map((g) => g.path), M = 59274, k = Math.cos((18.45 * Math.PI) / 180), gap = (a: number[], b: number[]) => Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * M;
+    for (let i = 1; i < 72; i++) expect(gap(p[i - 1][p[i - 1].length - 1], p[i][0]), `flight ${i + 1}`).toBeLessThan(40);
+    const long = (l: number[][]) => l.slice(1).reduce((s, x, i) => s + gap(l[i], x), 0);
+    expect(Math.abs(long(p[24]) - 704)).toBeLessThan(40); expect(Math.abs(long(p[11]) - 450)).toBeLessThan(40); expect(Math.abs(long(p[12]) - 210)).toBeLessThan(40);
   });
 });

@@ -1208,6 +1208,8 @@ for (const box of [panel, datesBox, info, $('#planet-panel')]) box.addEventListe
     if (sun) map.flyTo({ center: [((sun[0] + (giantOf(b)?.sideTurn ?? 90) + 540) % 360) - 180, 0], zoom: giantOf(b)?.sideZoom ?? -2, bearing: sun[1], pitch: 0 }); // the sun straight to the left
     return;
   }
+  const fly = (e.target as HTMLElement).dataset.fly?.split(',').map(Number);
+  if (fly) { map.flyTo({ center: [fly[0], fly[1]], zoom: fly[2], duration: 2500 }); atlas.lookAt(fly[0], fly[1]); return; }
   const { jump: t, measure: show } = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]')?.dataset ?? {};
   if (show) document.querySelector<HTMLInputElement>(`#planet-panel input[name=jm][value="${show}"]:not(:checked)`)?.click(); // "see that storm" needs its map
   if (t) setTime(t === 'live' ? null : new Date(+t));

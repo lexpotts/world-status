@@ -7,6 +7,7 @@ import { RE_KM, type Vec } from './geomagnetic';
 import { link, type Drawing, type Extra, type GiantLine, type LL, type Measure, type RGB, type World } from './giants';
 import { withHeight } from './small';
 import { fmtNum } from './jupiter';
+import { FLIGHTS } from './ingenuity.gen';
 import { splitDateLine } from './magnetosphere';
 import { DUST_LS, DUST_MEAN, DUST_SOLS, DUST_USUAL, LAYOUT, LOOPS, PROFILES } from './mars.gen';
 
@@ -336,7 +337,22 @@ export function roverChart(): string {
 }
 const wireRover = (root: ParentNode) => { if (rover?.length) { const ax = roverAxis(); wireAcross(root, (x) => { const r = roverWeather(ax.t(x), Infinity)!; return [ax.x(r[0]), readRover(r)]; }); } };
 
+/** Ingenuity's flights up to a day: the newest one bright, and where the helicopter stood after it. */
+export function helicopter(t: number): Drawing {
+  const done = FLIGHTS.filter((f) => Date.parse(f[1]) <= t), last = done[done.length - 1];
+  if (!last) return {};
+  const tip = ([n, day, m, high, speed, s]: (typeof FLIGHTS)[number]) => `<b>Ingenuity’s flight ${n}</b> <span class="dim">${dayText(Date.parse(day))}</span><br>${m ? `${fmtNum(m)} m in ` : 'straight up and down, '}${s} s, up to ${high} m high${speed ? ` and ${speed} m/s` : ''}`;
+  return {
+    ground: done.map((f) => ({ path: f[6] as LL[], color: f === last ? [255, 255, 255, 255] : [120, 220, 255, 220], width: f === last ? 3 : 2, tip: tip(f) })),
+    dots: [{ lon: last[6][last[6].length - 1][0], lat: last[6][last[6].length - 1][1], color: [120, 220, 255, 255], radius: 5, tip: `<b>Ingenuity</b><br>${last[0] === 72 ? 'Its rotor broke as it landed here on 18 Jan 2024. It never flew again.' : `Standing here after flight ${last[0]}, ${dayText(Date.parse(last[1]))}`}` }],
+  };
+}
+
 const EXTRAS: Extra[] = [
+  {
+    id: 'helicopter', label: 'Ingenuity’s flights', on: true, draw: helicopter, legend: '<span><i style="background:rgb(120,220,255);border-radius:0;height:2px;width:12px"></i>helicopter flight</span>',
+    note: (t) => { const n = FLIGHTS.filter((f) => Date.parse(f[1]) <= t).length; return `The first aircraft on another planet flew 72 times beside Perseverance, from April 2021 to January 2024: about 129 minutes and 17 km in all, up to 24 m high, in air about 1% as dense as ours. ${n === 72 ? 'All are drawn' : n ? `${n} had been flown by the selected time` : 'None had been flown yet at the selected time'}, too small to see from far away. <button class="link" data-fly="77.36,18.46,10">Fly there</button> Paths and dates: ${link('https://science.nasa.gov/mission/mars-2020-perseverance/ingenuity-mars-helicopter/', 'NASA/JPL-Caltech')}.`; },
+  },
   { id: 'frost', label: 'Season and winter frost', on: true, draw: frost, note: frostNote, legend: '<span><i style="background:rgb(225,245,255);border-radius:0;height:2px;width:12px"></i>edge of the dry-ice frost</span>' },
   {
     id: 'weather', label: 'Weather at Curiosity', on: true, legend: '',

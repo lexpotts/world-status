@@ -200,7 +200,7 @@ aside (Globe view), and charts of the wind since 2015 and of the air five probes
   dates show the usual dust for the season.
 - **Magnetic field at the ground**, left in old rock, with its loops as field lines; **water in the top meter** of soil
   (50°S to 50°N); and **crust thickness**.
-- The **season and edge of the winter frost**, **marsquakes** and meteoroid impacts InSight located, Curiosity's **weather by
+- The **season and edge of the winter frost**, **marsquakes**, all 72 flights of the **Ingenuity helicopter**, and meteoroid impacts InSight located, Curiosity's **weather by
   day** since 2012, and where the **solar wind** is turned aside (Globe view).
 - Charts of dust with the two **planet-wide storms** (2007 and 2018, click to go there), Curiosity's temperature and pressure, and the
   air five landers fell through. Phobos and Deimos are in their places.
