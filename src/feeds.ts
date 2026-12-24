@@ -226,11 +226,11 @@ const DUST: [number, RGBA, string][] = [[9, [80, 200, 120, 220], 'good'], [35.4,
 export const dustStep = (v: number) => DUST.find(([top]) => v <= top) ?? DUST[0];
 const air = feedLayer({
   id: 'air-sensors', feed: 'air', name: 'Air quality sensors (PM2.5)', group: 'Air quality',
-  desc: 'Fine dust measured right now by thousands of sensors that volunteers run at home, mostly in Europe. They are cheap and read too high in fog and damp air, so trust groups of them more than one alone. Indoor sensors are left out.',
+  desc: 'Fine dust measured right now by thousands of sensors that volunteers run at home, mostly in Europe. They are cheap and read too high in fog and damp air, so trust groups of them more than one alone. Indoor sensors are left out. When the live readings are down, averages of the last day are shown.',
   source: { label: 'Sensor.Community', url: 'https://sensor.community/' }, history: RELAY('6 hours', 30), refreshMs: 15 * 60_000,
   legend: chips([...DUST.map(([, c, l]): [RGBA, string] => [c, l]), [DOUBT, 'unlike its neighbors']]), pick: (rows) => [...rows].sort((a, b) => a.pm25 - b.pm25),
   count: (r) => `${fmt(r.length)} sensors`, color: (r) => (r.doubt ? DOUBT : dustStep(r.pm25)[1]), size: (r) => (r.doubt ? 2.4 : 2.4 + Math.min(3, (r.pm25 ?? 0) / 50)),
-  tip: (r, now) => `<b>${r.pm25 != null ? `${r.pm25} µg/m³` : 'No reading of'} fine dust</b><br>${r.doubt ? 'Sensors around it read far less, so this one is probably broken' : `${dustStep(r.pm25)[2]}, if it stayed like this all day`}<br>${dim(line(r.country && `volunteer sensor, ${esc(r.country)}`, r.t != null && since(now - r.t)))}`,
+  tip: (r, now) => `<b>${r.pm25 != null ? `${r.pm25} µg/m³` : 'No reading of'} fine dust</b><br>${r.doubt ? 'Sensors around it read far less, so this one is probably broken' : `${dustStep(r.pm25)[2]}${r.day ? ', averaged over the last 24 hours' : ', if it stayed like this all day'}`}<br>${dim(line(r.country && `volunteer sensor, ${esc(r.country)}`, r.t != null && since(now - r.t)))}`,
 });
 
 // ---------------------------------------------------------------- lines and areas that stay put

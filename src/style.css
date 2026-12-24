@@ -248,7 +248,16 @@ body.panel-collapsed #selection { left: 12px; }
 .sc2, .sc3 { background: rgba(255, 159, 67, 0.22); color: #ff9f43; }
 .sc4, .sc5 { background: rgba(255, 77, 109, 0.25); color: #ff4d6d; }
 body[data-view='atlas'] #cards, body.planet #cards { right: 12px; top: 12px; }
-@media (max-width: 700px) { #cards { display: none; } }
+@media (max-width: 700px) {
+  /* Only the titles, so the map stays in view; a tap opens one. */
+  #cards, body[data-view='atlas'] #cards { left: 8px; right: 52px; top: 40px; width: auto; max-height: 38vh; gap: 5px; }
+  .card { padding: 0 11px; }
+  .card h4 { margin: 0; min-height: 38px; cursor: pointer; }
+  .card h4::after { content: '▾'; color: var(--dim); margin-left: 8px; }
+  .card.open { padding-bottom: 9px; }
+  .card.open h4::after { content: '▴'; }
+  .card:not(.open) > :not(h4), .card:not(.open) h4 button { display: none; }
+}
 
 /* ---------------------------------------------------------------- other worlds */
 .world { display: flex; align-items: center; gap: 8px; }

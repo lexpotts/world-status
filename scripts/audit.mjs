@@ -4,6 +4,7 @@
 //   npm run audit -- layers --time 2026-12-20T12:00              at a past time
 //   npm run audit -- layers fires,quakes --json out.json         just these (ids or world ids)
 //   npm run audit -- --travel 2026-12-20T12:00                   open live, go to that time and back: does each layer follow?
+//   add --phone for a phone-sized screen, --view globe or atlas for another view
 // Needs the relay and `vite` running (npm run dev). Uses Edge or Chrome with its own empty profile.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import path from 'node:path';
 
 const args = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(`--${n}`); return i < 0 ? null : args.splice(i, 2)[1]; };
+const phone = args.includes('--phone') && !!args.splice(args.indexOf('--phone'), 1);
 const travel = flag('travel'), time = flag('time'), out = flag('json'), view = flag('view') ?? 'mercator', url = flag('url') ?? 'http://localhost:5173/', pagesMax = +(flag('pages') ?? 4);
 const what = ['layers', 'worlds'].includes(args[0]) ? [args.shift()] : ['layers', 'worlds'];
 const only = args[0]?.split(',');
@@ -58,7 +60,7 @@ async function openPage(state) {
   const p = { errors: [], failed: [], requests: 0, same: new Map() };
   pages.set(sessionId, p);
   await send('Runtime.enable', {}, sessionId); await send('Page.enable', {}, sessionId); await send('Network.enable', {}, sessionId);
-  await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 850, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await send('Emulation.setDeviceMetricsOverride', phone ? { width: 390, height: 844, deviceScaleFactor: 2, mobile: true } : { width: 1200, height: 850, deviceScaleFactor: 1, mobile: false }, sessionId);
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('ws:state'))localStorage.setItem('ws:state',${JSON.stringify(JSON.stringify(state))})` }, sessionId);
   await send('Page.navigate', { url }, sessionId);
   p.run = async (js) => {
@@ -87,17 +89,19 @@ const TIPS = `const bad=new Map();let n=0;const o=__ws.overlay._props;
       const m=t&&/THROWS.*|.{0,40}\\b(undefined|NaN|null|Invalid Date|Infinity)\\b.{0,20}/.exec(t.html);if(m&&!bad.has(m[1]??m[0]))bad.set(m[1]??m[0],l.id+': '+m[0])}}
   return{n,bad:[...bad.values()]}`;
 // Anything in a scrolling box that sticks out sideways: it gives the panel a sideways scrollbar.
-const WIDE = `return [...document.querySelectorAll('*')].filter(e=>e.clientWidth>50&&e.scrollWidth>e.clientWidth+1&&/auto|scroll/.test(getComputedStyle(e).overflowX)).map(e=>{const edge=e.getBoundingClientRect().left+e.clientWidth+1,
-  c=[...e.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>edge).at(-1);return (e.id||e.className)+' is '+(e.scrollWidth-e.clientWidth)+' px too wide: '+(c?c.tagName.toLowerCase()+' "'+c.textContent.trim().slice(0,50)+'"':'?')})`;
+const WIDE = `const off=[...document.querySelectorAll('#selection,#legend,.card,#cards>*,#panel,#planet-panel')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&getComputedStyle(e).visibility!=='hidden'&&r.left<innerWidth&&r.right>innerWidth+1}).map(e=>(e.id||e.className)+' runs off the right edge');
+  return [...off,...[...document.querySelectorAll('*')].filter(e=>e.clientWidth>50&&e.scrollWidth>e.clientWidth+1&&/auto|scroll/.test(getComputedStyle(e).overflowX)).map(e=>{const edge=e.getBoundingClientRect().left+e.clientWidth+1,
+  c=[...e.querySelectorAll('*')].filter(x=>x.getBoundingClientRect().right>edge).at(-1);return (e.id||e.className)+' is '+(e.scrollWidth-e.clientWidth)+' px too wide: '+(c?c.tagName.toLowerCase()+' "'+c.textContent.trim().slice(0,50)+'"':'?')})]`;
 /** Really click one object of a layer, in the middle of the map, and see whether its card opens. */
 async function click(p, lid) {
+  if (phone) await p.run(`document.body.classList.add('panel-collapsed')`); // it covers the middle of the map
   const at = await p.run(`${settle}const l=__ws.overlay._props.layers.flat(9).find(l=>l&&l.props.pickable&&l.id.split(':')[0]==='${lid}'&&l.props.getPosition&&l.props.data.length);if(!l)return null;
     const all=l.props.data.map((d,i)=>l.props.getPosition(d,{index:i,data:l.props.data,target:[]})).filter(q=>Math.abs(q[1])<60);const q=${lid.startsWith('sat-') ? 'all.sort((a,b)=>Math.abs(a[1])-Math.abs(b[1]))[0]' : 'all[Math.floor(all.length/2)]'}; // satellites: near the equator, or the map can't center on them
     __ws.map.jumpTo({center:[q[0],q[1]],zoom:${lid.startsWith('sat-') ? 1 : 9}});await w(1500);const s=__ws.map.project([q[0],q[1]]),r=__ws.map.getContainer().getBoundingClientRect();return[s.x+r.left,s.y+r.top]`);
   if (!at) return 'nothing to click';
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
   await sleep(1500);
-  return p.run(`const s=document.querySelector('#selection'),t=s.innerText.replace(/\\s+/g,' ');const r=s.hidden?'CLICK DID NOTHING':/undefined|NaN|\\bnull\\b/.test(t)?'BAD CARD '+t.slice(0,200):'opens: '+t.slice(0,90);s.querySelector('.close')?.click();__ws.map.jumpTo({center:[10,25],zoom:1.6});return r`);
+  return p.run(`const s=document.querySelector('#selection'),t=s.innerText.replace(/\\s+/g,' ');const r=s.hidden?'CLICK DID NOTHING':/undefined|NaN|\\bnull\\b/.test(t)?'BAD CARD '+t.slice(0,200):'opens: '+t.slice(0,90);s.querySelector('.close')?.click();${phone ? "document.body.classList.remove('panel-collapsed');" : ''}__ws.map.jumpTo({center:[10,25],zoom:1.6});return r`);
 }
 /** What a layer shows: the addresses of its map tiles, and its data as text (long lists cut short). */
 const SHOWS = (lid) => `const t0=performance.now(),s=()=>__ws.state.status.get('${lid}');await w(500);while(performance.now()-t0<30000){const v=s();if(v&&!v.loading&&(v.at||v.note||v.error))break;await w(100)}await w(200);

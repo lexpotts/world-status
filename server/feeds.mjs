@@ -245,10 +245,11 @@ export const FEEDS = {
     } },
   // The file covers a few minutes and is at times half empty, so a sensor's last reading stands for an hour.
   air: { ttl: 5 * MIN, hold: H, keep: { everyMs: 6 * H, days: 30, tier: 'medium' },
-    // When their live file is empty, the averages of the last hour stand in.
-    load: async ({ get }) => {
+    // When their live file is empty, the averages of the last hour stand in, or else of the last day (a 9 MB file, so asked for less often).
+    load: async ({ get, cached }) => {
       const ask = async (file) => parseAir(await (await get(`https://data.sensor.community/static/v2/${file}`)).json());
-      return ask('data.dust.min.json').catch(() => ask('data.1h.json'));
+      return ask('data.dust.min.json').catch(() => ask('data.1h.json'))
+        .catch(() => cached('air-day', 30 * MIN, async () => (await ask('data.24h.json')).filter((r) => r.t > Date.now() - 3 * H).map((r) => ({ ...r, day: true }))));
     } },
   sondes: { ttl: 2 * MIN, keep: { everyMs: H, days: 60, tier: 'medium' },
     load: async ({ get }) => parseSondes(await (await get('https://api.v2.sondehub.org/sondes/telemetry?duration=1h')).json()) },

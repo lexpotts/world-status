@@ -889,14 +889,22 @@ function renderStatus(id: string) {
   el.title = s.at ? `updated ${ago(s.at)} ago` : '';
 }
 let cardsHtml = '';
+const openCards = new Set<string>(); // on phones a card is only its title until tapped
 function renderCards(c: Ctx) {
   const html = state.body !== 'earth' ? '' : LAYERS.filter((l): l is DeckDef => l.kind === 'deck' && !!l.card && state.enabled.has(l.id) && state.data.has(l.id) && !state.status.get(l.id)?.note)
-    .map((d) => { try { return `<section class="card" data-id="${d.id}">${d.card!(state.data.get(d.id), c)}</section>`; } catch (e) { console.warn(d.id, e); return ''; } })
+    .map((d) => { try { return `<section class="card${openCards.has(d.id) ? ' open' : ''}" data-id="${d.id}">${d.card!(state.data.get(d.id), c)}</section>`; } catch (e) { console.warn(d.id, e); return ''; } })
     .join('');
   // Compared with what was last written: the browser rewrites SVG, so innerHTML never matches.
   if (cardsHtml !== html) $('#cards').innerHTML = cardsHtml = html;
 }
 $('#cards').addEventListener('click', (e) => {
+  const title = (e.target as HTMLElement).closest('h4'), card = title?.closest<HTMLElement>('.card');
+  if (card && matchMedia('(max-width: 700px)').matches && !(e.target as HTMLElement).closest('button')) {
+    const id = card.dataset.id!;
+    if (!openCards.delete(id)) openCards.add(id);
+    renderCards(ctx());
+    return;
+  }
   if ((e.target as HTMLElement).dataset.act !== 'bubble-view') return;
   document.body.classList.add('panel-collapsed'); // the bubble needs the whole window; ☰ brings the panel back
   map.flyTo({ ...sideView(ctx().now), pitch: 0 });
@@ -1368,7 +1376,8 @@ async function loadCraft(b: Body, tries = 0) {
   } catch (err: any) {
     if (token !== craftToken || state.body !== b.id) return;
     craftData = null;
-    craftNote = `Spacecraft positions unavailable (${err.message || err}). Trying again shortly.`;
+    console.warn(err);
+    craftNote = 'Spacecraft positions aren’t available right now: JPL Horizons didn’t answer. Trying again shortly.';
     setTimeout(() => { if (token === craftToken && state.body === b.id) loadCraft(b, tries + 1); }, retryIn(tries));
   }
   setPlanetLabels(b);
