@@ -64,6 +64,18 @@ moment where its source has history:
 | Space weather card (Kp, solar wind, X-ray flares, storm scales) | NOAA SWPC | 7 days (solar wind 1 day) |
 | Active fires | NASA FIRMS (VIIRS) | that UTC day; 7 days free, older with `FIRMS_MAP_KEY` |
 | Earthquakes | USGS FDSN | 7 days before the selected time, any year |
+| Military aircraft | adsb.lol | relay archive: every 30 min, kept 90 days |
+| Trains (US, Canada, Finland) | Amtraker, Digitraffic | relay archive: every 30 min, kept 30 days |
+| Weather stations | NOAA Aviation Weather Center | relay archive: every 3 h, kept 60 days |
+| Weather balloons | SondeHub | relay archive: hourly, kept 60 days |
+| Ocean buoys, floats & ships | NOAA OSMC | relay archive: every 6 h, kept 90 days |
+| Flight hazard warnings (outside the US) | NOAA Aviation Weather Center | relay archive: hourly, kept 90 days |
+| Storm & flood warnings (US) | US National Weather Service | relay archive: hourly, kept 60 days |
+| River levels & floods (US) | NOAA National Water Prediction Service | relay archive: every 6 h, kept 60 days |
+| Air quality sensors (PM2.5) | Sensor.Community | relay archive: every 6 h, kept 30 days |
+| Disaster alerts (worldwide) | GDACS | any date, best from about 2015 |
+| Fireballs | NASA/JPL CNEOS | since 1988 |
+| Rocket launches | Launch Library 2 | any date since 1957, and 30 days ahead |
 | Natural events | NASA EONET | events active in the 30 days before, any year |
 | Volcanoes (erupting / past year / Holocene) | Smithsonian GVP | eruption status since 1960 |
 | Lava & volcanic heat | FIRMS hotspots within 20 km of a volcano | as fires |
@@ -98,12 +110,15 @@ moment where its source has history:
 ### Other worlds
 
 Pick a **World** at the top of the panel: the Sun, Mercury, Venus, the Moon, Mars, Phobos,
-Jupiter, Saturn, Uranus, Neptune, Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
-Dione, Rhea, Iapetus, Pluto and Charon. Each has the mission mosaics USGS
+Deimos, Jupiter, Saturn, Uranus, Neptune, Ceres, Vesta, Io, Europa, Ganymede, Callisto, Titan, Enceladus, Mimas, Tethys,
+Dione, Rhea, Iapetus, Phoebe, Triton, Pluto and Charon. Each has the mission mosaics USGS
 Astrogeology publishes (e.g. Mars: Viking color, MOLA elevation, THEMIS day/night
 infrared) plus landing sites and landmarks. Globe and Flat views re-tile the USGS
 lon/lat maps into web mercator in the browser; Atlas view reprojects a whole-body
 image (cached by the relay in `.cache/`) into any projection.
+
+Every solid world has its official **place names** (8,600 in all, more as you zoom in): type one into "Find a place" to go
+there, or point at it to see what it is named after.
 
 **Jupiter** has no surface, so it shows dated cloud maps: one a year from Hubble since 2015, and Cassini's from
 December 2000. "Closest to the selected time" picks one for you; the panel says which, and how far off it is. Over
@@ -111,6 +126,10 @@ the clouds you can color:
 - **Magnetic field strength** (Juno, JRM33 model), and turn on the field lines, to scale in Globe view.
 - **Heat below the clouds** (Juno microwave brightness, by latitude, 60°S to 60°N).
 - **Upper atmosphere temperature** (one night in January 2017, from the Keck telescope on Earth; two thirds is blank).
+- **Wind at the cloud tops** (Hubble, 1995–98) and **cloud-top temperature** by latitude (Voyager, 1979).
+
+Also on Jupiter: where its **auroras** usually are, the **bright spots its moons make** in them at the selected time, the **cyclones** around
+both poles as Juno saw them (2017 to January 2022), and its **magnetic bubble** (Globe view), as measured or usual for the date.
 
 Hover to read a value. The Galileo probe's marker opens charts of the temperature, pressure and density it measured
 on the way down in 1995. None of this is live; each says when it was measured.
@@ -137,12 +156,12 @@ speed, but where it points is only known around the 1989 flyby and, roughly, Jun
 
 The Sun uses live and past images from Helioviewer instead of USGS maps, and follows the time control.
 
-**Mercury** keeps its photo maps, and over them you can color ground temperature at the selected time (our own model, checked against the Moon), where ice
+**Mercury** keeps its photo maps, and over them you can color ground temperature at the selected time (our own model, checked against the Moon), height, where ice
 could last near the poles, its magnetic field, gravity, crust, and magnesium, aluminum and sulfur in the rock. Also: field lines, its hot and mild longitudes,
-56 explosive volcanoes, 6,299 hollows, its magnetic bubble (Globe view), and charts of its 176-day day and of sodium in its thin air.
+56 explosive volcanoes, 6,299 hollows, 80 giant impact basins, its magnetic bubble (Globe view), and charts of its 176-day day and of sodium in its thin air.
 
 **The Moon** keeps its photo and height maps, and over them you can color:
-- **Ground temperature** at the selected hour, from noon heat of about 115 °C to −180 °C before dawn.
+- **Height of the ground**, and **ground temperature** at the selected hour, from noon heat of about 115 °C to −180 °C before dawn.
 - **Where ice could last** near the poles, **magnetic patches**, **gravity**, **crust thickness**, and **iron, titanium and thorium** in the soil.
 
 Also on the Moon: its phase and the edge of the side facing Earth, craters made since 2009, moonquakes the Apollo stations felt, impact flashes
@@ -159,6 +178,7 @@ Also on Venus: signs of recent eruptions, the largest volcanoes, the paths of th
 aside (Globe view), and charts of the wind since 2015 and of the air five probes fell through. Venus has no moons and no magnetic field.
 
 **Mars** keeps its photo and elevation maps, and over any of them you can color:
+- **Height of the ground**, with a value under the pointer.
 - **Ground temperature** and **air pressure** for the selected hour and season (a weather model steered by spacecraft
   readings, for a typical year), and **dust** as it was, every five Mars days from September 2006 to February 2021. Other
   dates show the usual dust for the season.
@@ -168,6 +188,11 @@ aside (Globe view), and charts of the wind since 2015 and of the air five probes
   day** since 2012, and where the **solar wind** is turned aside (Globe view).
 - Charts of dust with the two **planet-wide storms** (2007 and 2018, click to go there), Curiosity's temperature and pressure, and the
   air five landers fell through. Phobos and Deimos are in their places.
+
+**Moons, dwarf planets and asteroids** show sunlight and the night side at the selected time, and what has been measured:
+- **Height of the ground** on Phobos, Ceres, Vesta, Enceladus, Titan, Pluto and Charon.
+- **Water and iron** in the soil of Ceres, **hydrogen** in that of Vesta.
+- **Io's** glowing volcanoes (Juno), **Ganymede's** own magnetic field, its lines and the edges of its polar caps, and **Titan's** ground temperature.
 
 Every world has an optional 30° grid (equator, prime meridian and poles) and a scale bar in its own
 kilometers. Where [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) has data, you also see spacecraft:
@@ -203,6 +228,7 @@ for what's stored, and [docs/NOTES.md](docs/NOTES.md#storage) for the design.
 ```
 npm test            # offline: relay, GRIB decoder, layer registry, depth settings, math (~3 s)
 npm run test:live   # hits the real services once each: layer names, file paths, fields (~30 s)
+npm run audit       # turns on every layer and world in a real browser (needs `npm run dev`; ~3 min)
 npm run check       # type check + tests + production build
 ```
 

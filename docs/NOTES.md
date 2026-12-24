@@ -243,6 +243,11 @@ id, impossible times dropped), caching, `/api/feed?id=&time=`, the archive (`fee
 `feeds` recorder job), and the dates the app offers. The app side is colors and words passed to `feedLayer()`.
 Feeds whose source can answer for any past time (`history: 'source'`) are asked instead of archived.
 
+Two extras: `hold` keeps rows that go missing from one answer until they are that old (Sensor.Community's file is at times half
+empty, or just `null`), and a parser may set `doubt: true` on a reading that can't be right (a river far above any flood, a dust
+sensor reading five times its neighbors). Such rows are drawn grey and say so; they are never dropped silently.
+`tests/live` loads every feed for real, and fails when a new feed has no expectation there.
+
 **Stand-in satellites** (`GIBS_BACKUP` in shared/gibs-layers.mjs): Terra's daily images stop on 2 December 2026 and
 Suomi-NPP's on 2 November. A layer uses the first satellite in its list that has the day, and says so when it isn't
 the usual one.
@@ -467,6 +472,20 @@ several cores) rebuild `src/mercury.gen.ts` and `public/mercury/`.
 - **Volcanoes**: only the 56 deposits Zenodo 8200052 outlines. **Hollows** are gathered by square degree.
 - **Sodium**: middle values per 15° of orbit; as a share of the most, because the units in the file aren't stated.
 - **BepiColombo** arrived 21 November 2026. Horizons -121 is MPO; it has nothing for Mio yet.
+- **Basins** (`gen-mercury-basins.py`): Orgel et al. 2020, without the 14 its authors only suggest. Drawn as circles; real rims are uneven.
+- Left out: smooth lava plains. The outlines we found (Zenodo 5155070) lack the largest ones, in the far north and Caloris.
+
+## Moons, dwarf planets and asteroids
+
+`python -I scripts/gen-small.py <folder>` rebuilds `src/small.gen.ts`, `public/small/` and `public/names/`; its header lists every file it needs.
+`src/small.ts` holds the worlds. `withHeight()` adds the same height map to Mercury, Mars and the Moon (`--planet-heights`).
+- **Frames**: all maps are baked with 0° in the middle, east positive. Files that start at 0° E are rolled. The script checks heights and place
+  names against known landmarks, because a map turned by 180° looks perfectly fine otherwise.
+- **Sunlight** comes from the IAU spin (pck00011) and mean orbits, so no Horizons request is needed.
+- **Heights** are averages over cells, so peaks and pits come out smaller than published extremes. Titan's is very smooth: few places were measured.
+- **Titan's temperature** is a curve through published values by latitude. **Ganymede's polar caps** come from a model of one Juno flyby.
+- Left out: Io's sulfur dioxide map (covers 22%, direction unclear) and Enceladus's jets (no list to download).
+- A source that fails is asked again after 20 s, then 40 s, up to 10 min (`retryIn` in `main.ts`).
 
 ## The Moon
 
