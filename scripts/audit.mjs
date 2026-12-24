@@ -63,6 +63,7 @@ async function openPage(state) {
     if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description ?? 'page error');
     return r.result?.result?.value;
   };
+  p.send = (m, a) => send(m, a, sessionId);
   p.close = () => send('Target.disposeBrowserContext', { browserContextId });
   /** Everything logged since the last call. */
   p.take = () => { const r = { errors: [...new Set(p.errors)], failed: p.failed, requests: p.requests }; p.errors = []; p.failed = []; p.requests = 0; return r; };
@@ -74,6 +75,23 @@ const setTime = (p) => time && p.run(`${settle}const [d,t]=${JSON.stringify(time
 const summary = (l) => [...new Set(l.map((f) => f.replace(/\/\d+\/\d+\/\d+(\.\w+)?(?=$|\?)/, '/…').slice(0, 130)))].slice(0, 2);
 
 const results = [];
+// Hover text of every object drawn (up to 4,000 per layer): must not throw or show a missing value.
+const TIPS = `const bad=new Map();let n=0;const o=__ws.overlay._props;
+  for(const l of o.layers.flat(9)){if(!l||!l.props.pickable||!Array.isArray(l.props.data))continue;
+    for(const object of l.props.data.slice(0,4000)){n++;let t;try{t=o.getTooltip({object,layer:l,coordinate:null,x:0,y:0})}catch(e){t={html:'THROWS '+e.message}}
+      const m=t&&/THROWS.*|.{0,40}\\b(undefined|NaN|null|Invalid Date|Infinity)\\b.{0,20}/.exec(t.html);if(m&&!bad.has(m[1]??m[0]))bad.set(m[1]??m[0],l.id+': '+m[0])}}
+  return{n,bad:[...bad.values()]}`;
+/** Really click one object of a layer, in the middle of the map, and see whether its card opens. */
+async function click(p, lid) {
+  const at = await p.run(`${settle}const l=__ws.overlay._props.layers.flat(9).find(l=>l&&l.props.pickable&&l.id.split(':')[0]==='${lid}'&&l.props.getPosition&&l.props.data.length);if(!l)return null;
+    const all=l.props.data.map((d,i)=>l.props.getPosition(d,{index:i,data:l.props.data,target:[]})).filter(q=>Math.abs(q[1])<60);const q=all[Math.floor(all.length/2)];
+    __ws.map.jumpTo({center:[q[0],q[1]],zoom:${lid.startsWith('sat-') ? 1 : 9}});await w(1500);const s=__ws.map.project([q[0],q[1]]),r=__ws.map.getContainer().getBoundingClientRect();return[s.x+r.left,s.y+r.top]`);
+  if (!at) return 'nothing to click';
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+  await sleep(1500);
+  return p.run(`const s=document.querySelector('#selection'),t=s.innerText.replace(/\\s+/g,' ');const r=s.hidden?'CLICK DID NOTHING':/undefined|NaN|\\bnull\\b/.test(t)?'BAD CARD '+t.slice(0,200):'opens: '+t.slice(0,90);s.querySelector('.close')?.click();__ws.map.jumpTo({center:[10,25],zoom:1.6});return r`);
+}
+const CLICKABLE = ['aircraft', 'ships', 'tags', 'sat-gps-ops'];
 async function layers(ids) {
   const p = await openPage({ enabled: [], known: ids.all, view, body: 'earth' });
   await setTime(p); await sleep(1500); p.take();
@@ -85,11 +103,13 @@ async function layers(ids) {
       const t1=performance.now();do await w(300);while(!__ws.map.areTilesLoaded()&&performance.now()-t1<8000);
       const slow=!__ws.map.areTilesLoaded();
       return{ms,slow,loading:!!v.loading,note:v.note,error:v.error,text:row.querySelector('.status').textContent,when:row.querySelector('.when').textContent,legend:!!document.querySelector('#legend [data-id="${lid}"]'),tip:row.querySelector('.hist').textContent}`);
+    const tips = r.error ? { n: 0, bad: [] } : await p.run(TIPS);
+    const card = CLICKABLE.includes(lid) && !r.note && view === 'mercator' ? await click(p, lid) : '';
     const log = p.take();
     await p.run(`${settle}document.querySelector('.layer[data-id="${lid}"] input').click();await w(150)`);
-    const bad = r.error ? `ERROR ${r.error}` : r.loading ? 'STUCK loading' : log.errors.length ? 'PAGE ERROR' : r.note ? 'no data' : r.slow ? 'slow tiles' : 'ok';
-    results.push({ kind: 'layer', id: lid, result: bad, ...r, ...log });
-    console.log(`${bad === 'ok' ? '  ' : '! '}${lid.padEnd(24)} ${String(r.ms).padStart(6)} ms  ${bad}  ${r.text}${r.when ? `  [${r.when}]` : ''}${log.failed.length ? `  ${log.failed.length}/${log.requests} requests failed: ${summary(log.failed).join(' ; ')}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
+    const bad = r.error ? `ERROR ${r.error}` : r.loading ? 'STUCK loading' : log.errors.length ? 'PAGE ERROR' : tips.bad.length ? 'BAD HOVER TEXT' : /[A-Z]{3}/.test(card.slice(0, 5)) ? card : r.note ? 'no data' : r.slow ? 'slow tiles' : 'ok';
+    results.push({ kind: 'layer', id: lid, result: bad, ...r, ...log, tips, card });
+    console.log(`${bad === 'ok' ? '  ' : '! '}${lid.padEnd(24)} ${String(r.ms).padStart(6)} ms  ${bad}  ${r.text}${r.when ? `  [${r.when}]` : ''}${log.failed.length ? `  ${log.failed.length}/${log.requests} requests failed: ${summary(log.failed).join(' ; ')}` : ''}${tips.n ? `  ${tips.n} hovers` : ''}${tips.bad.length ? ` BAD ${tips.bad.slice(0, 3).join(' ; ')}` : ''}${card ? `  ${card}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
   }
   await p.close();
 }
@@ -97,9 +117,9 @@ async function world(bid) {
   const p = await openPage({ enabled: [], view: view === 'mercator' ? 'globe' : view, body: bid, planetGrid: true, planetFeatures: true, planetCraft: true, rings: true, moons: true });
   await setTime(p); await sleep(4000);
   const say = async (name, r = {}) => {
-    const log = p.take(), bad = log.errors.length ? 'PAGE ERROR' : log.failed.length ? 'requests failed' : 'ok';
-    results.push({ kind: 'world', id: `${bid}/${name}`, result: bad, ...r, ...log });
-    console.log(`${bad === 'ok' ? '  ' : '! '}${`${bid}/${name}`.padEnd(34)} ${bad}${log.failed.length ? `  ${log.failed.length}/${log.requests}: ${summary(log.failed).join(' ; ')}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
+    const tips = await p.run(TIPS), log = p.take(), bad = log.errors.length ? 'PAGE ERROR' : tips.bad.length ? 'BAD HOVER TEXT' : log.failed.length ? 'requests failed' : 'ok';
+    results.push({ kind: 'world', id: `${bid}/${name}`, result: bad, ...r, ...log, tips });
+    console.log(`${bad === 'ok' ? '  ' : '! '}${`${bid}/${name}`.padEnd(34)} ${bad}${tips.n ? `  ${tips.n} hovers` : ''}${tips.bad.length ? ` BAD ${tips.bad.slice(0, 3).join(' ; ')}` : ''}${log.failed.length ? `  ${log.failed.length}/${log.requests}: ${summary(log.failed).join(' ; ')}` : ''}${log.errors.length ? `\n      ${log.errors.slice(0, 2).join('\n      ')}` : ''}`);
   };
   await say('start');
   for (const [sel, key] of [['input[name=pl]', 'value'], ['input[name=jm]', 'value'], ['[data-extra]', 'extra']]) {
