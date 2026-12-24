@@ -121,12 +121,19 @@ describe('serving and recording', () => {
   test('a half-empty answer does not lose air sensors, until their reading is an hour old', async () => {
     let on = [[1, 5], [2, 70], [3, 5]];
     const utc = (min) => new Date(Date.now() - min * 60_000).toISOString().slice(0, 19).replace('T', ' ');
-    const f = createFeeds({ ...deps(), get: async () => ({ json: async () => on.map(([id, min]) => ({ timestamp: utc(min), location: { id, latitude: '48', longitude: '9', indoor: 0 }, sensordatavalues: [{ value_type: 'P2', value: String(min) }] })) }) });
+    const f = createFeeds({ ...deps(), get: async () => ({ json: async () => on && on.map(([id, min]) => ({ timestamp: utc(min), location: { id, latitude: '48', longitude: '9', indoor: 0 }, sensordatavalues: [{ value_type: 'P2', value: String(min) }] })) }) });
     expect((await f.at('air', null)).rows.map((r) => r.id)).toEqual(['s1', 's2', 's3']);
+    const broken = () => ({ ...deps(), get: async () => ({ json: async () => null }) });
     on = [[1, 0.5]];
     const later = (await f.at('air', null)).rows;
     expect(later.map((r) => r.id).sort()).toEqual(['s1', 's3']);
     expect(later.find((r) => r.id === 's1').pm25).toBe(0.5); // the newer reading wins
+    on = null; // the source sends "null" while it rebuilds its file
+    expect((await f.at('air', null)).rows).toHaveLength(2);
+    store.put('feed:air', Date.now(), later); // ...and after a restart the archive stands in
+    expect((await createFeeds(broken()).at('air', null)).rows).toHaveLength(2);
+    store = new Store(':memory:');
+    await expect(createFeeds(broken()).at('air', null)).rejects.toThrow(/rebuilding/);
   });
   test('every recorded feed has a limit on how long it is kept', () => {
     expect(Object.keys(FEED_REACH)).toEqual(Object.keys(FEED_RETENTION));

@@ -127,6 +127,7 @@ const positive = (x) => { const n = num(x); return n != null && n > 0 ? n : null
 const line2 = (a, b) => (a && b ? `${a} at ${b}` : a ?? b);
 /** Fine dust by place: the middle reading of the last few minutes, outdoor sensors only. A stuck sensor reads 0 or its top value. */
 export function parseAir(j) {
+  if (!Array.isArray(j)) throw new Error('Sensor.Community is rebuilding its file; trying again shortly'); // it sends "null" meanwhile
   const at = new Map();
   for (const r of j) {
     const l = r.location, v = num(r.sensordatavalues?.find((s) => s.value_type === 'P2')?.value), t = utc(r.timestamp);
@@ -232,13 +233,14 @@ export const FEED_REACH = Object.fromEntries(kept.map(([id, f]) => { const r = M
 export function createFeeds(deps) {
   const held = new Map();
   const live = (id) => deps.cached(`feed:${id}`, FEEDS[id].ttl, async () => {
-    let rows = normalizeRows(await FEEDS[id].load(deps));
     const { hold } = FEEDS[id];
+    let rows;
     if (hold) {
-      const since = Date.now() - hold;
-      rows = normalizeRows([...(held.get(id) ?? []).filter((r) => r.t > since), ...rows]);
-      held.set(id, rows);
-    }
+      // What is still fresh: from the last answer, or after a restart from the archive.
+      const before = (held.get(id) ?? deps.store().nearest(`feed:${id}`, Date.now(), hold)?.value ?? []).filter((r) => r.t > Date.now() - hold);
+      const got = await FEEDS[id].load(deps).catch((e) => { if (before.length) return []; throw e; });
+      held.set(id, rows = normalizeRows([...before, ...got]));
+    } else rows = normalizeRows(await FEEDS[id].load(deps));
     return { feed: id, time: Date.now(), rows };
   }, { persist: !!FEEDS[id].persist });
   return {
